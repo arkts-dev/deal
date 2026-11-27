@@ -32,6 +32,10 @@ value; writes validate the stored descriptor before mutation.
 
 ## Bindings and control
 
+- Initializer-less locals allocate explicitly delayed cells without INIT/defaults.
+  Ordinary checked stores establish assignment; admission intersects reaching paths
+  and checks captures at creation. Transport retains the allocation's delayed flag.
+
 - Entry invokes the selected synchronous void main once through ordinary CALL and
   ENTRY_INVOKE; void completion synthesizes no null/data projection. Never call/await
   statements and returns end in UNREACHABLE, without a data conversion.

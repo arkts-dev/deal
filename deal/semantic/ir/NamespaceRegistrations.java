@@ -269,21 +269,14 @@ public record NamespaceRegistrations(Map<ModuleId, NamespaceRegistration> regist
         }
     }
 
-    /**
-     * The import-alias allocations of one unit: the module-scope
-     * {@code BINDING_ALLOC}s with no {@code BINDING_INIT} (the language
-     * requires an initializer on every {@code let}, module-level function
-     * names and the intrinsic seeds always carry their INITs, and group
-     * members have no ALLOC — so every remaining module-scope
-     * INIT-less ALLOC is an import alias).
-     */
+    /** Module-scope INIT-less allocations, excluding explicit delayed locals. */
     private static Set<BindingId> aliasAllocations(LoweredModuleUnit unit) {
         BlockId moduleBlock = unit.moduleInit().initBlock();
         Set<BindingId> moduleScopeAllocs = new LinkedHashSet<>();
         Set<BindingId> initialized = new LinkedHashSet<>();
         for (SemanticOp op : unit.ops()) {
             if (op.payload() instanceof KindPayload.BindingAllocPayload alloc
-                    && alloc.scope().equals(moduleBlock)) {
+                    && alloc.scope().equals(moduleBlock) && !alloc.delayed()) {
                 moduleScopeAllocs.add(alloc.binding());
             } else if (op.payload() instanceof KindPayload.BindingInitPayload init) {
                 initialized.add(init.binding());

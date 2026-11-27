@@ -37,6 +37,9 @@ Publish exact checked facts; downstream phases must not rediscover meaning.
 
 ## Flow
 
+Track definite assignment independently of refinements for initializer-less lets.
+Intersect reaching paths, retain pre-try catch assignment, require assignment before
+capturing closure creation, and isolate nested-function writes. Never infer defaults.
 Own facts by resolved binding identity, never name or structural equality. Scope
 exit removes only exiting declarations. Initialization/assignment refines reads to
 RHS types while preserving declared write envelopes and adapted signatures.

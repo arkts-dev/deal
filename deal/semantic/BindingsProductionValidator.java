@@ -144,6 +144,8 @@ public final class BindingsProductionValidator {
         if (failure.isPresent()) {
             return failure;
         }
+        failure = checkDelayedAssignment(model);
+        if (failure.isPresent()) return failure;
         failure = checkInitDominatesLoad(model);
         if (failure.isPresent()) {
             return failure;
@@ -299,6 +301,7 @@ public final class BindingsProductionValidator {
         final Map<BindingId, List<Allocation>> allocationsByBinding = new LinkedHashMap<>();
         /** The INIT ops per {@code {binding, generation}}. */
         final Map<BindingSite, List<SemanticOp>> initsBySite = new LinkedHashMap<>();
+        final Set<BindingSite> delayed = new LinkedHashSet<>();
         /** The ALLOC ops per {@code {binding, generation}}. */
         final Map<BindingSite, List<SemanticOp>> allocsBySite = new LinkedHashMap<>();
         /** The member bodies per group op (declaration order). */
@@ -532,7 +535,7 @@ public final class BindingsProductionValidator {
                     continue;
                 }
                 BlockId root = model.regionRoot.get(block);
-                if (root != null && root.equals(moduleRegionRoot)
+                if (root != null && root.equals(moduleRegionRoot) && !alloc.delayed()
                         && !model.initsBySite.containsKey(
                             new BindingSite(alloc.binding(), alloc.generation()))) {
                     model.aliasAllocs.add(op);
@@ -553,6 +556,12 @@ public final class BindingsProductionValidator {
                             model.detachingOfFunction.putIfAbsent(function.body(), op);
                         }
                     }
+                }
+            }
+            for (SemanticOp op : unit.ops()) {
+                if (op.payload() instanceof KindPayload.BindingAllocPayload alloc) {
+                    BindingSite site = new BindingSite(alloc.binding(), alloc.generation());
+                    if (alloc.delayed()) model.delayed.add(site);
                 }
             }
             return model;
@@ -1373,6 +1382,12 @@ public final class BindingsProductionValidator {
                     + "an allocation completed by its MODULE_IMPORT record)");
             }
         }
+        for (BindingSite site : model.delayed) {
+            if (model.initsBySite.containsKey(site) || model.parameters.contains(site.binding())
+                    || model.importAliases.contains(site.binding()) || model.catchBindings.contains(site.binding())
+                    || model.completionsByCell.containsKey(site.binding()))
+                return fail(model, BINDING_INIT_ONCE, "a delayed local cannot carry a pinned initializing write");
+        }
         for (Map.Entry<BindingSite, List<SemanticOp>> entry
                 : model.initsBySite.entrySet()) {
             List<SemanticOp> inits = entry.getValue();
@@ -1610,11 +1625,110 @@ public final class BindingsProductionValidator {
     // INIT_DOMINATES_LOAD
     // =========================================================================
 
+    /** No default value or synthetic INIT licenses reads of delayed source bindings. */
+    private static Optional<CompilerDiagnostic> checkDelayedAssignment(Model model) {
+        if (model.delayed.isEmpty()) return Optional.empty();
+        DelayedFlow flow = new DelayedFlow(model);
+        flow.block(model.moduleRoot, new LinkedHashSet<>());
+        for (BlockId root : model.functionRoots) {
+            Set<BindingSite> entry = new LinkedHashSet<>(model.delayed);
+            // Captures were checked at creation; local cells start unassigned.
+            for (BindingSite site : model.delayed) {
+                for (SemanticOp alloc : model.allocsBySite.getOrDefault(site, List.of())) {
+                    if (root.equals(model.regionRoot.get(model.blockOf(alloc.opId())))) entry.remove(site);
+                }
+            }
+            flow.block(root, entry);
+        }
+        return flow.failure;
+    }
+
+    private static final class DelayedFlow {
+        final Model model;
+        Optional<CompilerDiagnostic> failure = Optional.empty();
+        final Map<OpId, List<Set<BindingSite>>> breaks = new LinkedHashMap<>();
+        DelayedFlow(Model model) { this.model = model; }
+        void require(BindingSite site, Set<BindingSite> assigned, SemanticOp op) {
+            if (model.delayed.contains(site) && !assigned.contains(site) && failure.isEmpty())
+                failure = fail(op, model, INIT_DOMINATES_LOAD, "a delayed binding is not assigned on every reaching path");
+        }
+        Set<BindingSite> join(Set<BindingSite> left, Set<BindingSite> right) {
+            if (left == null) return right;
+            if (right == null) return left;
+            Set<BindingSite> result = new LinkedHashSet<>(left);
+            result.retainAll(right);
+            return result;
+        }
+        boolean literalTrue(deal.semantic.ir.ValueId value) {
+            for (SemanticOp op : model.unit.ops()) {
+                if (value.equals(op.result()) && op.payload() instanceof KindPayload.ConstPayload literal
+                        && literal.value() instanceof deal.semantic.ir.ScalarValue.Boolean bool) return bool.value();
+            }
+            return false;
+        }
+        Set<BindingSite> block(BlockId block, Set<BindingSite> incoming) {
+            if (block == null || incoming == null) return incoming;
+            Set<BindingSite> assigned = new LinkedHashSet<>(incoming);
+            for (SemanticOp op : model.opsInBlock.getOrDefault(block, List.of())) {
+                if (assigned == null) break;
+                switch (op.payload()) {
+                    case KindPayload.BindingAllocPayload alloc -> assigned.remove(new BindingSite(alloc.binding(), alloc.generation()));
+                    case KindPayload.BindingLoadPayload load -> require(new BindingSite(load.binding(), load.generation()), assigned, op);
+                    case KindPayload.BindingStorePayload store -> {
+                        BindingSite site = new BindingSite(store.binding(), store.generation());
+                        if (store.value() != null) assigned.add(site);
+                    }
+                    case KindPayload.BindingInitPayload init -> assigned.add(new BindingSite(init.binding(), init.generation()));
+                    case KindPayload.ClosureNewPayload closure -> {
+                        for (BindingGeneration capture : closure.captures())
+                            require(new BindingSite(capture.binding(), capture.generation()), assigned, op);
+                    }
+                    case KindPayload.RecursiveGroupInitPayload group -> {
+                        for (FunctionId id : group.functions()) {
+                            LoweredFunction function = model.unit.functions().get(id);
+                            if (function != null) for (BindingGeneration capture : function.captures())
+                                require(new BindingSite(capture.binding(), capture.generation()), assigned, op);
+                        }
+                    }
+                    case KindPayload.BranchPayload branch -> assigned = join(block(branch.selectedBlock(), assigned),
+                        block(branch.alternateBlock(), assigned));
+                    case KindPayload.TryCatchPayload handler -> assigned = join(block(handler.tryBlock(), assigned),
+                        block(handler.catchBlock(), assigned));
+                    case KindPayload.LoopPayload loop -> {
+                        Set<BindingSite> condition = block(loop.initBlock(), assigned);
+                        breaks.put(op.opId(), new ArrayList<>());
+                        Set<BindingSite> body = block(loop.bodyBlock(), condition);
+                        block(loop.updateBlock(), body);
+                        assigned = literalTrue(loop.condition()) ? null : condition;
+                        for (Set<BindingSite> exit : breaks.remove(op.opId())) assigned = join(assigned, exit);
+                    }
+                    case KindPayload.ForEachPayload loop -> {
+                        breaks.put(op.opId(), new ArrayList<>());
+                        block(loop.body(), assigned);
+                        breaks.remove(op.opId());
+                    }
+                    case KindPayload.BreakPayload transfer -> {
+                        List<Set<BindingSite>> exits = breaks.get(transfer.loopId());
+                        if (exits != null) exits.add(new LinkedHashSet<>(assigned));
+                        assigned = null;
+                    }
+                    case KindPayload.ContinuePayload ignored -> assigned = null;
+                    case KindPayload.ReturnPayload ignored -> assigned = null;
+                    case KindPayload.ThrowPayload ignored -> assigned = null;
+                    case KindPayload.UnreachablePayload ignored -> assigned = null;
+                    default -> { }
+                }
+            }
+            return assigned;
+        }
+    }
+
     private static Optional<CompilerDiagnostic> checkInitDominatesLoad(Model model) {
         for (SemanticOp op : model.unit.ops()) {
             if (!(op.payload() instanceof KindPayload.BindingLoadPayload load)) {
                 continue;
             }
+            if (model.delayed.contains(new BindingSite(load.binding(), load.generation()))) continue;
             Resolution resolution = model.resolveReference(load.binding(),
                 load.generation(), op);
             if (resolution.outOfScope) {

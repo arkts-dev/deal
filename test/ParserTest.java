@@ -110,7 +110,7 @@ public class ParserTest {
                 "dense literals, explicit fields, division and untagged templates remain admitted");
         for (String source : List.of("let [a,b]=values;", "const {a,b}=value;", "function f({a}:Model):void{}",
                 "function f([a]:number[]):void{}", "for(let [a] of values){}", "for(const {a} of values){}",
-                "let a=1,b=2;", "var value=1;", "let value:number;")) {
+                "let a=1,b=2;", "var value=1;", "let value;", "const value:number;")) {
             var binding = parse(source);
             check(binding.diagnostics().size() == 1 && binding.diagnostics().getFirst().facts().reason().startsWith("syntax.subset."),
                     "unsupported binding form has one actionable diagnostic: " + source + ": " + binding.diagnostics());

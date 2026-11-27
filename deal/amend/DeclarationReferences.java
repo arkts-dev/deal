@@ -88,6 +88,7 @@ final class DeclarationReferences {
     }
 
     private void expression(ExpressionNode node, Set<String> scope) {
+        if (node == null) return;
         switch (node) {
             case IdentifierExpr n -> { if (!scope.contains(n.name())) references.add(new Reference("function", n.name())); }
             case LiteralExpr ignored -> { }

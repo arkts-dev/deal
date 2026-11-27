@@ -455,6 +455,7 @@ public final class LoweringSupport {
                                        ModuleScan scan, SymbolTable checkerScope)
             throws FactDefect {
 
+        if (expression == null) return;
         switch (expression) {
             case LiteralExpr literalExpr -> {
                 scan.cover(ConstructKind.SCALAR_LITERAL);
@@ -718,6 +719,7 @@ public final class LoweringSupport {
     private static void noteAdapterCreation(CheckedModuleInput module, ModuleScan scan,
                                             SymbolTable checkerScope, String name,
                                             ExpressionNode source) throws FactDefect {
+        if (source == null) return;
         Symbol symbol = checkerScope.resolve(name);
         if (!(symbol instanceof Symbol.VariableSymbol variable)
                 || !(variable.type() instanceof Type.Func target)) {

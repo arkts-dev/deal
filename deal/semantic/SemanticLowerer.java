@@ -4604,10 +4604,14 @@ public final class SemanticLowerer {
             // cell being initialized) — the checker's non-hoisting rule.
             emitUserNullOp(SemanticOpKind.BINDING_ALLOC,
                 new KindPayload.BindingAllocPayload(binding, currentBlock(), true,
-                    cellKinds.cellKindOf(incarnation), INITIAL_LOOP_GENERATION),
+                    cellKinds.cellKindOf(incarnation), INITIAL_LOOP_GENERATION, decl.initializer() == null),
                 decl.span(), FailurePolicyId.NO_DEAL_FAILURE);
             if (decl.initializer() instanceof FunctionExpr) {
                 registerBinding(decl.name(), binding, incarnation);
+            }
+            if (decl.initializer() == null) {
+                registerBinding(decl.name(), binding, incarnation);
+                return;
             }
             lowerDeclaredInitializer(decl, binding, incarnation);
         }
@@ -5958,6 +5962,7 @@ public final class SemanticLowerer {
         /** Walks one expression for free-name references. */
         private static void walkReferenceExpr(ExpressionNode expr, Set<String> bound,
                                               Set<String> references) {
+            if (expr == null) return;
             switch (expr) {
                 case LiteralExpr ignored -> { }
                 case IdentifierExpr identifier -> {
@@ -6101,6 +6106,7 @@ public final class SemanticLowerer {
 
         private static void collectAssignedNames(ExpressionNode expr,
                                                  Set<String> assigned) {
+            if (expr == null) return;
             switch (expr) {
                 case LiteralExpr ignored -> { }
                 case IdentifierExpr ignored -> { }
@@ -6485,7 +6491,7 @@ public final class SemanticLowerer {
                 (KindPayload.BindingAllocPayload) op.payload();
             KindPayload.BindingAllocPayload rebuilt = new KindPayload.BindingAllocPayload(
                 alloc.binding(), alloc.scope(), alloc.mutable(), finalKind,
-                alloc.generation());
+                alloc.generation(), alloc.delayed());
             OperationContractSnapshot placeholder = contractOf(op.kind(), rebuilt,
                 op.resultType(), op.operandTypes(), op.failurePolicy(), "placeholder");
             String digest = ContractSnapshotCanonicalizer.digest(placeholder);

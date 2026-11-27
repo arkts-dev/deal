@@ -482,7 +482,7 @@ public final class IrDumper implements Visitor<String> {
         line.append(indent()).append("let ").append(node.name());
         if (node.typeAnnotation().isPresent()) {
             String typeDesc;
-            if (isDeclFile || !hasTypeInfo()) {
+            if (isDeclFile || !hasTypeInfo() || node.initializer() == null) {
                 typeDesc = typeNodeToSpecDescriptor(node.typeAnnotation().get());
             } else {
                 Type t = typeOf(node.initializer());
@@ -496,7 +496,7 @@ public final class IrDumper implements Visitor<String> {
         }
         line.append(" ").append(spanStr(node.span()));
         sb.append(line).append("\n");
-        if (node.typeAnnotation().isPresent()) {
+        if (node.typeAnnotation().isPresent() && node.initializer() != null) {
             sb.append(indent()).append("  ").append(boundary("var-annotation")).append("\n");
         }
         pushIndent();

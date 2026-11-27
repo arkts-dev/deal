@@ -3,7 +3,8 @@
 Model target-neutral syntax and exact spans, not execution policy or backend APIs.
 Update parser, visitors, checker and lowering together.
 
-- Preserve let/const binding kind; const does not imply deep immutability.
+- Preserve let/const binding kind and absent let initializers; absence is not a default value.
+  Const does not imply deep immutability.
   Diagnostic declaration identifiers retain their own token spans.
 - Function expressions include arrows and optional parameter annotations; retain
   expression-body form for void checks while lowering execution as ordinary blocks.

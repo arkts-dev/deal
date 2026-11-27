@@ -29,6 +29,15 @@ public final class NullNarrowing {
     private final Map<Subject, LostRefinement> lostRefinements = new HashMap<>();
     private final Map<Subject, Type> narrowed = new HashMap<>();
     private Object propertyEpoch = new Object();
+    private final java.util.Set<Symbol> assigned = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    public void markAssigned(Symbol binding) { assigned.add(binding); }
+    public boolean isAssigned(Symbol binding) { return assigned.contains(binding); }
+    /** Function checking inherits assignment, but never captured refinements. */
+    public NullNarrowing functionBranch() {
+        NullNarrowing result = new NullNarrowing();
+        result.assigned.addAll(assigned);
+        return result;
+    }
     private record GuardAlias(Map<Subject, Type> whenTrue, Map<Subject, Type> whenFalse) {}
     private final Map<Symbol, GuardAlias> aliases = new java.util.IdentityHashMap<>();
 
@@ -64,6 +73,7 @@ public final class NullNarrowing {
 
     public NullNarrowing() {}
     private NullNarrowing(NullNarrowing other) {
+        assigned.addAll(other.assigned);
         narrowed.putAll(other.narrowed);
         aliases.putAll(other.aliases);
         lostRefinements.putAll(other.lostRefinements);
@@ -229,6 +239,7 @@ public final class NullNarrowing {
 
     /** Facts survive a join only for identical declarations and identical types. */
     public void merge(NullNarrowing other) {
+        assigned.retainAll(other.assigned);
         aliases.entrySet().removeIf(entry -> !other.aliases.containsKey(entry.getKey()));
         aliases.replaceAll((binding, alias) -> {
             GuardAlias incoming = other.aliases.get(binding);

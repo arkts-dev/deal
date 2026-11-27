@@ -222,6 +222,7 @@ public final class ModuleShapeValidator {
     private static void checkExpression(ExpressionNode expr,
                                         List<CompilerDiagnostic> diagnostics,
                                         boolean isDeclarationFile) {
+        if (expr == null) return;
         switch (expr) {
             case LiteralExpr le -> { /* leaf */ }
             case IdentifierExpr ie -> { /* leaf */ }

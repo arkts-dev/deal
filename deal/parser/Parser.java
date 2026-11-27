@@ -506,15 +506,16 @@ public final class Parser {
             if (type != null) typeAnnotation = Optional.of(type);
         }
 
-        if (!match(TokenType.EQ_SIGN)) {
-            subsetError(DiagnosticCode.E1013, "Every binding requires an initializer; choose an explicit value", peek(),
-                    "binding-initializer", "= initializer",
-                    "Initialize the binding with an intentional value of its type; annotations do not create values and no default is inferred.");
+        ExpressionNode init = null;
+        if (match(TokenType.EQ_SIGN)) {
+            init = parseExpression();
+            if (init == null) { synchronize(); return null; }
+        } else if (letToken.type() == TokenType.CONST || typeAnnotation.isEmpty()) {
+            subsetError(DiagnosticCode.E1013, "A binding without an initializer requires let and an annotation", peek(),
+                    "binding-initializer", "annotated let or initialized binding",
+                    "Assign the intended value before every read or capturing closure creation; no default is inferred.");
             synchronize(); return null;
         }
-
-        ExpressionNode init = parseExpression();
-        if (init == null) { synchronize(); return null; }
         if (peek().type() == TokenType.COMMA) {
             Token comma = advance();
             rejectedSyntax(comma, "multiple-declarations", "Multiple bindings in one declaration are not supported; use separate declarations",

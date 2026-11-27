@@ -79,6 +79,8 @@ carries explicit target and owns E8001 for every mismatch; CHECKED_ASSERTION is 
 BOUNDARY, not UNARY. INSTANCEOF alone carries a nominal unary target. HAS_FIELD
 requires exactly one key form and valid receiver/key producers.
 
+Delayed BINDING_ALLOC cells have no pinned INIT or default value. Validate successful
+stores on every reaching read/capture path; nested bodies cannot initialize parents.
 ASSIGN yields original RHS identity/type while commits use storage-typed values.
 Adapters consume preceding evaluated VALUE sources; completion cannot hoist later
 loads. CLASS_NEW requires all nonoptional fields, including nullable/Error fields,

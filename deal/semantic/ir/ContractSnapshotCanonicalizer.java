@@ -756,12 +756,16 @@ public final class ContractSnapshotCanonicalizer {
                 CanonicalJson.e("input", semanticIdJson(p.input())),
                 CanonicalJson.e("kind", CanonicalJson.str(p.kind().name())),
                 CanonicalJson.e("realization", realizationJson(p.realization())));
-            case KindPayload.BindingAllocPayload p -> CanonicalJson.obj(
-                CanonicalJson.e("binding", semanticIdJson(p.binding())),
-                CanonicalJson.e("cellKind", CanonicalJson.str(p.cellKind().name())),
-                CanonicalJson.e("generation", idValue(p.generation(), "generation")),
-                CanonicalJson.e("mutable", CanonicalJson.bool(p.mutable())),
-                CanonicalJson.e("scope", semanticIdJson(p.scope())));
+            case KindPayload.BindingAllocPayload p -> {
+                var entries = new java.util.ArrayList<CanonicalJson.Entry>(java.util.List.of(
+                    CanonicalJson.e("binding", semanticIdJson(p.binding())),
+                    CanonicalJson.e("cellKind", CanonicalJson.str(p.cellKind().name())),
+                    CanonicalJson.e("generation", idValue(p.generation(), "generation")),
+                    CanonicalJson.e("mutable", CanonicalJson.bool(p.mutable())),
+                    CanonicalJson.e("scope", semanticIdJson(p.scope()))));
+                if (p.delayed()) entries.add(2, CanonicalJson.e("delayed", CanonicalJson.bool(true)));
+                yield CanonicalJson.obj(entries);
+            }
             case KindPayload.BindingInitPayload p -> CanonicalJson.obj(
                 CanonicalJson.e("binding", semanticIdJson(p.binding())),
                 CanonicalJson.e("generation", idValue(p.generation(), "generation")),

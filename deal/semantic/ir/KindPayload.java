@@ -501,7 +501,12 @@ public sealed interface KindPayload
      * allocates an uninitialized binding/cell.
      */
     record BindingAllocPayload(BindingId binding, BlockId scope, boolean mutable,
-                               BindingCellKind cellKind, long generation) implements KindPayload {
+                               BindingCellKind cellKind, long generation, boolean delayed) implements KindPayload {
+
+        public BindingAllocPayload(BindingId binding, BlockId scope, boolean mutable,
+                                   BindingCellKind cellKind, long generation) {
+            this(binding, scope, mutable, cellKind, generation, false);
+        }
 
         public BindingAllocPayload {
             Objects.requireNonNull(binding, "binding must not be null");

@@ -2,7 +2,7 @@ package deal.ast;
 
 import java.util.Optional;
 
-/** let/const name: T = expr; const freezes only the binding. */
+/** let/const declaration; null initializer denotes an annotated, unassigned let. */
 public record VariableDeclaration(
     Span span,
     String name,

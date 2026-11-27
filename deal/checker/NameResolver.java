@@ -487,6 +487,7 @@ public final class NameResolver {
      * and visible during Pass 2.
      */
     private void walkExpression(ExpressionNode expr) {
+        if (expr == null) return;
         switch (expr) {
             case OptionalGuardExpr guard -> walkExpression(guard.value());
             case OptionalChainExpr chain -> walkExpression(chain.expression());

@@ -14,6 +14,7 @@ missing-terminator instruction before their actual syntax error.
   keyword/string keys still require colons. Async/as/from/of remain contextual names.
 - Normalize unbraced control bodies as single-statement blocks only after rejecting
   declarations; parse nested ifs before matching else and check inner terminators.
+- Initializer-less bindings require annotated let; preserve absence without synthetic values.
 - Catch annotations admit only optional `: unknown`; preserve the binding token span
   and existing unknown catch semantics.
 - Function/async-function expression statements require parentheses. Nonempty

@@ -194,6 +194,9 @@ public final class TypeChecker {
     // -- Write-context flag: when true, table member/index access is
     //    treated as a write target (no contextual typing required) --
     private boolean assignmentTargetMode = false;
+    private final Map<Symbol, Integer> uninitializedBindings = new IdentityHashMap<>();
+    private record AssignmentCapture(NullNarrowing entry, Span creation) {}
+    private final List<AssignmentCapture> assignmentCaptures = new ArrayList<>();
 
     private final Map<ClassDeclaration, SymbolTable> classDeclarationScopes =
         new LinkedHashMap<>();
@@ -622,6 +625,15 @@ public final class TypeChecker {
     // =======================================================================
 
     private void checkVariableDeclaration(VariableDeclaration vd) {
+        if (vd.initializer() == null) {
+            for (PendingScope pending : pendingScopes) {
+                if (pending.scope == currentScope) { pending.remaining.remove(vd.name()); break; }
+            }
+            Symbol binding = currentScope.resolveLocal(vd.name());
+            uninitializedBindings.put(binding, assignmentCaptures.size());
+            recordDeclaration(vd.name());
+            return;
+        }
         Type targetType;
         if (vd.typeAnnotation().isPresent()) {
             targetType = nameResolver.resolveTypeNode(vd.typeAnnotation().get());
@@ -872,7 +884,8 @@ public final class TypeChecker {
         // enclosing loop's or try region's bindings: declaring a function
         // does not execute its body).
         NullNarrowing savedNarrowing = narrowing;
-        narrowing = new NullNarrowing();
+        assignmentCaptures.add(new AssignmentCapture(savedNarrowing, fd.span()));
+        narrowing = savedNarrowing.functionBranch();
         Deque<Set<Symbol>> savedLoopAssignments = loopAssignments;
         loopAssignments = new ArrayDeque<>();
         Deque<Set<Symbol>> savedTryAssignments = tryAssignments;
@@ -890,6 +903,7 @@ public final class TypeChecker {
         walkStatement(fd.body());
         flowReachable = savedReachable;
         loopFlows = savedLoopFlows;
+        assignmentCaptures.removeLast();
         narrowing = savedNarrowing;
         loopAssignments = savedLoopAssignments;
         tryAssignments = savedTryAssignments;
@@ -1231,6 +1245,7 @@ public final class TypeChecker {
     }
 
     private void scanLoopExpression(ExpressionNode expression, NullNarrowing entry) {
+        if (expression == null) return;
         switch (expression) {
             case AssignmentExpr assignment -> {
                 if (assignment.target() instanceof IdentifierExpr identifier)
@@ -1782,6 +1797,14 @@ public final class TypeChecker {
     // Identifier
     // =======================================================================
 
+    private void assignmentError(String name, Span span) {
+        diagnostics.add(CompilerDiagnostic.error(DiagnosticCode.E3001,
+            "Binding '" + name + "' is not definitely assigned", span).withFacts(
+                new deal.diagnostics.DiagnosticFacts("binding.not-assigned", "binding.read",
+                    "successful assignment on every reaching path", "possibly unassigned binding",
+                    List.of("Assign the intended value before this read or capturing closure creation; no default is inferred."))));
+    }
+
     private Type checkIdentifier(IdentifierExpr id) {
         if (id.name().equals("undefined")) return Type.Undefined.INSTANCE;
         Symbol sym = resolveVisibleBinding(id.name());
@@ -1818,6 +1841,20 @@ public final class TypeChecker {
                         List.of(new deal.diagnostics.DiagnosticFacts.NameObservation(id.name(), sym instanceof Symbol.ModuleSymbol ? "MODULE" : "CLASS",
                             deal.diagnostics.DiagnosticFacts.LookupStatus.WRONG_NAMESPACE, bindingDeclarationRange(sym))), 1))));
             return Type.Error.INSTANCE;
+        }
+        Integer ownerDepth = uninitializedBindings.get(sym);
+        if (ownerDepth != null) {
+            for (int i = ownerDepth; i < assignmentCaptures.size(); i++) {
+                AssignmentCapture capture = assignmentCaptures.get(i);
+                if (!capture.entry().isAssigned(sym)) {
+                    assignmentError(id.name(), capture.creation());
+                    return Type.Error.INSTANCE;
+                }
+            }
+            if (!assignmentTargetMode && flowReachable && !narrowing.isAssigned(sym)) {
+                assignmentError(id.name(), id.span());
+                return Type.Error.INSTANCE;
+            }
         }
         Type declaredType = getDeclaredType(sym);
         Type narrowedType = narrowing.getNarrowedType(sym);
@@ -3352,7 +3389,8 @@ public final class TypeChecker {
         // execute its body, so a write in the body never reverts an
         // enclosing try region's refinement.
         NullNarrowing savedNarrowing = narrowing;
-        narrowing = new NullNarrowing();
+        assignmentCaptures.add(new AssignmentCapture(savedNarrowing, fe.span()));
+        narrowing = savedNarrowing.functionBranch();
         Deque<Set<Symbol>> savedLoopAssignments = loopAssignments;
         loopAssignments = new ArrayDeque<>();
         Deque<Set<Symbol>> savedTryAssignments = tryAssignments;
@@ -3387,6 +3425,7 @@ public final class TypeChecker {
                                     "void", typeName(typeOf(expression.expr())), List.of()))
                     .withNote("Declared result annotation", fe.returnType().span().range()));
         }
+        assignmentCaptures.removeLast();
         narrowing = savedNarrowing;
         loopAssignments = savedLoopAssignments;
         tryAssignments = savedTryAssignments;
@@ -3862,8 +3901,11 @@ public final class TypeChecker {
         }
 
         invalidatePropertyNarrowing(assign.span(), NullNarrowing.Invalidation.ASSIGNMENT);
-        if (assign.target() instanceof IdentifierExpr id && isAssignable(declaredTarget, valueType))
-            refineAssignedBinding(resolveVisibleBinding(id.name()), declaredTarget, valueType);
+        if (assign.target() instanceof IdentifierExpr id && isAssignable(declaredTarget, valueType)) {
+            Symbol binding = resolveVisibleBinding(id.name());
+            narrowing.markAssigned(binding);
+            refineAssignedBinding(binding, declaredTarget, valueType);
+        }
         return valueType;
     }
 

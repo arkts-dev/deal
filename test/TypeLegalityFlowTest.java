@@ -46,6 +46,91 @@ public final class TypeLegalityFlowTest {
                 throw new AssertionError("frontend rejection " + backend + ": " + compiler.diagnostics());
         }
     }
+    private static void definiteAssignmentFlow() {
+        check("function f(b:boolean):number{let x:number;if(b)x=1;else x=2;return x;}", null);
+        check("function f(b:boolean):number{let x:number;if(b)x=1;else return 0;return x;}", null);
+        check("function f():number{let x:number;while(true){x=3;break;}return x;}", null);
+        check("function f():number{let x:number;try{x=3;}catch(e){return 0;}return x;}", null);
+        check("function f():number{let x:number;x=3;let read=():number=>x;return read();}", null);
+        check("function f():number{let recursive=():number=>recursive();return 0;}", null);
+        check("function f():number{let x:number|undefined;x=undefined;return 0;}", null);
+        check("function f():void{let unused:unknown;}", null);
+        for (String body : List.of("return x;", "if(b)x=1;return x;", "while(b){x=1;}return x;",
+                "try{x=1;}catch(e){}return x;", "b&&(x=1)===1;return x;", "x+=1;return x;", "x++;return x;",
+                "let read=():number=>x;x=1;return read();", "let write=():void=>{x=1;};write();return x;",
+                "let write=():void=>{x=1;};return 0;", "return x= x+1;"))
+            check("function f(b:boolean):number{let x:number;" + body + "}", "E3001");
+        check("function f():void{let x;}", "E1013");
+        check("function f():void{const x:number;}", "E1013");
+        check("function f():void{let x:number;let value:unknown={x};}", "E3001");
+        check("function f():void{let x:number;x=1;{let x:number;let y=x;}}", "E3001");
+    }
+
+    private static void definiteAssignmentRuntime(Path root) throws Exception {
+        CompositionProductionTest.execute("""
+            class Box{value:number;}
+            function choose(b:boolean):number{let x:number;if(b)x=3;else x=4;return x;}
+            function caught():number{let x:number;try{x=5;}catch(e){return 0;}return x;}
+            export function run():void{
+              let x:number;while(true){x=2;break;}
+              let read:()=>number;read=():number=>x;x=7;
+              let box:Box;box={value:read()};let alias=box;
+              let absent:number|undefined;absent=undefined;
+              let callbacks:(()=>number)[]=[];let n=0;
+              while(n<3){let local:number;local=n;callbacks.push(():number=>local);n++;}
+              let recursive=(n:number):number=>n===0?0:recursive(n-1);
+              if(choose(true)!==3||choose(false)!==4||caught()!==5||read()!==7||alias!==box||absent!==undefined
+                  ||callbacks[0]()!==0||callbacks[1]()!==1||callbacks[2]()!==2||recursive(2)!==0)
+                throw {name:"FAIL",message:"definite assignment"};
+            }
+            export function main():void{run();}
+            """, "", "", root, null, List.of(Backend.values()), Map.of(), true);
+        verifyTransportedOracle(root);
+        verifyDelayedAssignmentRejection(root);
+    }
+
+    private static void verifyDelayedAssignmentRejection(Path root) throws Exception {
+        Path entry = root.resolve("JS/src/main.deal");
+        var invocation = deal.semantic.CompilerProfileProvider.resolve(
+            deal.semantic.ReleaseConfiguration.CURRENT_RELEASE_STATE,
+            deal.semantic.ReleaseConfiguration.releaseCapabilityRegistry());
+        var compiler = new deal.module.CompilationOrchestrator(entry, root.resolve("mutated"),
+            false, false, false, false, Backend.JS, null, List.of(entry.getParent()),
+            Path.of("").toAbsolutePath(), null, invocation);
+        if (!compiler.compile()) throw new AssertionError(compiler.diagnostics());
+        var project = compiler.producedProject();
+        for (var unit : project.modules().values()) {
+            var delayed = new HashSet<deal.semantic.ir.BindingId>();
+            for (var op : unit.ops()) if (op.payload() instanceof deal.semantic.ir.KindPayload.BindingAllocPayload alloc && alloc.delayed())
+                delayed.add(alloc.binding());
+            var removed = new HashSet<deal.semantic.ir.OpId>();
+            var ops = new ArrayList<deal.semantic.ir.SemanticOp>();
+            for (var op : unit.ops()) {
+                if (op.payload() instanceof deal.semantic.ir.KindPayload.BindingStorePayload store && delayed.contains(store.binding())) removed.add(op.opId());
+                else ops.add(op);
+            }
+            if (removed.isEmpty()) throw new AssertionError("missing delayed-store control");
+            var blocks = new LinkedHashMap<deal.semantic.ir.BlockId,List<deal.semantic.ir.OpId>>();
+            unit.bodyTable().blockOps().forEach((id, members) -> blocks.put(id, members.stream().filter(op -> !removed.contains(op)).toList()));
+            var inverse = new LinkedHashMap<>(unit.bodyTable().opBlocks());
+            removed.forEach(inverse::remove);
+            var table = new deal.semantic.ir.StructuredBodyTable(blocks, inverse);
+            // This owner consumes the explicit operation list and body membership.
+            var changed = new deal.semantic.ir.LoweredModuleUnit(unit.formatVersion(), unit.semanticProfile(), unit.moduleId(),
+                unit.interfaceHash(), unit.loweringContextHash(), unit.requiredCapabilities(), unit.constructCoverage(),
+                unit.classLayouts(), unit.functions(), unit.moduleInit(), unit.exportPlan(), unit.functionBindings(),
+                ops, table, unit.classFactories(), unit.classBindingFacts());
+            var text = deal.semantic.ir.SemanticIrValidator.toUnitText(changed);
+            var raw = deal.semantic.ir.ContractSnapshotCanonicalizer.parseUnit(
+                (deal.semantic.ir.CanonicalJson.Obj) deal.semantic.ir.CanonicalJson.parse(text));
+            var transported = deal.semantic.ir.RawUnitMaterializer.materialize(raw);
+            for (var candidate : List.of(changed, transported)) {
+                var failure = deal.semantic.BindingsProductionValidator.validate(candidate, candidate.bodyTable(), candidate.classBindingFacts());
+                if (failure.isEmpty() || !failure.get().message().contains("INIT_DOMINATES_LOAD")) throw new AssertionError(failure);
+            }
+        }
+    }
+
     private static void unbracedFlow() {
         check("function f(a:boolean,b:boolean):number{if(a)if(b)return 1;else return 2;return 3;}", null);
         check("function f():void{let n=0;while(n<2)n++;for(const x of [1])if(x===1)continue;else break;}", null);
@@ -756,6 +841,9 @@ public final class TypeLegalityFlowTest {
         shorthandFlow();
         Path shorthandRoot = Files.createTempDirectory("shorthand-");
         try { shorthandRuntime(shorthandRoot); } finally { CompositionProductionTest.remove(shorthandRoot); }
+        definiteAssignmentFlow();
+        Path assignmentRoot = Files.createTempDirectory("definite-assignment-");
+        try { definiteAssignmentRuntime(assignmentRoot); } finally { CompositionProductionTest.remove(assignmentRoot); }
         typedCatchFlow();
         Path catchRoot = Files.createTempDirectory("typed-catch-");
         try { typedCatchRuntime(catchRoot); } finally { CompositionProductionTest.remove(catchRoot); }

@@ -451,7 +451,8 @@ public final class RawUnitMaterializer {
                 blockIdAt(p, "scope", where),
                 boolAt(p, "mutable", where),
                 enumAt(p, "cellKind", BindingCellKind.class, where),
-                generation(p, "generation", where));
+                generation(p, "generation", where),
+                p.entries().stream().anyMatch(e -> e.key().equals("delayed")) && boolAt(p, "delayed", where));
             case BINDING_INIT -> new KindPayload.BindingInitPayload(
                 bindingIdAt(p, "binding", where), generation(p, "generation", where),
                 optionalValueId(p, "value", where));
