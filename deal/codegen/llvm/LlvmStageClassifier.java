@@ -315,7 +315,7 @@ public final class LlvmStageClassifier {
     public static StageSupport controlSelector(ControlSelector selector) {
         Objects.requireNonNull(selector, "selector must not be null");
         return switch (selector) {
-            case IF, CONDITIONAL, WHILE -> STAGED;
+            case IF, CONDITIONAL, WHILE, FOR -> STAGED;
             case LOGICAL_AND, LOGICAL_OR -> STATIC_ONLY;
             case TRY_CATCH -> STAGED;
         };
@@ -392,7 +392,7 @@ public final class LlvmStageClassifier {
                     ? Optional.of(reject(op, "BRANCH " + branch.selector()))
                     : Optional.empty();
             case KindPayload.LoopPayload loop ->
-                loop.selector() == ControlSelector.WHILE
+                (loop.selector() == ControlSelector.WHILE || loop.selector() == ControlSelector.FOR)
                     ? Optional.empty()
                     : Optional.of(reject(op, "LOOP " + loop.selector()));
             case KindPayload.TryCatchPayload caught ->

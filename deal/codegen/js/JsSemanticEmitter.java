@@ -2787,6 +2787,28 @@ private void emitBindingLoad(SemanticOp op) {
             String label = loopLabel(op.opId());
             String condition = slot(payload.condition());
             switch (payload.selector()) {
+                case FOR -> {
+                    for (var binding : payload.perIteration()) emit("const $seed" + binding.binding().id() + " = " + cellSource(binding.binding(), binding.generation()) + ";");
+                    String copies = payload.perIteration().stream().map(p -> cell(p.binding(), p.generation()) + " = $seed" + p.binding().id()).collect(java.util.stream.Collectors.joining(", "));
+                    // Native let iteration environments own initializer/body/update capture separation.
+                    emit("let $first" + op.opId().id() + " = true;");
+                    emit(label + ": for (" + (copies.isEmpty() ? "" : "let " + copies) + "; ; ) {");
+                    indent++;
+                    emit("if ($first" + op.opId().id() + ") { $first" + op.opId().id() + " = false; } else {");
+                    indent++;
+                    if (payload.updateBlock() != null) emitScopedBlock(unit, payload.updateBlock());
+                    indent--;
+                    emit("}");
+                    emitScopedBlock(unit, payload.initBlock());
+                    emit("if (!" + condition + ") break " + label + ";");
+                    emit("$cont" + op.opId().id() + ": {");
+                    indent++;
+                    emitScopedBlock(unit, payload.bodyBlock());
+                    indent--;
+                    emit("}");
+                    indent--;
+                    emit("}");
+                }
                 case WHILE -> {
                     // The condition is produced in the init block, which the
                     // loop re-runs every iteration, so a continue
@@ -2901,7 +2923,10 @@ private void emitBindingLoad(SemanticOp op) {
                 ? ((KindPayload.BreakPayload) op.payload()).loopId()
                 : ((KindPayload.ContinuePayload) op.payload()).loopId();
 
-            emit((isBreak ? "break " : "continue ") + loopLabel(loopId) + ";");
+            SemanticOp target = opsById.get(loopId);
+            if (!isBreak && target != null && target.payload() instanceof KindPayload.LoopPayload loop && loop.selector() == ControlSelector.FOR)
+                emit("break $cont" + loopId.id() + ";");
+            else emit((isBreak ? "break " : "continue ") + loopLabel(loopId) + ";");
         }
 
         private void emitDiscard(SemanticOp op) {

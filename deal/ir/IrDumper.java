@@ -286,6 +286,7 @@ public final class IrDumper implements Visitor<String> {
             case ReturnStatement rs         -> visit(rs);
             case IfStatement is             -> visit(is);
             case WhileStatement ws          -> visit(ws);
+            case ForStatement loop          -> visit(loop);
 
             case BreakStatement bs          -> visit(bs);
             case ContinueStatement cs       -> visit(cs);
@@ -538,6 +539,16 @@ public final class IrDumper implements Visitor<String> {
             }
         }
         return sb.toString();
+    }
+
+    @Override
+    public String visit(ForStatement node) {
+        StringBuilder result = new StringBuilder(indent()).append("for ").append(spanStr(node.span())).append("\n");
+        pushIndent();
+        result.append(dispatchStatement(node.initializer())).append(dispatchExpr(node.condition()))
+            .append(dispatchExpr(node.update())).append(dispatchStatement(node.body()));
+        popIndent();
+        return result.toString();
     }
 
     @Override

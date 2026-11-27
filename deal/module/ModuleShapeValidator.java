@@ -191,6 +191,12 @@ public final class ModuleShapeValidator {
                     }
                 });
             }
+            case ForStatement loop -> {
+                if (loop.initializer() != null) checkNested(loop.initializer(), diagnostics, isDeclarationFile);
+                checkExpression(loop.condition(), diagnostics, isDeclarationFile);
+                checkExpression(loop.update(), diagnostics, isDeclarationFile);
+                checkNested(loop.body(), diagnostics, isDeclarationFile);
+            }
             case WhileStatement ws -> {
                 checkExpression(ws.condition(), diagnostics, isDeclarationFile);
                 checkNested(ws.body(), diagnostics, isDeclarationFile);

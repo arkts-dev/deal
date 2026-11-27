@@ -526,7 +526,9 @@ public final class RawUnitMaterializer {
             case LOOP -> new KindPayload.LoopPayload(
                 enumAt(p, "selector", ControlSelector.class, where),
                 optionalBlockId(p, "initBlock", where), valueIdAt(p, "condition", where),
-                blockIdAt(p, "bodyBlock", where), optionalBlockId(p, "updateBlock", where));
+                blockIdAt(p, "bodyBlock", where), optionalBlockId(p, "updateBlock", where),
+                p.entries().stream().anyMatch(e -> e.key().equals("perIteration"))
+                    ? bindingGenerations(p, "perIteration", where) : List.of());
             case FOR_EACH -> new KindPayload.ForEachPayload(
                 enumAt(p, "mode", IterationMode.class, where),
                 valueIdAt(p, "iterable", where), bindingIdAt(p, "binding", where),

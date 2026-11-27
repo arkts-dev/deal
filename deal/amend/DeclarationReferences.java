@@ -70,6 +70,11 @@ final class DeclarationReferences {
                 });
             }
             case WhileStatement n -> { expression(n.condition(), scope); statement(n.body(), scope); }
+            case ForStatement n -> {
+                Set<String> local = new HashSet<>(scope);
+                if (n.initializer() != null) statement(n.initializer(), local);
+                expression(n.condition(), local); expression(n.update(), local); statement(n.body(), local);
+            }
 
             case ForOfStatement n -> {
                 type(n.varType()); expression(n.iterable(), scope);

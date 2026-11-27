@@ -880,9 +880,15 @@ public sealed interface KindPayload
 
 
     record LoopPayload(ControlSelector selector, BlockId initBlock, ValueId condition,
-                       BlockId bodyBlock, BlockId updateBlock) implements KindPayload {
+                       BlockId bodyBlock, BlockId updateBlock, List<BindingGeneration> perIteration) implements KindPayload {
+
+        public LoopPayload(ControlSelector selector, BlockId initBlock, ValueId condition,
+                           BlockId bodyBlock, BlockId updateBlock) {
+            this(selector, initBlock, condition, bodyBlock, updateBlock, List.of());
+        }
 
         public LoopPayload {
+            perIteration = List.copyOf(perIteration);
             Objects.requireNonNull(selector, "selector must not be null");
             Objects.requireNonNull(condition, "condition must not be null");
             Objects.requireNonNull(bodyBlock, "bodyBlock must not be null");

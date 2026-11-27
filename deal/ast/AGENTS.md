@@ -8,6 +8,7 @@ Update parser, visitors, checker and lowering together.
   Diagnostic declaration identifiers retain their own token spans.
 - Function expressions include arrows and optional parameter annotations; retain
   expression-body form for void checks while lowering execution as ordinary blocks.
+- C-style loops retain distinct optional initializer/condition/update and body positions.
 - Conditionals keep distinct condition/arm nodes. Optional guards mark receivers/
   callees and completed wrappers own postfix chains; parentheses separate chains.
 - Properties distinguish decoded static names from computed keys; visit keys before

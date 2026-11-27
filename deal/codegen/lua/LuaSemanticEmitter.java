@@ -4845,6 +4845,13 @@ private void emitStdlib(SemanticOp op) {
             }
         }
 
+        private void emitIterationCopy(KindPayload.LoopPayload loop) {
+            for (var binding : loop.perIteration()) if (cellKindOf(binding.binding(), binding.generation()) == BindingCellKind.SHARED_CELL) {
+                String cell = cellSource(binding.binding(), binding.generation());
+                out.append(cell).append(" = {").append(cell).append("[1]}\n");
+            }
+        }
+
         private void emitLoop(SemanticOp op) {
             KindPayload.LoopPayload payload = (KindPayload.LoopPayload) op.payload();
             emitStart(op);
@@ -4852,6 +4859,18 @@ private void emitStdlib(SemanticOp op) {
             String cont = loopCont(op.opId());
             String condition = slot(payload.condition());
             switch (payload.selector()) {
+                case FOR -> {
+                    String header = "__forcheck" + op.opId().id();
+                    emitIterationCopy(payload);
+                    out.append("::").append(header).append("::\n");
+                    emitLabeledBlock(payload.initBlock());
+                    out.append("if not ").append(condition).append(" then goto ").append(exit).append(" end\n");
+                    emitLabeledBlock(payload.bodyBlock());
+                    out.append("::").append(cont).append("::\n");
+                    emitIterationCopy(payload);
+                    if (payload.updateBlock() != null) emitLabeledBlock(payload.updateBlock());
+                    out.append("goto ").append(header).append("\n::").append(exit).append("::\n");
+                }
                 case WHILE -> {
                     out.append("::").append(cont).append("::\n");
                     emitLabeledBlock(payload.initBlock());

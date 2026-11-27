@@ -589,6 +589,27 @@ public final class Parser {
         return new WhileStatement(sp, condition, body);
     }
 
+    private StatementNode parseForHeader(Token forToken) {
+        StatementNode initializer = null;
+        if (peek().type() == TokenType.LET || peek().type() == TokenType.CONST) {
+            initializer = parseVariableDeclaration();
+            if (previous().type() != TokenType.SEMICOLON)
+                expect(TokenType.SEMICOLON, DiagnosticCode.E1053, "Expected ';' after for initializer");
+        } else {
+            if (peek().type() != TokenType.SEMICOLON) {
+                ExpressionNode expression = parseExpression();
+                if (expression != null) initializer = new ExpressionStatement(expression.span(), expression);
+            }
+            expect(TokenType.SEMICOLON, DiagnosticCode.E1053, "Expected ';' after for initializer");
+        }
+        ExpressionNode condition = peek().type() == TokenType.SEMICOLON ? null : parseExpression();
+        expect(TokenType.SEMICOLON, DiagnosticCode.E1053, "Expected ';' after for condition");
+        ExpressionNode update = peek().type() == TokenType.RPAREN ? null : parseExpression();
+        expect(TokenType.RPAREN, DiagnosticCode.E1015, "Expected ')' after for header");
+        Block body = parseControlBody();
+        return new ForStatement(spanBetween(forToken, previousOrCurrent()), initializer, condition, update, body);
+    }
+
     // -- For-of --
     private StatementNode parseForOfStatement() {
         Token forToken = advance();
@@ -598,6 +619,14 @@ public final class Parser {
                     "Iterate a checked array/string with for-of and await each intended async call inside the body; DEAL has no async iterable protocol.");
         }
         expect(TokenType.LPAREN, DiagnosticCode.E1014, "Expected '(' after 'for'");
+        int nesting = 0;
+        for (int i = pos; i < tokens.size(); i++) {
+            TokenType kind = tokens.get(i).type();
+            if (kind == TokenType.RPAREN && nesting == 0) break;
+            if (kind == TokenType.SEMICOLON && nesting == 0) return parseForHeader(forToken);
+            if (kind == TokenType.LPAREN || kind == TokenType.LBRACE || kind == TokenType.LBRACKET) nesting++;
+            if (kind == TokenType.RPAREN || kind == TokenType.RBRACE || kind == TokenType.RBRACKET) nesting--;
+        }
         boolean isConst = match(TokenType.CONST);
         if (!isConst) expect(TokenType.LET, DiagnosticCode.E1007, "Expected 'let' or 'const' in for-of loop");
         if (rejectDestructuring("iteration")) {
@@ -631,9 +660,9 @@ public final class Parser {
                     iterable == null ? new LiteralExpr(spanOf(in), new LiteralValue.NullLiteral()) : iterable, body, isConst);
         }
         if (!match(TokenType.OF)) {
-            subsetError(DiagnosticCode.E1013, "Expected 'of'; C-style for loops are not supported", peek(),
-                    "c-style-for", "for (let name of iterable) or for (const name of iterable)",
-                    "DEAL supports for-of and while, not C-style for headers. See docs/spec-v1.6.md#for-of and #while; example shapes: for (let item of values) { consume(item); } and while (condition) { step(); }. Choose iteration semantics explicitly; initialization, update and continue behavior are not rewritten.");
+            subsetError(DiagnosticCode.E1013, "Expected 'of' or semicolon-separated for header", peek(),
+                    "for-header", "for-of or C-style for header",
+                    "Use an unannotated for-of binding or separate initializer, condition and update with semicolons.");
             recoverUnsupportedForHeader();
             if (peek().type() == TokenType.LBRACE) parseBlock();
             return null;

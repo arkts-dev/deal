@@ -46,6 +46,56 @@ public final class TypeLegalityFlowTest {
                 throw new AssertionError("frontend rejection " + backend + ": " + compiler.diagnostics());
         }
     }
+    private static void cStyleForFlow() {
+        check("function f():number{for(;;)return 1;}", null);
+        check("function f():number{let x:number;for(;;){x=1;break;}return x;}", null);
+        check("function f():void{for(let i=0;i<3;i++)if(i===1)continue;}", null);
+        check("function f():void{let i=0;for(i=0;i<3;i++){}for(;false;){}for(;;)break;}", null);
+        check("function f(x:string|null):void{for(;x!==null;){let s:string=x;break;}}", null);
+        check("function f():void{for(let i=0;i<1;i++){}let x=i;}", "E2001");
+        check("function f():void{for(let i=i;i<1;i++){}}", "E2001");
+        check("function f():void{let i=2;for(let i=i;i<3;i++){}}", null);
+        check("function f():void{for(const i=0;i<1;i++){}}", "E3017");
+        check("function f():void{for(;1;)break;}", "E3007");
+        check("function f(b:boolean):void{let x:number;for(;b;x++)if(b)continue;else x=1;}", "E3001");
+        check("function f(b:boolean):void{let x:number;for(;b;x++)if(b){x=1;continue;}else x=2;}", null);
+        check("function f():void{for(let i=0,j=1;i<2;i++){}}", "E1042");
+        check("function f():number{let x:number;for(;((x=3)>0);)break;return x;}", null);
+        check("function f(b:boolean):number{let x:number;for(;b;){x=1;}return x;}", "E3001");
+        check("function f(x:string|null):void{for(;x!==null;x=null){let s:string=x;}}", null);
+    }
+
+    private static void cStyleForRuntime(Path root) throws Exception {
+        CompositionProductionTest.execute("""
+            function step(f:()=>number):number{return f();}
+            function returns():number{for(;;)return 9;}
+            export function run():void{
+              let total=0;let updates=0;
+              for(let i=0;i<4;updates++){i++;if(i===2)continue;if(i===4)break;total=total+i;}
+              if(total!==4||updates!==3||returns()!==9)throw {name:"FOR",message:"transfers"};
+              let body:(()=>number)[]=[];let update:(()=>number)[]=[];
+              for(let i=0;i<3;step(():number=>{update.push(():number=>i);return i++;})){
+                body.push(():number=>i);
+              }
+              if(body[0]()!==0||body[1]()!==1||body[2]()!==2||update[0]()!==1||update[1]()!==2||update[2]()!==3)
+                throw {name:"CELLS",message:"per-iteration captures"};
+              let shared:(()=>number)[]=[];let outside=0;for(;outside<3;outside++)shared.push(():number=>outside);
+              if(shared[0]()!==3||shared[2]()!==3)throw {name:"SHARED",message:"outer binding"};
+              let assigned:number;for(;;){assigned=5;break;}if(assigned!==5)throw {name:"ASSIGN",message:"break assignment"};
+              let nested=0;for(let i=0;i<2;i++)for(let j=0;j<3;j++){if(j===1)continue;nested++;}
+              let fromCatch=0;for(let i=0;i<3;i++){try{if(i===1)throw {name:"TEST",message:"continue"};}catch(e){continue;}fromCatch++;}
+              let constRead:()=>number=():number=>-1;for(const c=4;true;){constRead=():number=>c;break;}
+              let withCondition:number;for(;((withCondition=6)>0);)break;
+              let scoped=10;for(let scoped=0;scoped<1;scoped++){if(scoped!==0)throw {name:"SCOPE",message:"shadow"};}
+              if(nested!==4||fromCatch!==2||constRead()!==4||withCondition!==6||scoped!==10)throw {name:"NESTED",message:"scope and catch transfers"};
+              let threw=false;let skipped=0;try{for(;;skipped++)throw {name:"TEST",message:"throw"};}catch(e:unknown){threw=true;}
+              if(!threw||skipped!==0)throw {name:"THROW",message:"update must skip"};
+            }
+            export function main():void{run();}
+            """, "", "", root, null, List.of(Backend.values()), Map.of(), true);
+        verifyTransportedOracle(root);
+    }
+
     private static void definiteAssignmentFlow() {
         check("function f(b:boolean):number{let x:number;if(b)x=1;else x=2;return x;}", null);
         check("function f(b:boolean):number{let x:number;if(b)x=1;else return 0;return x;}", null);
@@ -835,6 +885,9 @@ public final class TypeLegalityFlowTest {
     }
 
     public static void main(String[] args) throws Exception {
+        cStyleForFlow();
+        Path forRoot = Files.createTempDirectory("c-style-for-");
+        try { cStyleForRuntime(forRoot); } finally { CompositionProductionTest.remove(forRoot); }
         unbracedFlow();
         Path unbracedRoot = Files.createTempDirectory("unbraced-");
         try { unbracedRuntime(unbracedRoot); } finally { CompositionProductionTest.remove(unbracedRoot); }

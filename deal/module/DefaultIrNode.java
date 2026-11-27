@@ -64,6 +64,7 @@ public record DefaultIrNode(
         DELETE,
         EXPRESSION_STATEMENT,
         FOR_OF,
+        FOR,
         FUNCTION_DECLARATION,
         IF,
         RETURN,

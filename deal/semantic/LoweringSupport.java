@@ -21,6 +21,7 @@ import deal.ast.ExportDeclaration;
 import deal.ast.ExpressionNode;
 import deal.ast.ExpressionStatement;
 import deal.ast.ForOfStatement;
+import deal.ast.ForStatement;
 import deal.ast.FunctionDeclaration;
 import deal.ast.FunctionExpr;
 import deal.ast.HasExpr;
@@ -394,6 +395,13 @@ public final class LoweringSupport {
                 if (ifStatement.elseBranch().isPresent()) {
                     walkEither(ifStatement.elseBranch().get(), module, scan, checkerScope);
                 }
+            }
+            case ForStatement loop -> {
+                scan.cover(ConstructKind.IF_WHILE_FOR_FOR_OF);
+                if (loop.initializer() != null) walkStatement(loop.initializer(), module, scan, checkerScope);
+                walkExpression(loop.condition(), module, scan, checkerScope);
+                walkExpression(loop.update(), module, scan, checkerScope);
+                walkStatement(loop.body(), module, scan, checkerScope);
             }
             case WhileStatement whileStatement -> {
                 scan.cover(ConstructKind.IF_WHILE_FOR_FOR_OF);

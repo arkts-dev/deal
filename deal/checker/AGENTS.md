@@ -64,7 +64,9 @@ exceptional snapshots. Diagnostic-only invalidation evidence uses the owning ope
 receivers/keys/asserted descendants remain reads. Pre-scan loop conditions/bodies by
 binding identity, excluding nested functions: assignments drop incoming binding facts,
 await drops all, and properties never persist across iterations. Retain stable bindings;
-while entries reapply evaluated guards without body-to-guard propagation. Merge
+while/for entries reapply evaluated guards without body/update-to-guard propagation.
+C-style headers own lexical scope; merge reaching body/continue facts before updates.
+Merge
 condition-false/break while exits; for-of merges post-iterable zero-entry, completion,
 continue and break facts. Ignore unreachable tails when collecting exits, but still
 check their syntax/types. For-of iterable effects precede the scan and follow ordinary invalidation.

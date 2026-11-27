@@ -23,6 +23,7 @@ import deal.ast.ExportDeclaration;
 import deal.ast.ExpressionNode;
 import deal.ast.ExpressionStatement;
 import deal.ast.ForOfStatement;
+import deal.ast.ForStatement;
 import deal.ast.FunctionDeclaration;
 import deal.ast.FunctionExpr;
 import deal.ast.HasExpr;
@@ -5915,6 +5916,14 @@ public final class SemanticLowerer {
                         }
                     }
                 }
+                case ForStatement loop -> {
+                    Set<String> inner = new HashSet<>(bound);
+                    if (loop.initializer() != null) walkReferenceStatement(loop.initializer(), inner, references);
+                    if (loop.initializer() instanceof VariableDeclaration decl) inner.add(decl.name());
+                    walkReferenceExpr(loop.condition(), inner, references);
+                    walkReferenceExpr(loop.update(), inner, references);
+                    walkReferenceBlock(loop.body(), inner, references);
+                }
                 case WhileStatement whileStatement -> {
                     walkReferenceExpr(whileStatement.condition(), bound, references);
                     walkReferenceBlock(whileStatement.body(), bound, references);
@@ -6066,6 +6075,12 @@ public final class SemanticLowerer {
                                 collectAssignedNames(right.value().statements(), assigned);
                         }
                     }
+                }
+                case ForStatement loop -> {
+                    if (loop.initializer() != null) collectAssignedNames(loop.initializer(), assigned);
+                    collectAssignedNames(loop.condition(), assigned);
+                    collectAssignedNames(loop.update(), assigned);
+                    collectAssignedNames(loop.body(), assigned);
                 }
                 case WhileStatement whileStatement -> {
                     collectAssignedNames(whileStatement.condition(), assigned);
@@ -11519,6 +11534,10 @@ public final class SemanticLowerer {
                     }
                     continue;
                 }
+                if (statement instanceof ForStatement forStatement) {
+                    lowerForStatement(forStatement);
+                    continue;
+                }
                 if (statement instanceof IfStatement ifStatement) {
                     lowerIfStatement(ifStatement);
                     continue;
@@ -12003,6 +12022,10 @@ public final class SemanticLowerer {
                     checkerScopeNodes.pop();
                     continue;
                 }
+                if (statement instanceof ForStatement forStatement) {
+                    lowerForStatement(forStatement);
+                    continue;
+                }
                 if (statement instanceof IfStatement ifStatement) {
                     lowerIfStatement(ifStatement);
                     continue;
@@ -12142,6 +12165,46 @@ public final class SemanticLowerer {
          * re-evaluate per iteration. Block ops record the {@code LOOP}
          * as {@code parentOpId}.
          */
+        private void lowerForStatement(ForStatement statement) {
+            checkerScopeNodes.push(statement);
+            pushBindingFrame();
+            try {
+                if (statement.initializer() != null) statementWalk.walk(List.of(statement.initializer()), false);
+                List<BindingGeneration> copies = List.of();
+                if (statement.initializer() instanceof VariableDeclaration decl && !decl.isConst()) {
+                    FrameEntry entry = frameEntryOf(decl.name());
+                    copies = List.of(new BindingGeneration(entry.cell().id, entry.incarnation().generation()));
+                }
+                BlockId conditionBlock = allocateBlock();
+                BlockId bodyBlock = allocateBlock();
+                BlockId updateBlock = allocateBlock();
+                OpId opId = ids.nextOpId(module, nextOrdinal++, 0);
+                int mark = emitTarget().size();
+                pushBlockParent(opId);
+                pushBlock(conditionBlock);
+                ValueId condition;
+                try {
+                    if (statement.condition() == null) condition = lowerConst(new LiteralExpr(statement.span(), new LiteralValue.BooleanLiteral(true)));
+                    else condition = emitNarrowedConditionCheck(statement.condition(), lowerExpression(statement.condition()));
+                } finally { popBlock(); }
+                pushLoopTarget(opId);
+                pushBlock(bodyBlock);
+                try { walkScopedBody(statement.body()); } finally { popBlock(); }
+                pushBlock(updateBlock);
+                try {
+                    if (statement.update() != null) lowerDiscard(new deal.ast.ExpressionStatement(statement.update().span(), statement.update()));
+                } finally { popBlock(); popLoopTarget(); popBlockParent(); }
+                if ((statement.condition() == null || isLiteralTrue(statement.condition()))
+                        && exitStateOf(bodyBlock) == BlockExitState.RETURN_OR_THROW)
+                    markExit(currentBlock(), BlockExitState.RETURN_OR_THROW);
+                emitAt(mark, buildOp(opId, SemanticOpKind.LOOP,
+                    new KindPayload.LoopPayload(ControlSelector.FOR, conditionBlock, condition, bodyBlock, updateBlock, copies),
+                    null, null, FailurePolicyId.NO_DEAL_FAILURE,
+                    new SourceOrigin(sourceId, toSourceSpan(statement.span()), SourceOriginKind.USER,
+                        ids.nextAnchorId(module, nextOrdinal++, 0), currentParent())));
+            } finally { popBindingFrame(); checkerScopeNodes.pop(); }
+        }
+
         private void lowerWhileStatement(WhileStatement statement) {
             BlockId initBlock = allocateBlock();
             BlockId bodyBlock = allocateBlock();

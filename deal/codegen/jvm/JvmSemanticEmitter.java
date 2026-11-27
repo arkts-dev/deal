@@ -1734,6 +1734,8 @@ public final class JvmSemanticEmitter {
                 return "continue FE" + loopId.id() + ";";
             }
 
+            if (target != null && target.payload() instanceof KindPayload.LoopPayload loop && loop.selector() == deal.semantic.ir.ControlSelector.FOR)
+                return "break CONT" + loopId.id() + ";";
             return "continue " + loopLabel(loopId) + ";";
         }
 
@@ -4898,11 +4900,36 @@ public final class JvmSemanticEmitter {
             }
         }
 
+        private void emitIterationCopy(KindPayload.LoopPayload loop, int indent) {
+            for (var binding : loop.perIteration()) if (cellKindOf(binding.binding(), binding.generation()) == BindingCellKind.SHARED_CELL) {
+                String cell = cellSource(binding.binding(), binding.generation());
+                out.append(indent(indent)).append(cell).append(" = new Object[]{((Object[]) ").append(cell).append(")[0]};\n");
+            }
+        }
+
         private void emitLoop(SemanticOp op, int indent) {
             KindPayload.LoopPayload payload = (KindPayload.LoopPayload) op.payload();
             emitStart(op, indent);
             String condition = slot(payload.condition());
             switch (payload.selector()) {
+                case FOR -> {
+                    emitIterationCopy(payload, indent);
+                    out.append(indent(indent)).append(loopLabel(op.opId())).append(": while (true) {\n");
+                    emitBlockOps(payload.initBlock(), indent + 1);
+                    out.append(indent(indent + 1)).append("if (!((Boolean) ").append(condition).append(").booleanValue()) break ").append(loopLabel(op.opId())).append(";\n");
+                    out.append(indent(indent + 1)).append("CONT").append(op.opId().id()).append(": {\n");
+                    emitBlockOps(payload.bodyBlock(), indent + 2);
+                    out.append(indent(indent + 1)).append("}\n");
+                    var transfers = new java.util.ArrayList<SemanticOp>();
+                    collectReachableTransfers(payload.bodyBlock(), transfers);
+                    boolean updates = blockCompletesNormally(payload.bodyBlock()) || transfers.stream().anyMatch(t ->
+                        t.payload() instanceof KindPayload.ContinuePayload c && c.loopId().equals(op.opId()));
+                    if (updates) {
+                        emitIterationCopy(payload, indent + 1);
+                        if (payload.updateBlock() != null) emitBlockOps(payload.updateBlock(), indent + 1);
+                    }
+                    out.append(indent(indent)).append("}\n");
+                }
                 case WHILE -> {
                     out.append(indent(indent)).append(loopLabel(op.opId()))
                         .append(": while (true) {\n");

@@ -12,6 +12,8 @@ missing-terminator instruction before their actual syntax error.
   decoded static names or computed expressions; typing decides Record/class
   legality. Shorthand uses an identifier-expression value at the key's exact span;
   keyword/string keys still require colons. Async/as/from/of remain contextual names.
+- For headers preserve explicit semicolon separators and omitted positions; for-of
+  remains unannotated and distinct. No comma-separated bindings or expression lists.
 - Normalize unbraced control bodies as single-statement blocks only after rejecting
   declarations; parse nested ifs before matching else and check inner terminators.
 - Initializer-less bindings require annotated let; preserve absence without synthetic values.

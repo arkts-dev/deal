@@ -6240,10 +6240,20 @@ private static IllegalStateException dynamicFunctionValueDefect(
             }
         }
 
+        private void copyIterationCells(KindPayload.LoopPayload loop) {
+            for (var binding : loop.perIteration()) {
+                Cell previous = storeCellOf(binding.binding(), binding.generation());
+                Cell next = freshCellOf(binding.binding(), binding.generation());
+                next.value = previous.value;
+                next.initialized = previous.initialized;
+            }
+        }
+
         private String executeLoop(SemanticOp op) {
             KindPayload.LoopPayload payload = (KindPayload.LoopPayload) op.payload();
             switch (payload.selector()) {
-                case WHILE -> {
+                case WHILE, FOR -> {
+                    copyIterationCells(payload);
                     while (true) {
                         runBlock(payload.initBlock());
                         if (!((Value.BoolValue) valueOf(payload.condition())).value()) {
@@ -6258,7 +6268,11 @@ private static IllegalStateException dynamicFunctionValueDefect(
                             if (!signal.isContinue) {
                                 break; // BREAK targeting this loop exits it
                             }
-                            // WHILE continue → condition block re-run (top).
+                            // Continue reaches the copy/update phase of a for loop.
+                        }
+                        if (payload.selector() == deal.semantic.ir.ControlSelector.FOR) {
+                            copyIterationCells(payload);
+                            if (payload.updateBlock() != null) runBlock(payload.updateBlock());
                         }
                     }
                     return null;

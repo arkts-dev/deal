@@ -61,6 +61,9 @@ use ordinary iteration/branch/call/append operations and dynamic boundaries, nev
 opaque backend algorithms. Construct coverage recognizes push's checked INDEX_WRITE
 expansion even in modules without ordinary calls or loops.
 
+LOOP(FOR) repeats condition/body/update; continue reaches update, break skips it.
+Explicit per-iteration references resolve unique mutable allocations and preserve
+fresh captured cells before first condition and before updates. Const copies none.
 IS_NULLISH is a one-data-operand boolean test without coercion/admission.
 NON_NULLISH requires the identical operand/descriptor in its owning same-block guard,
 which immediately precedes CONDITIONAL; projection begins the alternate block.

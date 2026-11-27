@@ -884,6 +884,18 @@ public final class DefaultSemanticSerializer {
                         }
                     }
                 }
+                case FOR -> {
+                    if (!(statementAst instanceof deal.ast.ForStatement loop)) {
+                        fail("FOR IR node has no for statement", node.span());
+                        return null;
+                    }
+                    int index = 0;
+                    if (loop.initializer() != null) children.add(serializeStatement(node.children().get(index++), input, siteSet, occurrenceIdentities, effectiveScope));
+                    if (loop.condition() != null) condition = serializeNode(node.children().get(index++), input, siteSet, occurrenceIdentities, false, effectiveScope);
+                    if (loop.update() != null) value = serializeNode(node.children().get(index++), input, siteSet, occurrenceIdentities, false, effectiveScope);
+                    children.add(serializeStatement(node.children().get(index), input, siteSet, occurrenceIdentities, effectiveScope));
+                    if (failed) return null;
+                }
                 case WHILE -> {
                     if (node.children().size() != 2) {
                         fail("WHILE IR node carries " + node.children()

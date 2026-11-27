@@ -20,6 +20,7 @@ import deal.ast.ExportDeclaration;
 import deal.ast.ExpressionNode;
 import deal.ast.ExpressionStatement;
 import deal.ast.ForOfStatement;
+import deal.ast.ForStatement;
 import deal.ast.FunctionDeclaration;
 import deal.ast.FunctionExpr;
 import deal.ast.FunctionType;
@@ -1151,6 +1152,14 @@ final class DefaultIrRecorder {
                 return node(DefaultIrNode.NodeKind.IF, null, null,
                     List.of(), children, null, null, null, is,
                     is.span().range());
+            }
+            case ForStatement loop -> {
+                List<DefaultIrNode> children = new ArrayList<>();
+                if (loop.initializer() != null) children.add(walkStatement(loop.initializer(), effectiveScope, evaluatorScope));
+                if (loop.condition() != null) children.add(recordExpression(loop.condition(), effectiveScope, List.of(), evaluatorScope));
+                if (loop.update() != null) children.add(recordExpression(loop.update(), effectiveScope, List.of(), evaluatorScope));
+                children.add(walkStatement(loop.body(), effectiveScope, evaluatorScope));
+                return node(DefaultIrNode.NodeKind.FOR, null, null, List.of(), children, null, null, null, loop, loop.span().range());
             }
             case WhileStatement ws -> {
                 return node(DefaultIrNode.NodeKind.WHILE, null, null,

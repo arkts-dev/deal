@@ -59,7 +59,10 @@ value; writes validate the stored descriptor before mutation.
   or rewrite unrefined storage descriptors.
 - Address-chain receiver/key/normalize/commit links use admitted operands in child
   order. Slot-threaded logical results keep preallocated identities. For-of retains
-  once-evaluated live iterables and fresh captured iteration cells. Compound writes
+  once-evaluated live iterables and fresh captured iteration cells. C-style LOOP(FOR)
+  records condition/body/update blocks and explicit let-cell copies before the first
+  condition and each update; continue reaches update, other abrupt exits skip it.
+  Compound writes
   save address operands and the admitted old value before RHS effects, then use
   ordinary binary operations and validated assignment chains.
 - Conditionals own lazy blocks and explicit result links. Selected-arm adapters

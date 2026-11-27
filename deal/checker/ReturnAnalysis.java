@@ -102,6 +102,8 @@ public final class ReturnAnalysis {
             return unmetObligation(!returnsOnAllPaths(attempt.tryBlock())
                 ? attempt.tryBlock() : attempt.catchBlock());
         }
+        if (statement instanceof ForStatement loop)
+            return new ReturnObligation(loop.span(), "Loop does not establish return or throw on every path");
         if (statement instanceof WhileStatement loop)
             return new ReturnObligation(loop.condition().span(),
                 "Loop does not satisfy the unconditional-return-before-any-possible-break rule; no iteration is assumed");
@@ -164,6 +166,10 @@ public final class ReturnAnalysis {
             return returnsOnAllPaths(ts.tryBlock())
                 && returnsOnAllPaths(ts.catchBlock());
         }
+        if (stmt instanceof ForStatement loop) {
+            return (loop.condition() == null || isLiteralTrue(loop.condition()))
+                && returnsOnAllPaths(loop.body()) && !containsBreak(loop.body());
+        }
         if (stmt instanceof WhileStatement ws) {
             return isLiteralTrue(ws.condition())
                 && returnsOnAllPaths(ws.body())
@@ -205,6 +211,10 @@ public final class ReturnAnalysis {
         if (stmt instanceof TryStatement ts) {
             return cannotCompleteNormally(ts.tryBlock())
                 && cannotCompleteNormally(ts.catchBlock());
+        }
+        if (stmt instanceof ForStatement loop) {
+            return (loop.condition() == null || isLiteralTrue(loop.condition()))
+                && cannotCompleteNormally(loop.body()) && !containsBreak(loop.body());
         }
         if (stmt instanceof WhileStatement ws) {
             return isLiteralTrue(ws.condition())

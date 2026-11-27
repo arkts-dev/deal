@@ -460,6 +460,7 @@ public final class NameResolver {
             case Block b                 -> walkBlock(b);
             case IfStatement is          -> walkIf(is);
             case WhileStatement ws       -> walkWhile(ws);
+            case ForStatement loop       -> walkFor(loop);
 
             case ForOfStatement fos      -> walkForOf(fos);
             case TryStatement ts         -> walkTry(ts);
@@ -735,6 +736,19 @@ public final class NameResolver {
                 case Either.Right<IfStatement, Block> right -> walkBlock(right.value());
             }
         });
+    }
+
+    private void walkFor(ForStatement loop) {
+        SymbolTable saved = currentScope;
+        currentScope = currentScope.enterScope();
+        scopeMap.put(loop, currentScope);
+        if (loop.initializer() != null) walkStatement(loop.initializer());
+        walkExpression(loop.condition());
+        walkExpression(loop.update());
+        loopDepth++;
+        walkBlock(loop.body());
+        loopDepth--;
+        currentScope = saved;
     }
 
     private void walkWhile(WhileStatement ws) {

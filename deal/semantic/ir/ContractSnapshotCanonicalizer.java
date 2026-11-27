@@ -870,14 +870,16 @@ public final class ContractSnapshotCanonicalizer {
                 CanonicalJson.e("condition", semanticIdJson(p.condition())),
                 CanonicalJson.e("selectedBlock", semanticIdJson(p.selectedBlock())),
                 CanonicalJson.e("selector", CanonicalJson.str(p.selector().name())));
-            case KindPayload.LoopPayload p -> CanonicalJson.obj(
-                CanonicalJson.e("bodyBlock", semanticIdJson(p.bodyBlock())),
-                CanonicalJson.e("condition", semanticIdJson(p.condition())),
-                CanonicalJson.e("initBlock", p.initBlock() == null
-                    ? CanonicalJson.nullValue() : semanticIdJson(p.initBlock())),
-                CanonicalJson.e("selector", CanonicalJson.str(p.selector().name())),
-                CanonicalJson.e("updateBlock", p.updateBlock() == null
-                    ? CanonicalJson.nullValue() : semanticIdJson(p.updateBlock())));
+            case KindPayload.LoopPayload p -> {
+                var entries = new java.util.ArrayList<CanonicalJson.Entry>(java.util.List.of(
+                    CanonicalJson.e("bodyBlock", semanticIdJson(p.bodyBlock())),
+                    CanonicalJson.e("condition", semanticIdJson(p.condition())),
+                    CanonicalJson.e("initBlock", p.initBlock() == null ? CanonicalJson.nullValue() : semanticIdJson(p.initBlock())),
+                    CanonicalJson.e("selector", CanonicalJson.str(p.selector().name())),
+                    CanonicalJson.e("updateBlock", p.updateBlock() == null ? CanonicalJson.nullValue() : semanticIdJson(p.updateBlock()))));
+                if (!p.perIteration().isEmpty()) entries.add(3, CanonicalJson.e("perIteration", new CanonicalJson.Arr(p.perIteration().stream().map(ContractSnapshotCanonicalizer::bindingGenerationJson).toList())));
+                yield CanonicalJson.obj(entries);
+            }
             case KindPayload.ForEachPayload p -> CanonicalJson.obj(
                 CanonicalJson.e("binding", semanticIdJson(p.binding())),
                 CanonicalJson.e("body", semanticIdJson(p.body())),

@@ -132,8 +132,7 @@ public class ParserTest {
         }
         assertNoParseErrors(parse("let f:(x:Record<string, unknown>)=>void=(x):void=>{};let v=(a<b)===(c>d);"),
                 "type delimiters, function arrows and comparisons remain admitted");
-        for (String source : List.of("import {name, other as alias} from \"./mod\";let after=1;",
-                "function f():void{for(let i=0;i<3;i++){let body=1;}let after=2;}")) {
+        for (String source : List.of("import {name, other as alias} from \"./mod\";let after=1;")) {
             var recovered = parse(source);
             check(recovered.diagnostics().size() == 1, "unsupported compound syntax owns its recovery without manufactured braces: " + recovered.diagnostics());
         }
@@ -330,7 +329,6 @@ public class ParserTest {
                     "type annotation excludes next token and intervening comment: " + type);
         }
         for (String[] sample : new String[][] {
-                {"for(let i=0;i<3;i=i+1){}", "E1013", "c-style-for", "for(let item of values){}", "#for-of"},
                 {"for(let item:number of values){}", "E1013", "for-of-annotation", "for(let item of values){}", "#for-of"},
                 {"import {value} from \"./m\";", "E1019", "namespace-import", "import * as api from \"./m\";", "#import-forms-and-import-typing"},
                 {"import api from \"./m\";", "E1019", "namespace-import", "import * as api from \"./m\";", "#import-forms-and-import-typing"}}) {
@@ -993,15 +991,15 @@ public class ParserTest {
     }
 
     static void testForStatementVarDecl() {
-        assertParseError(parse("for (let i: number = 0; i < 3; i = i + 1) {}"), "E1013", "C-style for rejected");
+        assertNoParseErrors(parse("for (let i: number = 0; i < 3; i = i + 1) {}"), "C-style declaration header");
     }
 
     static void testForStatementAssign() {
-        assertParseError(parse("for (i = 0; i < 3; i = i + 1) {}"), "E1013", "C-style for rejected");
+        assertNoParseErrors(parse("for (i = 0; i < 3; i = i + 1) {}"), "C-style expression header");
     }
 
     static void testForStatementEmpty() {
-        assertParseError(parse("for (;;) {}"), "E1007", "C-style for rejected");
+        assertNoParseErrors(parse("for (;;) {}"), "C-style omitted header");
     }
 
     static void testBreakContinue() {

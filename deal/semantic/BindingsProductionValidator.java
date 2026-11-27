@@ -1337,6 +1337,18 @@ public final class BindingsProductionValidator {
                             + "allocations with equal generation (stale/unresolvable)");
                     }
                 }
+                case KindPayload.LoopPayload loop -> {
+                    if (!loop.perIteration().isEmpty() && loop.selector() != deal.semantic.ir.ControlSelector.FOR)
+                        return fail(op, model, BINDING_GENERATION_RESOLUTION, "per-iteration cells require FOR");
+                    Set<BindingSite> seen = new LinkedHashSet<>();
+                    for (BindingGeneration cell : loop.perIteration()) {
+                        Resolution resolution = model.resolveReference(cell.binding(), cell.generation(), op);
+                        if (resolution.outOfScope || resolution.allocation == null
+                                || !(resolution.allocation.payload() instanceof KindPayload.BindingAllocPayload alloc)
+                                || !alloc.mutable() || !seen.add(new BindingSite(cell.binding(), cell.generation())))
+                            return fail(op, model, BINDING_GENERATION_RESOLUTION, "per-iteration cell is not a unique visible mutable allocation");
+                    }
+                }
                 case KindPayload.FunctionAdaptPayload adapt -> {
                     if (adapt.proof() != null) {
                         Resolution resolution = model.resolveReference(
@@ -1647,6 +1659,7 @@ public final class BindingsProductionValidator {
         final Model model;
         Optional<CompilerDiagnostic> failure = Optional.empty();
         final Map<OpId, List<Set<BindingSite>>> breaks = new LinkedHashMap<>();
+        final Map<OpId, List<Set<BindingSite>>> continues = new LinkedHashMap<>();
         DelayedFlow(Model model) { this.model = model; }
         void require(BindingSite site, Set<BindingSite> assigned, SemanticOp op) {
             if (model.delayed.contains(site) && !assigned.contains(site) && failure.isEmpty())
@@ -1697,7 +1710,9 @@ public final class BindingsProductionValidator {
                     case KindPayload.LoopPayload loop -> {
                         Set<BindingSite> condition = block(loop.initBlock(), assigned);
                         breaks.put(op.opId(), new ArrayList<>());
+                        continues.put(op.opId(), new ArrayList<>());
                         Set<BindingSite> body = block(loop.bodyBlock(), condition);
+                        for (Set<BindingSite> exit : continues.remove(op.opId())) body = join(body, exit);
                         block(loop.updateBlock(), body);
                         assigned = literalTrue(loop.condition()) ? null : condition;
                         for (Set<BindingSite> exit : breaks.remove(op.opId())) assigned = join(assigned, exit);
@@ -1712,7 +1727,11 @@ public final class BindingsProductionValidator {
                         if (exits != null) exits.add(new LinkedHashSet<>(assigned));
                         assigned = null;
                     }
-                    case KindPayload.ContinuePayload ignored -> assigned = null;
+                    case KindPayload.ContinuePayload transfer -> {
+                        List<Set<BindingSite>> exits = continues.get(transfer.loopId());
+                        if (exits != null) exits.add(new LinkedHashSet<>(assigned));
+                        assigned = null;
+                    }
                     case KindPayload.ReturnPayload ignored -> assigned = null;
                     case KindPayload.ThrowPayload ignored -> assigned = null;
                     case KindPayload.UnreachablePayload ignored -> assigned = null;

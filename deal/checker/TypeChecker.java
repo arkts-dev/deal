@@ -300,6 +300,7 @@ public final class TypeChecker {
             case ReturnStatement rs      -> checkReturnStatement(rs);
             case IfStatement is          -> checkIfStatement(is);
             case WhileStatement ws       -> checkWhileStatement(ws);
+            case ForStatement loop       -> checkForStatement(loop);
 
             case ForOfStatement fos      -> checkForOfStatement(fos);
             case BreakStatement bs       -> checkBreak(bs);
@@ -1133,6 +1134,45 @@ public final class TypeChecker {
     // While statement
     // =======================================================================
 
+    private void checkForStatement(ForStatement loop) {
+        pushPendingScope(loop.initializer() == null ? List.of() : List.of(loop.initializer()), currentScope);
+        if (loop.initializer() != null) walkStatement(loop.initializer());
+        NullNarrowing saved = narrowing;
+        loopSavedNarrowing.push(saved);
+        narrowing = loopEntryFlow(loop.condition(), loop.body());
+        scanLoopExpression(loop.update(), narrowing);
+        loopAssignments.push(newBindingAssignmentSet());
+        ExpressionNode condition = loop.condition() == null
+            ? new LiteralExpr(loop.span(), new LiteralValue.BooleanLiteral(true)) : loop.condition();
+        Type type = checkWithoutContext(condition);
+        if (type != Type.Error.INSTANCE && !(type instanceof Type.Boolean)) conditionError("For", type, condition.span());
+        narrowCondition(condition, false);
+        NullNarrowing falseExit = narrowing.branch();
+        narrowCondition(condition, true);
+        boolean reaches = flowReachable;
+        LoopFlow exits = new LoopFlow(new ArrayList<>(), new ArrayList<>());
+        loopFlows.push(exits);
+        loopDepth++;
+        walkStatement(loop.body());
+        List<NullNarrowing> updates = new ArrayList<>(exits.continues());
+        if (flowReachable) updates.add(narrowing);
+        narrowing = mergeExits(updates, saved);
+        flowReachable = reaches && !updates.isEmpty();
+        if (loop.update() != null) checkTerminatingPosition(loop.update());
+        loopFlows.pop();
+        loopDepth--;
+        Set<Symbol> assigned = loopAssignments.pop();
+        loopSavedNarrowing.pop();
+        closeLoopAssignments(assigned, saved);
+        List<NullNarrowing> reaching = new ArrayList<>(exits.breaks());
+        if (!(condition instanceof LiteralExpr literal && literal.value() instanceof LiteralValue.BooleanLiteral bool && bool.value())) reaching.add(falseExit);
+        narrowing = mergeExits(reaching, saved);
+        flowReachable = reaches && !ReturnAnalysis.cannotCompleteNormally(loop, this::neverExpression);
+        SymbolTable scope = scopeMap.get(loop);
+        if (scope != null) for (Symbol binding : scope.symbols().values()) narrowing.invalidate(binding);
+        pendingScopes.pop();
+    }
+
     private void checkWhileStatement(WhileStatement ws) {
         // Repeated checks cannot consume facts invalidated by any iteration.
         NullNarrowing savedNarrowing = narrowing;
@@ -1221,6 +1261,12 @@ public final class TypeChecker {
                             case Either.Right<IfStatement, Block> right -> scanLoopStatement(right.value(), entry);
                         }
                     });
+                }
+                case ForStatement loop -> {
+                    if (loop.initializer() != null) scanLoopStatement(loop.initializer(), entry);
+                    scanLoopExpression(loop.condition(), entry);
+                    scanLoopExpression(loop.update(), entry);
+                    scanLoopStatement(loop.body(), entry);
                 }
                 case WhileStatement loop -> {
                     scanLoopExpression(loop.condition(), entry);

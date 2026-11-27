@@ -4753,11 +4753,21 @@ final class LlvmFunctionEmitter {
         startSegment(join);
     }
 
+    private void copyIterationCells(KindPayload.LoopPayload loop, SemanticOp op) {
+        for (var binding : loop.perIteration()) if (session.cellBinding(unit, binding.binding(), binding.generation())) {
+            session.referenceRuntimeEntry("deal_cell_read_data");
+            String cell = load(op, "i8*", bindingSlot(binding.binding(), binding.generation(), "i8*"));
+            String datum = callRecord(op, LlvmTypeMapper.DATA, "deal_cell_read_data", "i8* " + cell);
+            publishCellDatum(binding.binding(), binding.generation(), datum, op);
+        }
+    }
+
     private void emitLoop(SemanticOp op) {
         KindPayload.LoopPayload payload = (KindPayload.LoopPayload) op.payload();
         String header = newLabel("loop");
         String check = newLabel("loopcheck");
         String exit = newLabel("loopexit");
+        copyIterationCells(payload, op);
         terminate("br label %" + header);
         // The recorded init block re-runs every iteration, so a continue
         // re-evaluates the condition exactly like the recorded traversal.
@@ -4780,13 +4790,15 @@ final class LlvmFunctionEmitter {
         String update = payload.updateBlock() == null
             ? null : blockLabel(payload.updateBlock());
         String next = update == null ? header : update;
-        loops.push(new LoopTargets(op.opId().id(), header, next, exit));
-        emitBlock(payload.bodyBlock(), header);
-        if (update != null) {
-            // The recorded update block runs on the fall-through path and on
-            // the CONTINUE transfer, so every iteration runs it exactly once.
-            emitBlock(payload.updateBlock(), check);
+        String copy = payload.perIteration().isEmpty() ? next : newLabel("iterationcopy");
+        loops.push(new LoopTargets(op.opId().id(), header, copy, exit));
+        emitBlock(payload.bodyBlock(), copy);
+        if (!payload.perIteration().isEmpty()) {
+            startSegment(copy);
+            copyIterationCells(payload, op);
+            terminate("br label %" + next);
         }
+        if (update != null) emitBlock(payload.updateBlock(), header);
         loops.pop();
         startSegment(exit);
     }

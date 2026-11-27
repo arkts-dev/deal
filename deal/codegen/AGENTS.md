@@ -68,6 +68,7 @@ LuaJIT/JVM/LLVM emit one project artifact. LLVM stages the closed
 recorder; mapping must not move effects or alter runtime locations.
 `--source-map` selects no alternate production behavior.
 
-JS loop bodies and updates share the iteration's lexical cells, including
-continue transfers. JVM generated temporaries use operation-specific names;
+C-style let loops copy iteration cells before the first condition and before each
+update; body closures retain the previous cells. Continue reaches copy/update,
+while break/return/throw skip it. JVM generated temporaries use operation-specific names;
 segmentation preserves captures, recursion, transfers and maps.
