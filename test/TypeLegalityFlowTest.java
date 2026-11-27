@@ -46,6 +46,33 @@ public final class TypeLegalityFlowTest {
                 throw new AssertionError("frontend rejection " + backend + ": " + compiler.diagnostics());
         }
     }
+    private static void unbracedFlow() {
+        check("function f(a:boolean,b:boolean):number{if(a)if(b)return 1;else return 2;return 3;}", null);
+        check("function f():void{let n=0;while(n<2)n++;for(const x of [1])if(x===1)continue;else break;}", null);
+        for (String declaration : List.of("let x=1;", "const x=1;", "class C{x:number;}", "function g():void{}"))
+            check("function f(b:boolean):void{if(b)" + declaration + "}", "E1042");
+        check("function f(b:boolean):void{if(b)return else return;}", "E1053");
+        check("function f(b:boolean):void{if(b)}", "E1037");
+        check("function f(b:boolean):void{if(b);}", "E1059");
+        check("function f(x:string|null):string{if(x===null)return \"none\";return x;}", null);
+    }
+
+    private static void unbracedRuntime(Path root) throws Exception {
+        CompositionProductionTest.execute("""
+            function select(a:boolean,b:boolean):number{if(a)if(b)return 1;else return 2;return 3;}
+            function text(x:string|null):string{if(x===null)return "none";return x;}
+            export function run():void{
+              if(select(true,true)!==1||select(true,false)!==2||select(false,true)!==3)throw {name:"FAIL",message:"else ownership"};
+              let n=0;while(n<3)n++;let total=0;for(let x of [1,2,3])if(x===2)continue;else total=total+x;
+              while(true)if(total===4)break;else throw {name:"FAIL",message:"break"};
+              let caught=false;try{if(true)throw {name:"TEST",message:"unbraced throw"};}catch(e:unknown){caught=true;}
+              if(n!==3||!caught||text(null)!=="none"||text("yes")!=="yes")throw {name:"FAIL",message:"unbraced control"};
+            }
+            export function main():void{run();}
+            """, "", "", root, null, List.of(Backend.values()), Map.of(), true);
+        verifyTransportedOracle(root);
+    }
+
     private static void shorthandFlow() {
         check("class C{x:number;}function f():void{let x=1;let c:C={x};let r:Record<string,unknown>={x};}", null);
         check("function f():void{let async=1;let as=2;let from=3;let of=4;let r:Record<string,unknown>={async,as,from,of};}", null);
@@ -723,6 +750,9 @@ public final class TypeLegalityFlowTest {
     }
 
     public static void main(String[] args) throws Exception {
+        unbracedFlow();
+        Path unbracedRoot = Files.createTempDirectory("unbraced-");
+        try { unbracedRuntime(unbracedRoot); } finally { CompositionProductionTest.remove(unbracedRoot); }
         shorthandFlow();
         Path shorthandRoot = Files.createTempDirectory("shorthand-");
         try { shorthandRuntime(shorthandRoot); } finally { CompositionProductionTest.remove(shorthandRoot); }

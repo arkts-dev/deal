@@ -269,6 +269,28 @@ public final class Parser {
         return new Block(spanBetween(lbrace, rbrace), List.copyOf(statements));
     }
 
+    /** Normalize a single statement without admitting declarations as implicit blocks. */
+    private Block parseControlBody() {
+        if (peek().type() == TokenType.LBRACE) return parseBlock();
+        int before = diagnostics.size();
+        Token start = peek();
+        if (start.type() == TokenType.LET || start.type() == TokenType.CONST
+                || start.type() == TokenType.CLASS || start.type() == TokenType.FUNCTION
+                || start.type() == TokenType.IMPORT || start.type() == TokenType.EXPORT
+                || start.type() == TokenType.ASYNC && peek(1).type() == TokenType.FUNCTION)
+            subsetError(DiagnosticCode.E1042, "Unbraced control-flow bodies cannot contain declarations", start,
+                    "unbraced-declaration", "statement or explicit block",
+                    "Put declarations inside an explicit block; no implicit lexical declaration scope is introduced.");
+        if (start.type() == TokenType.RBRACE || start.type() == TokenType.ELSE || isAtEnd()) {
+            error(DiagnosticCode.E1037, "Expected control-flow body", start);
+            return emptyBlock();
+        }
+        StatementNode statement = parseStatement();
+        if (statement == null) return emptyBlock();
+        checkStatementTerminator(statement, before);
+        return new Block(statement.span(), List.of(statement));
+    }
+
     // -- ClassDeclaration --
     private StatementNode parseClassDeclaration() {
         Token classToken = advance();
@@ -533,7 +555,7 @@ public final class Parser {
         if (condition == null) { synchronize(); return null; }
         expect(TokenType.RPAREN, DiagnosticCode.E1015, "Expected ')' after if condition");
 
-        Block thenBlock = parseBlock();
+        Block thenBlock = parseControlBody();
 
         Optional<Either<IfStatement, Block>> elseBranch = Optional.empty();
         if (match(TokenType.ELSE)) {
@@ -542,11 +564,8 @@ public final class Parser {
                 if (elseIfStmt instanceof IfStatement ifStmt) {
                     elseBranch = Optional.of(new Either.Left<>(ifStmt));
                 }
-            } else if (peek().type() == TokenType.LBRACE) {
-                Block elseBlock = parseBlock();
-                elseBranch = Optional.of(new Either.Right<>(elseBlock));
             } else {
-                error(DiagnosticCode.E1016, "Expected 'if' or '{' after 'else'", peek());
+                elseBranch = Optional.of(new Either.Right<>(parseControlBody()));
             }
         }
 
@@ -563,7 +582,7 @@ public final class Parser {
         if (condition == null) { synchronize(); return null; }
         expect(TokenType.RPAREN, DiagnosticCode.E1015, "Expected ')' after while condition");
 
-        Block body = parseBlock();
+        Block body = parseControlBody();
 
         Span sp = spanBetween(whileToken, previousOrCurrent());
         return new WhileStatement(sp, condition, body);
@@ -621,7 +640,7 @@ public final class Parser {
         ExpressionNode iterable = parseExpression();
         if (iterable == null) { synchronize(); return null; }
         expect(TokenType.RPAREN, DiagnosticCode.E1015, "Expected ')' after for-of iterable");
-        Block body = parseBlock();
+        Block body = parseControlBody();
         return new ForOfStatement(spanBetween(forToken, previousOrCurrent()),
             name.lexeme(), type, iterable, body, isConst);
     }

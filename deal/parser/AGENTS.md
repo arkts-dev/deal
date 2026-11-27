@@ -12,6 +12,8 @@ missing-terminator instruction before their actual syntax error.
   decoded static names or computed expressions; typing decides Record/class
   legality. Shorthand uses an identifier-expression value at the key's exact span;
   keyword/string keys still require colons. Async/as/from/of remain contextual names.
+- Normalize unbraced control bodies as single-statement blocks only after rejecting
+  declarations; parse nested ifs before matching else and check inner terminators.
 - Catch annotations admit only optional `: unknown`; preserve the binding token span
   and existing unknown catch semantics.
 - Function/async-function expression statements require parentheses. Nonempty
