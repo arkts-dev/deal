@@ -10,7 +10,8 @@ missing-terminator instruction before their actual syntax error.
   for grammar restrictions. Manifests alone select versions; no directive metadata.
 - Preserve identifier token spans beside declaration spans. Object keys may be
   decoded static names or computed expressions; typing decides Record/class
-  legality. Keyword properties are legal; async/as/from/of are contextual names.
+  legality. Shorthand uses an identifier-expression value at the key's exact span;
+  keyword/string keys still require colons. Async/as/from/of remain contextual names.
 - Catch annotations admit only optional `: unknown`; preserve the binding token span
   and existing unknown catch semantics.
 - Function/async-function expression statements require parentheses. Nonempty

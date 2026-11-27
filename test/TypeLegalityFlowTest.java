@@ -46,6 +46,35 @@ public final class TypeLegalityFlowTest {
                 throw new AssertionError("frontend rejection " + backend + ": " + compiler.diagnostics());
         }
     }
+    private static void shorthandFlow() {
+        check("class C{x:number;}function f():void{let x=1;let c:C={x};let r:Record<string,unknown>={x};}", null);
+        check("function f():void{let async=1;let as=2;let from=3;let of=4;let r:Record<string,unknown>={async,as,from,of};}", null);
+        for (String key : List.of("return", "null", "true", "\"x\""))
+            check("function f():void{let r:Record<string,unknown>={" + key + "};}", "E1008");
+        check("function f():void{let r:Record<string,unknown>={missing};}", "E2001");
+        check("function f():void{let x=1;let r:Record<string,unknown>={x,x:2};}", "E3001");
+        check("class C{x:string;}function f():void{let x=1;let c:C={x};}", "E4003");
+    }
+
+    private static void shorthandRuntime(Path root) throws Exception {
+        CompositionProductionTest.execute("""
+            class A{x:number;}class B{x:number;}class Holder{child:A;run:(n:number)=>number;}class NumberSlot{source:number;}
+            export function run():void{
+              let x=1;let child:A={x};let run=(n:number):number=>n+1;let h:Holder={child,run};
+              let r:Record<string,unknown>={x,changed:(x=2),child,run};
+              if((r.x as number)!==1||(r.changed as number)!==2||h.child!==child||h.run(3)!==4){throw {name:"ORDER",message:"shorthand order and identity"};}
+              {let x="inner";let s:Record<string,string>={x};if((s.x as string)!=="inner"){throw {name:"SCOPE",message:"shorthand scope"};}}
+              let rejected=false;try{let wrong:B=r.child as B;}catch(e){rejected=true;}
+              if(!rejected||(r.child as A)!==child){throw {name:"NOMINAL",message:"shorthand nominal identity"};}
+              let source:number|null=1;let clear=():void=>{source=null;};clear();rejected=false;
+              try{let bad:NumberSlot={source};}catch(e){rejected=(e as Error).name==="E8001";}
+              if(!rejected){throw {name:"VALIDATION",message:"shorthand reached validation"};}
+            }
+            export function main():void{run();}
+            """, "", "", root, null, List.of(Backend.values()), Map.of(), true);
+        verifyTransportedOracle(root);
+    }
+
     private static void typedCatchFlow() {
         check("function f():void{try{}catch(e:unknown){let x:unknown=e;}}", null);
         check("function f():void{try{}catch(e:unknown){let s:string=e;}}", "E3001");
@@ -694,6 +723,9 @@ public final class TypeLegalityFlowTest {
     }
 
     public static void main(String[] args) throws Exception {
+        shorthandFlow();
+        Path shorthandRoot = Files.createTempDirectory("shorthand-");
+        try { shorthandRuntime(shorthandRoot); } finally { CompositionProductionTest.remove(shorthandRoot); }
         typedCatchFlow();
         Path catchRoot = Files.createTempDirectory("typed-catch-");
         try { typedCatchRuntime(catchRoot); } finally { CompositionProductionTest.remove(catchRoot); }

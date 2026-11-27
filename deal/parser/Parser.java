@@ -2252,11 +2252,10 @@ public final class Parser {
             name = unescapeString(name);
         }
         if (!match(TokenType.COLON)) {
-            if (key == null && (peek().type() == TokenType.COMMA || peek().type() == TokenType.RBRACE)) {
-                rejectedSyntax(nameToken, "shorthand-property", "Shorthand properties are not supported; write name: value",
-                        "Supply the intended field value explicitly; field names and variable bindings are independent.");
-                return null;
-            }
+            if (isIdentifier(nameToken.type())
+                    && (peek().type() == TokenType.COMMA || peek().type() == TokenType.RBRACE))
+                return new Property(spanOf(nameToken), name, null,
+                        new IdentifierExpr(spanOf(nameToken), name));
             error(DiagnosticCode.E1008, "Expected ':' after property name", peek());
             return null;
         }
