@@ -139,6 +139,7 @@ Statement       ::= VariableDeclaration
                    | IfStatement
                    | WhileStatement
                    | ForOfStatement
+                   | ForStatement
                    | BreakStatement
                    | ContinueStatement
                    | ExpressionStatement
@@ -165,7 +166,7 @@ Parameter ::= Identifier TypeAnnotation?
 
 ReturnType ::= Type | 'void' | 'never' | 'Promise' '<' (Type | 'void' | 'never') '>'
 
-VariableDeclaration ::= ('let' | 'const') Identifier TypeAnnotation? '=' Expression ';'
+VariableDeclaration ::= ('let' | 'const') Identifier TypeAnnotation? ('=' Expression)? ';'
 
 TypeAnnotation ::= ':' Type
 
@@ -173,11 +174,13 @@ ExpressionStatement ::= Expression ';' /* cannot begin with 'function' or 'async
 
 ReturnStatement ::= 'return' Expression? ';'
 
-IfStatement ::= 'if' '(' Expression ')' Block ('else' (IfStatement | Block))?
+IfStatement ::= 'if' '(' Expression ')' Statement ('else' Statement)?
 
-WhileStatement ::= 'while' '(' Expression ')' Block
+WhileStatement ::= 'while' '(' Expression ')' Statement
 
-ForOfStatement  ::= 'for' '(' ('let' | 'const') Identifier 'of' Expression ')' Block
+ForOfStatement ::= 'for' '(' ('let' | 'const') Identifier 'of' Expression ')' Statement
+
+ForStatement ::= 'for' '(' (VariableDeclaration | Expression? ';') Expression? ';' Expression? ')' Statement
 
 BreakStatement ::= 'break' ';'
 
@@ -189,7 +192,7 @@ DeleteTarget    ::= PostfixExpression ('.' | '?.') Identifier
                   | PostfixExpression '?.'? '[' Expression ']'
 /* Array-element deletion is a compile-time error. */
 
-TryStatement    ::= 'try' Block 'catch' '(' Identifier ')' Block
+TryStatement    ::= 'try' Block 'catch' '(' Identifier (':' 'unknown')? ')' Block
 
 ThrowStatement  ::= 'throw' Expression ';'
 
@@ -271,6 +274,7 @@ ObjectLiteral ::= '{' PropertyList? '}'
 PropertyList ::= Property (',' Property)* ','?
 
 Property ::= (Identifier | StringLiteral | '[' Expression ']') ':' Expression
+           | Identifier
 
 FunctionExpression ::= AsyncPrefix? 'function' '(' ParameterList? ')' ':' ReturnType Block
 
@@ -282,6 +286,8 @@ LeftHandSideExpression ::= Identifier
  | PostfixExpression
 ```
 
+Shorthand `{x}` means `{x: x}`; require identifier expressions.
+
 Write `- -x` for double negation; `--x` decrements.
 
 ### Semicolon rules
@@ -290,8 +296,8 @@ Require grammatical semicolons; no automatic insertion. Forbid line terminators,
 
 ### Statement semantics
 
-- `if` evaluates its condition once: if true, execute its body; otherwise execute its `else` branch if present.
-- A `while` loop evaluates the condition before each iteration.
+- `if` evaluates its condition once, executing the selected branch; `else` matches the nearest unmatched `if`. Unbraced bodies exclude declarations.
+- While and C-style for follow [ECMAScript](https://262.ecma-international.org/16.0/#sec-iteration-statements).
 - `break` exits the nearest enclosing loop.
 - `continue` proceeds to the next iteration of the nearest enclosing loop.
 - Reject `break`/`continue` without an enclosing loop in the same function.
@@ -380,7 +386,7 @@ Effects:
 - `!` swaps refinements.
 - `&&` checks RHS under left-true refinements; `||` under left-false refinements.
 - `if`/ternary branches receive condition refinements.
-- While bodies receive condition-true refinements.
+- While/for bodies receive condition-true refinements; updates merge body-completion/continue paths.
 - Continuations retain common refinements on reaching paths; only [definitely-returning statements](#definite-return-analysis), `break`/`continue` terminate paths.
 
 ```ts
@@ -405,7 +411,7 @@ Guard aliases:
 
 Loop exits:
 
-- While: merge condition-false/break-exit refinements; literal true excludes false exits.
+- While/for: merge condition-false/break-exit refinements; omitted/literal-true conditions exclude false exits.
 - For-of: merge post-iterable entry (zero iterations), body-completion/continue and break-exit refinements.
 
 Invalidation:
@@ -413,8 +419,8 @@ Invalidation:
 - Writes, deletions and calls clear all field/index refinements.
 - Calls preserve binding refinements; captured mutation risks runtime-check failure.
 - Discard incoming field/index refinements before each iteration.
-- Before checking loops, scan conditions and bodies excluding nested functions: discard assigned bindings’ incoming refinements, or all for `await`.
-- Body/continue refinements never propagate to while conditions.
+- After initialization, scan loop conditions/bodies/updates excluding nested functions: discard assigned bindings’ incoming refinements, or all for `await`.
+- Body/continue/update refinements never propagate to while/for conditions.
 - Apply invalidation in evaluation order.
 - `await` clears enclosing-function refinements.
 
@@ -833,7 +839,7 @@ if (n !== null) {
 
 ## Variables
 
-`const` uses `let` typing; reassignment is forbidden.
+`const` follows `let` typing; requires initialization, forbids reassignment. Declarations without initializers require annotation; every path reaching reads or capturing closure creation requires successful assignment. No defaults. Nested-function writes cannot establish enclosing assignment. Catch entry uses pre-try facts.
 
 ```ts
 let x: number = 1;
@@ -907,7 +913,7 @@ For non-void bodies under [Return type requirements](#return-type-requirements),
 - expression statement whose expression has result never
 - `if`/`else` or `try`/`catch` where both arms definitely return
 - block whose final reachable statement definitely returns
-- `while (true)` whose body definitely returns, with no reachable `break` targeting that loop
+- while/for with literal-true/omitted condition and definitely-returning body, without reachable `break` targeting it
 
 Other statements do not definitely return.
 
