@@ -11,6 +11,8 @@ missing-terminator instruction before their actual syntax error.
 - Preserve identifier token spans beside declaration spans. Object keys may be
   decoded static names or computed expressions; typing decides Record/class
   legality. Keyword properties are legal; async/as/from/of are contextual names.
+- Catch annotations admit only optional `: unknown`; preserve the binding token span
+  and existing unknown catch semantics.
 - Function/async-function expression statements require parentheses. Nonempty
   call/parameter/type lists admit one trailing comma, not holes/comma-only lists.
 - Arrows require parenthesized parameters and explicit results. Expression

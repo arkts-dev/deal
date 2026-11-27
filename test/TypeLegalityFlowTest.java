@@ -46,6 +46,31 @@ public final class TypeLegalityFlowTest {
                 throw new AssertionError("frontend rejection " + backend + ": " + compiler.diagnostics());
         }
     }
+    private static void typedCatchFlow() {
+        check("function f():void{try{}catch(e:unknown){let x:unknown=e;}}", null);
+        check("function f():void{try{}catch(e:unknown){let s:string=e;}}", "E3001");
+        for (String annotation : List.of("string", "Error", "any", "unknown|null", "unknown[]"))
+            check("function f():void{try{}catch(e:" + annotation + "){}}", "E1013");
+        check("function f():void{try{}catch(e:unknown){if(e instanceof Error){let s:string=e.message;}}}", null);
+    }
+
+    private static void typedCatchRuntime(Path root) throws Exception {
+        CompositionProductionTest.execute("""
+            export function run():void{
+              let original:Error={name:"CUSTOM",message:"same"};let saved:unknown=null;
+              try{try{throw original;}catch(e:unknown){saved=e;throw e as Error;}}
+              catch(e:unknown){if((e as Error)!==original||(saved as Error)!==original){throw {name:"FAIL",message:"catch identity"};}}
+              let caught=false;try{let bad:number=("wrong" as unknown) as number;}
+              catch(e:unknown){if(e instanceof Error){caught=e.name==="E8001";}}
+              if(!caught){throw {name:"FAIL",message:"typed catch boundary"};}
+              let read=():unknown=>null;try{throw original;}catch(e:unknown){read=():unknown=>e;}
+              if((read() as Error)!==original){throw {name:"FAIL",message:"catch capture"};}
+            }
+            export function main():void{run();}
+            """, "", "", root, null, List.of(Backend.values()), Map.of(), true);
+        verifyTransportedOracle(root);
+    }
+
     private static void nullishArrayFlow() {
         for (String literal : List.of("[1,null]", "[null,1]", "[undefined,1,null]", "[null,undefined,1]", "[1,undefined,null]"))
             check("function f():void{let a=" + literal + ";let b:(number|null|undefined)[]=a;}", literal.contains("undefined") ? null : "E3001");
@@ -669,6 +694,9 @@ public final class TypeLegalityFlowTest {
     }
 
     public static void main(String[] args) throws Exception {
+        typedCatchFlow();
+        Path catchRoot = Files.createTempDirectory("typed-catch-");
+        try { typedCatchRuntime(catchRoot); } finally { CompositionProductionTest.remove(catchRoot); }
         nullishArrayFlow();
         guardAliasFlow();
         loopExitFlow();

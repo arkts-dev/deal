@@ -753,6 +753,14 @@ public final class Parser {
         Token catchVarToken = expect(TokenType.IDENTIFIER, DiagnosticCode.E1028,
                 "Expected catch variable name");
         if (catchVarToken == null) { synchronize(); return null; }
+        if (match(TokenType.COLON)) {
+            Token annotation = peek();
+            TypeNode type = parseType();
+            if (!(type instanceof NamedType named && named.name().equals("unknown")
+                    && annotation.lexeme().equals("unknown") && previous() == annotation))
+                subsetError(DiagnosticCode.E1013, "Catch annotation must be unknown", annotation,
+                        "catch-annotation", "unknown", "Catch values remain unknown; narrow or check them before typed use.");
+        }
         expect(TokenType.RPAREN, DiagnosticCode.E1015, "Expected ')' after catch variable");
 
         Block catchBlock = parseBlock();
