@@ -62,8 +62,8 @@ class CoverageControls(unittest.TestCase):
         def counters(line, branch):
             return ET.fromstring(f'<report><counter type="LINE" covered="{line}" missed="{10000-line}"/>'
                                  f'<counter type="BRANCH" covered="{branch}" missed="{10000-branch}"/></report>')
-        report.check_coverage(counters(8500, 7500))
-        for line, branch in [(8499, 7500), (8500, 7499)]:
+        report.check_coverage(counters(9200, 7800))
+        for line, branch in [(9199, 7800), (9200, 7799)]:
             with self.assertRaises(SystemExit):
                 report.check_coverage(counters(line, branch))
         with self.assertRaises(SystemExit):
@@ -103,7 +103,7 @@ elif args[2] == 'report':
     values = json.loads(pathlib.Path(args[3]).read_text())
     assert values == ['child-parent-a', 'child-parent-b', 'parent-a', 'parent-b'], values
     xml = args[args.index('--xml') + 1]
-    pathlib.Path(xml).write_text('<report><counter type="LINE" covered="85" missed="15"/><counter type="BRANCH" covered="75" missed="25"/></report>')
+    pathlib.Path(xml).write_text('<report><counter type="LINE" covered="92" missed="8"/><counter type="BRANCH" covered="78" missed="22"/></report>')
 else:
     raise AssertionError(args)
 ''')
