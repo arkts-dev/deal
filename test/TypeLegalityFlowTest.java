@@ -121,7 +121,20 @@ public final class TypeLegalityFlowTest {
             class Box{value:number;}
             function choose(b:boolean):number{let x:number;if(b)x=3;else x=4;return x;}
             function caught():number{let x:number;try{x=5;}catch(e){return 0;}return x;}
+            function andPath(b:boolean):number{let x:number;if(b&&((x=1)>0))return x;return 0;}
+            function orPath(b:boolean):number{let x:number;if(b||((x=2)<0))return 0;else return x;}
+            function notPath(b:boolean):number{let x:number;if(!(b||((x=3)<0)))return x;return 0;}
+            function ternaryPath(b:boolean):number{let x:number;return b&&((x=4)>0)?x:0;}
+            function whilePath(b:boolean):number{let x:number;while(b&&((x=5)>0)){return x;}return 0;}
+            function forPath(b:boolean):number{let x:number;for(;b&&((x=6)>0);){return x;}return 0;}
+            function nestedPath(b:boolean):number{let x:number;let y:number;if(b&&((x=7)>0)&&((y=8)>0))return x+y;return 0;}
+            function capturePath(b:boolean):number{let x:number;if(b&&((x=9)>0)){let f=():number=>x;return f();}return 0;}
             export function run():void{
+              if(andPath(true)!==1||andPath(false)!==0||orPath(false)!==2||orPath(true)!==0
+                  ||notPath(false)!==3||ternaryPath(true)!==4||ternaryPath(false)!==0
+                  ||whilePath(true)!==5||whilePath(false)!==0||forPath(true)!==6||forPath(false)!==0
+                  ||nestedPath(true)!==15||capturePath(true)!==9)
+                throw {name:"FAIL",message:"short-circuit assignment paths"};
               let x:number;while(true){x=2;break;}
               let read:()=>number;read=():number=>x;x=7;
               let box:Box;box={value:read()};let alias=box;

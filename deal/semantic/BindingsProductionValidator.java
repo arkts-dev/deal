@@ -1660,7 +1660,25 @@ public final class BindingsProductionValidator {
         Optional<CompilerDiagnostic> failure = Optional.empty();
         final Map<OpId, List<Set<BindingSite>>> breaks = new LinkedHashMap<>();
         final Map<OpId, List<Set<BindingSite>>> continues = new LinkedHashMap<>();
+        /** Assignment guarantees conditional on an evaluated boolean's result. */
+        record Outcomes(Set<BindingSite> whenTrue, Set<BindingSite> whenFalse) {}
+        final Map<ValueId, Outcomes> outcomes = new LinkedHashMap<>();
         DelayedFlow(Model model) { this.model = model; }
+        Set<BindingSite> assume(ValueId value, boolean truth, Set<BindingSite> assigned) {
+            if (assigned == null) return null;
+            Set<BindingSite> result = new LinkedHashSet<>(assigned);
+            Outcomes facts = outcomes.get(value);
+            if (facts != null) result.addAll(truth ? facts.whenTrue() : facts.whenFalse());
+            return result;
+        }
+        void forget(BindingSite site) {
+            outcomes.replaceAll((value, facts) -> {
+                Set<BindingSite> yes = new LinkedHashSet<>(facts.whenTrue());
+                Set<BindingSite> no = new LinkedHashSet<>(facts.whenFalse());
+                yes.remove(site); no.remove(site);
+                return new Outcomes(yes, no);
+            });
+        }
         void require(BindingSite site, Set<BindingSite> assigned, SemanticOp op) {
             if (model.delayed.contains(site) && !assigned.contains(site) && failure.isEmpty())
                 failure = fail(op, model, INIT_DOMINATES_LOAD, "a delayed binding is not assigned on every reaching path");
@@ -1685,7 +1703,11 @@ public final class BindingsProductionValidator {
             for (SemanticOp op : model.opsInBlock.getOrDefault(block, List.of())) {
                 if (assigned == null) break;
                 switch (op.payload()) {
-                    case KindPayload.BindingAllocPayload alloc -> assigned.remove(new BindingSite(alloc.binding(), alloc.generation()));
+                    case KindPayload.BindingAllocPayload alloc -> {
+                        BindingSite site = new BindingSite(alloc.binding(), alloc.generation());
+                        assigned.remove(site);
+                        forget(site);
+                    }
                     case KindPayload.BindingLoadPayload load -> require(new BindingSite(load.binding(), load.generation()), assigned, op);
                     case KindPayload.BindingStorePayload store -> {
                         BindingSite site = new BindingSite(store.binding(), store.generation());
@@ -1703,18 +1725,44 @@ public final class BindingsProductionValidator {
                                 require(new BindingSite(capture.binding(), capture.generation()), assigned, op);
                         }
                     }
-                    case KindPayload.BranchPayload branch -> assigned = join(block(branch.selectedBlock(), assigned),
-                        block(branch.alternateBlock(), assigned));
+                    case KindPayload.BranchPayload branch -> {
+                        boolean logical = branch.selector() == deal.semantic.ir.ControlSelector.LOGICAL_AND
+                            || branch.selector() == deal.semantic.ir.ControlSelector.LOGICAL_OR;
+                        boolean selectedTruth = branch.selector() != deal.semantic.ir.ControlSelector.LOGICAL_OR;
+                        Set<BindingSite> selected = block(branch.selectedBlock(),
+                            assume(branch.condition(), selectedTruth, assigned));
+                        Set<BindingSite> yes = null, no = null;
+                        if (logical) {
+                            ValueId result = (ValueId) op.result();
+                            Set<BindingSite> rightTrue = assume(result, true, selected);
+                            Set<BindingSite> rightFalse = assume(result, false, selected);
+                            Set<BindingSite> skipped = assume(branch.condition(), !selectedTruth, assigned);
+                            yes = selectedTruth ? rightTrue : join(skipped, rightTrue);
+                            no = selectedTruth ? join(skipped, rightFalse) : rightFalse;
+                            assigned = join(selected, skipped);
+                        } else {
+                            ValueId selectedValue = branch.selectedValue();
+                            yes = assume(selectedValue, true, selected);
+                            no = assume(selectedValue, false, selected);
+                            Set<BindingSite> alternate = block(branch.alternateBlock(),
+                                assume(branch.condition(), false, assigned));
+                            yes = join(yes, assume(branch.alternateValue(), true, alternate));
+                            no = join(no, assume(branch.alternateValue(), false, alternate));
+                            assigned = join(selected, alternate);
+                        }
+                        if (op.result() instanceof ValueId result && yes != null && no != null)
+                            outcomes.put(result, new Outcomes(yes, no));
+                    }
                     case KindPayload.TryCatchPayload handler -> assigned = join(block(handler.tryBlock(), assigned),
                         block(handler.catchBlock(), assigned));
                     case KindPayload.LoopPayload loop -> {
                         Set<BindingSite> condition = block(loop.initBlock(), assigned);
                         breaks.put(op.opId(), new ArrayList<>());
                         continues.put(op.opId(), new ArrayList<>());
-                        Set<BindingSite> body = block(loop.bodyBlock(), condition);
+                        Set<BindingSite> body = block(loop.bodyBlock(), assume(loop.condition(), true, condition));
                         for (Set<BindingSite> exit : continues.remove(op.opId())) body = join(body, exit);
                         block(loop.updateBlock(), body);
-                        assigned = literalTrue(loop.condition()) ? null : condition;
+                        assigned = literalTrue(loop.condition()) ? null : assume(loop.condition(), false, condition);
                         for (Set<BindingSite> exit : breaks.remove(op.opId())) assigned = join(assigned, exit);
                     }
                     case KindPayload.ForEachPayload loop -> {
@@ -1736,6 +1784,16 @@ public final class BindingsProductionValidator {
                     case KindPayload.ThrowPayload ignored -> assigned = null;
                     case KindPayload.UnreachablePayload ignored -> assigned = null;
                     default -> { }
+                }
+                if (assigned != null && op.result() instanceof ValueId result
+                        && !(op.payload() instanceof KindPayload.BranchPayload)) {
+                    if (op.payload() instanceof KindPayload.UnaryPayload unary
+                            && unary.selector() == deal.semantic.ir.UnarySelector.BOOL_NOT) {
+                        outcomes.put(result, new Outcomes(assume(op.operands().getFirst(), false, assigned),
+                            assume(op.operands().getFirst(), true, assigned)));
+                    } else {
+                        outcomes.put(result, new Outcomes(new LinkedHashSet<>(assigned), new LinkedHashSet<>(assigned)));
+                    }
                 }
             }
             return assigned;
