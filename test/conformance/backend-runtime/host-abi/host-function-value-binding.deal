@@ -3,7 +3,7 @@
 // @expected: runtime-ok
 // @features: functions, closures, modules, host-abi, mutation
 
-import * as outputx from "std/console";
+
 
 import * as host from "host/function_binding";
 
@@ -21,6 +21,6 @@ export function test_host_function_binding(): number {
 export function main(): void {
   let observed: number = test_host_function_binding();
   let trace: string = host.trace();
-  outputx.log(JSON.stringify({ host: observed, trace: trace }) as string);
+  console.log(JSON.stringify({ host: observed, trace: trace }) as string);
   return ;
 }

@@ -2,7 +2,7 @@
 // @description: transport-Record<string,unknown>-False
 // @expected: runtime-ok
 // @features: boundary-validation
-import * as printer from "std/console";
+
 import * as host from "host/probe";
 
-export function main():void{try{let u=host.f();printer.log("OK");}catch(e){if(e instanceof Error){printer.log(e.name);}else{printer.log("NOT_ERROR");}}return ;}
+export function main():void{try{let u=host.f();console.log("OK");}catch(e){if(e instanceof Error){console.log(e.name);}else{console.log("NOT_ERROR");}}return ;}

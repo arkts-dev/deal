@@ -1,14 +1,14 @@
-// @spec: Standard library declarations — std/table.d.deal
-// @description: std/table.keys pins LuaJIT's deterministic iteration order for a fixed construction/deletion history: writing zero, one, two, filler then deleting filler yields exactly ["zero","one","two"] — the LuaJIT retained projection for this spec-unspecified-order operation (no shadow order channel is maintained)
+// @spec: Standard library builtins
+// @description: Object.keys pins LuaJIT's deterministic iteration order for a fixed construction/deletion history: writing zero, one, two, filler then deleting filler yields exactly ["zero","one","two"] — the LuaJIT retained projection for this spec-unspecified-order operation (no shadow order channel is maintained)
 // @expected: runtime-ok
 // @features: stdlib, table, v1.2
 
-import * as tables from "std/table";
+
 
 export function test_table_keys_order_pin(): null {
   let t: Record<string, unknown> = { zero: 0, one: 1, two: 2, filler: 3 };
   delete t.filler;
-  let ks: string[] = tables.keys(t);
+  let ks: string[] = Object.keys(t);
   if (ks.length !== 3) {
     throw { name: "TEST_FAIL", message: "keys length mismatch" };
   }

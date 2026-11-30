@@ -510,7 +510,7 @@ public class HostModuleLoadEmissionTest {
         import * as cfg from "host/carrier";
         import * as native from "native/sample";
         import * as util from "./util";
-        import * as strings from "std/string";
+
 
         export class Widget {
           name: string;
@@ -627,7 +627,7 @@ public class HostModuleLoadEmissionTest {
         Path output = root.resolve("out").toAbsolutePath();
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(entry, output,
             false, false, false, false, Backend.LUAJIT, resolvedExternals,
-            List.of(src.toAbsolutePath()), null, null, harnessInvocation());
+            List.of(src.toAbsolutePath()), null, harnessInvocation());
         boolean compiled = orchestrator.compile();
         CheckedProjectBuildResult built = orchestrator.checkedProject();
         RequirementManifestResult manifests = orchestrator.requirementManifests();
@@ -1157,9 +1157,7 @@ public class HostModuleLoadEmissionTest {
         // function-typed fields, the class-layout function field, the
         // chunk-created function value, the imported function value, the
         // function-typed field of the declaration module that only the
-        // carrier declaration imports, and the catalog rows of the imported
-        // stdlib module (whose __stdlibEntry carriers the surface
-        // population emits), in the hostParamCellsOf literal shape.
+        // carrier declaration imports, in the hostParamCellsOf literal shape.
         for (String shape : List.of(
                 "[\"(@$external/host/carrier/ServerConfig)->string\"] = "
                     + "{ret = \"string\", cells = "
@@ -1976,7 +1974,7 @@ public class HostModuleLoadEmissionTest {
 
     /**
      * The decoded-content program: every declared numeric host position is
-     * filled from a {@code std/json} decode graph, whose numeric leaves are
+     * filled from a {@code JSON} decode graph, whose numeric leaves are
      * the value model's private int/number variant carriers (the JSON
      * classifier deliberately preserves the variant), and the echoed array
      * re-encodes through the shared walker.
@@ -2101,7 +2099,7 @@ public class HostModuleLoadEmissionTest {
     /**
      * The dynamic-table host declaration (ISSUE-0695 acceptance
      * remediation): one host module whose real Lua implementation returns a
-     * plain JSON-shaped Lua table, returns the shipped {@code std/json}
+     * plain JSON-shaped Lua table, returns the shipped {@code JSON}
      * decode graph, echoes a DEAL table, and reads a decoded object member
      * with raw Lua arithmetic.
      */
@@ -2153,7 +2151,7 @@ public class HostModuleLoadEmissionTest {
 
     /**
      * The deployed raw host: it returns plain Lua tables (the LuaJIT table
-     * representation), returns the deployed {@code std/json} decode graph,
+     * representation), returns the deployed {@code JSON} decode graph,
      * echoes the carrier it was handed, reads a decoded object member as a
      * number, and stringifies the DEAL carrier with the shipped module.
      */
@@ -2267,7 +2265,7 @@ public class HostModuleLoadEmissionTest {
      * JSON-shaped inference (nested arrays, recorded marks and a present-null
      * member included) and the TABLE_KEYS string-key fallback — instead of
      * rejecting it with the false E8001; the host that stringifies a DEAL
-     * carrier with the deployed {@code std/json} module observes the same
+     * carrier with the deployed {@code JSON} module observes the same
      * text as the compiled walk (the present-null member and the recorded
      * number variant included); and a decoded object member crossing to the
      * raw host is the declared number, so the host's own arithmetic works
@@ -2305,7 +2303,7 @@ public class HostModuleLoadEmissionTest {
                     && run.stderr().isEmpty(),
                 "a plain host table is admitted by the DEAL JSON and table"
                     + " boundaries at the host return, the host stringifies the"
-                    + " DEAL carrier with the deployed std/json module to the"
+                    + " DEAL carrier with the deployed JSON module to the"
                     + " same text, and a decoded object member crosses as its"
                     + " number: exit="
                     + run.exitCode() + " stdout=" + escaped(run.stdout())
@@ -2350,7 +2348,7 @@ public class HostModuleLoadEmissionTest {
      */
     private static final String HOST_TABLE_APP_SOURCE = """
         import * as host from "host/table_probe";
-        import * as tables from "std/table";
+
 
 
         function joined(keys: string[]): string {
@@ -2367,7 +2365,7 @@ public class HostModuleLoadEmissionTest {
         }
 
         function accept(t: Record<string, unknown>): string {
-          return "cb:" + joined(tables.keys(t)) + ":" + (JSON.stringify(t) as string);
+          return "cb:" + joined(Object.keys(t)) + ":" + (JSON.stringify(t) as string);
         }
 
         function closedOutcome(t: Record<string, unknown>): string {
@@ -2382,16 +2380,16 @@ public class HostModuleLoadEmissionTest {
 
         export function run(): string {
           let t: Record<string, unknown> = host.makeTable();
-          let first: string = "keys=" + joined(tables.keys(t))
+          let first: string = "keys=" + joined(Object.keys(t))
             + " json=" + (JSON.stringify(t) as string)
             + " host=" + host.describe(t);
 
           let nested: Record<string, unknown> = host.makeNested();
           let second: string = "nested=" + (JSON.stringify(host.makeNested()) as string)
-            + " keys=" + joined(tables.keys(nested));
+            + " keys=" + joined(Object.keys(nested));
 
           t.extra = 9;
-          let third: string = "written=" + joined(tables.keys(t))
+          let third: string = "written=" + joined(Object.keys(t))
             + ":" + (JSON.stringify(t) as string)
             + " host=" + host.describe(t);
 
@@ -2466,7 +2464,7 @@ public class HostModuleLoadEmissionTest {
      * table value (the LuaJIT value mapping's ``table`` = Lua table): the
      * declared table return, the declared table parameter and the
      * host-driven callback argument all cross as the plain Lua table the
-     * host built, and {@code std/table.keys} and {@code std/json.stringify}
+     * host built, and {@code Object.keys} and {@code JSON.stringify}
      * consume it — no raw Lua length-of-nil failure and no false
      * {@code JSON_STRINGIFY_UNSUPPORTED} — on the published production
      * artifact under real luajit. Numeric and mixed-key Records reject at
@@ -6809,19 +6807,9 @@ public class HostModuleLoadEmissionTest {
         Files.createDirectories(runtimeTarget.getParent());
         Files.copy(runtime, runtimeTarget);
         Files.copy(Path.of("deal", "json.lua"), runtimeTarget.resolveSibling("json.lua"));
-        Path stdTarget = workspace.resolve("std");
-        Files.createDirectories(stdTarget);
-        try (var listing = Files.list(Path.of("std"))) {
-            for (Path file : listing.sorted().toList()) {
-                if (file.getFileName().toString().endsWith(".lua")) {
-                    Files.copy(file, stdTarget.resolve(file.getFileName()));
-                }
-            }
-        }
         check(Files.isRegularFile(runtimeTarget)
-                && Files.isRegularFile(runtimeTarget.resolveSibling("json.lua"))
-                && Files.isRegularFile(stdTarget.resolve("console.lua")),
-            "the workspace carries the runtime, internal JSON and stdlib deployment copies");
+                && Files.isRegularFile(runtimeTarget.resolveSibling("json.lua")),
+            "the workspace carries the runtime and internal JSON deployment copies");
     }
 
     record ProcessOutcome(int exitCode, String stdout, String stderr) {

@@ -175,8 +175,7 @@ public final class Language16FrontendTest {
         check("function f(x:unknown):number{if(Number.isFinite(x)){return x;}return 0;}", false);
         check("function f():boolean{return Number.isFinite(\"1\")||Number.isNaN(null)||Number.isNaN(undefined);}", true);
         for (String member : List.of("min", "max", "round", "isFinite", "isNaN"))
-            check("import * as numeric from \"std/math\"; function f():void{numeric." + member + ";}", false);
-        check("import * as numeric from \"std/number\"; function f():void{}", false);
+            check(" function f():void{numeric." + member + ";}", false);
         for (String expression : List.of("Math.floor", "Date.now", "console.log", "Math.abs()", "Date.now(1)", "console.log(1)", "Math.sqrt(true)")) {
             check("function f():void{let value=" + expression + ";}", false);
         }
@@ -325,7 +324,7 @@ public final class Language16FrontendTest {
             check("function f(s:string):void{s." + method + "(undefined);}", false);
             check("function f(s:string):void{s." + method + "(1);}", false);
             check("function f(s:string|null):void{s." + method + "();}", false);
-            check("import * as text from \"std/string\"; function f():void{text." + method + ";}", false);
+            check(" function f():void{text." + method + ";}", false);
         }
         for (String method : List.of("includes", "startsWith", "endsWith", "indexOf", "lastIndexOf")) {
             check("function f(s:string):void{s." + method + "(\"a\");s." + method + "(\"a\",1.9);}", true);
@@ -333,11 +332,11 @@ public final class Language16FrontendTest {
                 check("function f(s:string):void{s." + method + "(" + arguments + ");}", false);
             check("function f(s:string):void{s." + method + ";}", false);
         }
-        check("import * as text from \"std/string\"; function f():void{text.indexOf;}", false);
+        check(" function f():void{text.indexOf;}", false);
         for (String expression : List.of("s.slice()", "s.slice(1,2,3)", "s.slice(true)",
                 "s.slice(undefined)", "s.slice(1,undefined)", "s.slice"))
             check("function f(s:string):void{" + expression + ";}", false);
-        check("import * as text from \"std/string\"; function f():void{text.slice;}", false);
+        check(" function f():void{text.slice;}", false);
         for (String expression : List.of("s.substring()", "s.substring(1,2,3)", "s.substring(true)",
                 "s.substring(undefined)", "s.substring(1,undefined)", "s.substring", "s.trim", "s.includes", "s.length=1",
                 "s.trim(1)", "s.includes(1)", "s.contains(\"a\")")) {
@@ -493,8 +492,8 @@ public final class Language16FrontendTest {
         rejectsAt("function f():void {late();function late():void{}}", "function late", "E1042");
         rejectsAt("class C{x:number;} function f():void{let u:unknown=C;}", "C;", "E3001");
         rejectsAt("function f():void{let a:unknown[]=[1];delete a[0];}", "delete", "E3017");
-        check("import * as from from \"std/math\"; function f():number{return from.floor(1.5);}", true);
-        check("import * as as from \"std/math\"; function f():void{let value:unknown=as;}", false);
+        check(" function f():number{return Math.floor(1.5);}", true);
+        check(" function f():void{let value:unknown=as;}", false);
         check("function f():void {let r:Record<string,unknown>={};}", true);
         check("function f(k:string):void {let r:Record<string,string>={a:\"x\",[k]:\"y\"};r.a=\"z\";r[k]=\"w\";let s:string|undefined=r.a;delete r[k];}", true);
         check("function f():void {let r:Record<string,string>={a:1};}", false);
@@ -544,7 +543,6 @@ public final class Language16FrontendTest {
         check("class C{x:number;} function f():void{let x=typeof C;}", false);
         rejectsAt("function f():number{return 1;} function g():void{f=f;}", "f=f", "E3017");
         rejectsAt("function g():void{function f():void{}f=f;}", "function f", "E1042");
-        rejectsAt("import * as math from \"std/math\"; function g():void{math.floor=math.floor;}", "math.floor=", "E3017");
         check("function f(f:number):number{return f;}", true);
         check("function g():void{function f(f:number):number{return f;}let x=f(1);}", false);
         check("function g():void{let f=function(f:number):number{return f;};let x=f(1);}", true);

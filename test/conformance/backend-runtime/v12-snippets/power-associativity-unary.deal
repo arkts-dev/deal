@@ -3,8 +3,8 @@
 // @expected: compile-error E1042
 // @features: parser, operators, diagnostics, v1.2
 
-import * as c from "std/console";
+
 export function main(): void {
  if(2 ** 3 ** 2 !== 512 || -2 ** 2 !== 4 || -(2 ** 2) !== -4 || 20 / 3 / 2 !== 3) {throw {message:"operator grouping"};}
- c.log("power-associativity-unary"); return ;
+ console.log("power-associativity-unary"); return ;
 }

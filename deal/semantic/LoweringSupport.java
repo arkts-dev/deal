@@ -182,7 +182,7 @@ public final class LoweringSupport {
         ModuleScan scan = scanModule(module);
         EnumSet<SemanticCapability> capabilities =
             EnumSet.of(SemanticCapability.FOUNDATION_VALUES);
-        if (scan.stdlibCall) {
+        if (scan.builtinAlgorithm) {
             capabilities.add(SemanticCapability.STDLIB_SEMANTICS);
         }
 
@@ -219,14 +219,7 @@ public final class LoweringSupport {
      * S4) and the claim triggers.
      */
     private static final class ModuleScan {
-
-
-/** The plan-time {@code STDLIB_SEMANTICS} trigger: a call whose
-         *  callee the closed checked-fact recognition predicate maps to a
-         *  catalog entry (D1) — the only common stdlib form (D3); a
-         *  stdlib-export value read never sets it. */
-        boolean stdlibCall;
-
+        boolean builtinAlgorithm;
         boolean importsModule;
 
         boolean exportedCalledFromSource;
@@ -511,43 +504,23 @@ public final class LoweringSupport {
                 walkExpression(unaryExpr.expr(), module, scan, checkerScope);
             }
             case CallExpr callExpr -> {
-                // A cataloged stdlib call is the closed CALL row's
-                // STDLIB_CALL form — never CROSS_MODULE_CALL: the row's
-                // mapped op kinds are {CALL, CALLBACK_INVOKE,
-                // INTRINSIC_CALL, STDLIB_CALL, ASYNC_START, AWAIT}, the
-                // exact production of the lowerer's stdlib branch. The
-                // classification runs the closed checked-fact
-                // recognition predicate (D1 — ModuleSymbol on a
-                // STDLIB-classified import plus the catalog), never a
-                // module/name pair — against the checker's site scope:
-                // the innermost per-scope symbol table of the walk (the
-                // module root only at module level), exactly the scope
-                // the checker resolved the callee identifier in. A
-                // nested-scope binding shadowing a stdlib import alias
-                // therefore never claims (D1's shadowed-binding
-                // negative: the checker resolved the call to the local
-                // binding, not the import).
-                Optional<StdlibFunctionCatalog.Entry> stdlibEntry =
-                    StdlibCallRecognition.recognize(callExpr.callee(), checkerScope,
-                        module.imports());
-                boolean stdlibCall = stdlibEntry.isPresent();
-                if (stdlibCall) {
-                    // The plan-time STDLIB_SEMANTICS arm (D9): a cataloged
-                    // stdlib call claims STDLIB_SEMANTICS before lowering,
-                    // so route rule 4's promotion gate covers the module.
-                    // Since K7 the arm covers the std.time/nowMillis call
-                    // (the catalog row is closed; the claim's evidence is
-                    // the produced STDLIB_CALL op), and the recognized
-                    // time construct records its own coverage row besides
-                    // the call row.
-                    scan.stdlibCall = true;
-                    if (stdlibEntry.get().function()
-                            == StdlibFunctionId.TIME_NOW_MILLIS) {
-                        scan.cover(ConstructKind.STDLIB_TIME_NOW_MILLIS);
+                ExpressionNode callee = callExpr.callee();
+                if (callee instanceof MemberAccessExpr member) {
+                    var builtin = member.object() instanceof IdentifierExpr namespace
+                        ? deal.checker.BuiltinCall.resolve(namespace.name(), member.field()) : null;
+                    if (builtin != null && builtin != deal.checker.BuiltinCall.JSON_PARSE
+                            && builtin != deal.checker.BuiltinCall.OBJECT_KEYS
+                            && builtin != deal.checker.BuiltinCall.ARRAY_FROM) {
+                        scan.builtinAlgorithm = true;
+                        if (builtin == deal.checker.BuiltinCall.TIME_NOW_MILLIS)
+                            scan.cover(ConstructKind.STDLIB_TIME_NOW_MILLIS);
+                    } else if ((checkedType(module, member.object()) instanceof Type.String
+                            && deal.checker.StringIntrinsic.forMember(member.field()) != null)
+                            || (checkedType(module, member.object()) instanceof Type.Number
+                                && member.field().equals("toFixed"))) {
+                        scan.builtinAlgorithm = true;
                     }
                 }
-
-                ExpressionNode callee = callExpr.callee();
                 Symbol calleeSymbol = null;
                 boolean importMemberCallee = false;
                 if (callee instanceof IdentifierExpr identifier) {
@@ -572,7 +545,7 @@ public final class LoweringSupport {
                 } else {
                     scan.dynamicCall = true;
                 }
-                boolean crossModule = !stdlibCall && importMemberCallee;
+                boolean crossModule = importMemberCallee;
                 scan.cover(crossModule
                     ? ConstructKind.CROSS_MODULE_CALL
                     : ConstructKind.CALL);

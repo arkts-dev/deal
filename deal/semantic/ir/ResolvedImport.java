@@ -7,7 +7,7 @@ import java.util.Objects;
  * (foundation F2): the import alias, the raw import specifier as written,
  * the resolved target's dotted module path, and the resolution target's
  * closed index kind. Carried by {@code CheckedModuleInput.imports} and
- * {@link ExternalModuleInterface#imports()} alike — STDLIB/HOST
+ * {@link ExternalModuleInterface#imports()} alike — HOST
  * declaration entries derive it in source order from the declaration
  * AST's import declarations resolved through the orchestrator's import
  * resolution ({@code resolveImportPath} plus the externals maps). Pure
@@ -15,7 +15,7 @@ import java.util.Objects;
  *
  * <p>{@code kind} carries the resolution target's kind across the closed
  * four-value set; under the current orchestrator classification only
- * {@code IMPLEMENTATION|STDLIB|HOST} are produced and the parent-pinned
+ * {@code IMPLEMENTATION|HOST} are produced and the parent-pinned
  * {@code DECLARATION} value has no producer.</p>
  *
  */

@@ -90,7 +90,7 @@ deal_outcome_data deal_std_call(uint32_t operation_id,
                                 uint32_t argument_count,
                                 const deal_origin *origin);
 
-/* `std/time.nowMillis`: binary64 epoch milliseconds from the platform realtime
+/* `Date.now`: binary64 epoch milliseconds from the platform realtime
  * clock (`deal_platform_realtime_ns`), never a fixed timestamp. */
 double deal_std_now_millis(void);
 

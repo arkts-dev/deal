@@ -2,7 +2,7 @@
 // content conformance test (ISSUE-0868). Every declared table-typed return
 // is the JVM runtime table carrier carrying the JSON-shaped data the class
 // helper's toJson walk accepts: an object, an object with a nested object
-// and an array member, the deployment's own std/json decode graph
+// and an array member, the deployment's own JSON decode graph
 // (makeParsed, ISSUE-0900: the JVM decoders' Table/Array carriers with the
 // boxed Long/Double numeric variants), and a self-referential table for
 // the closed cycle arm. The closed arms' returns carry a non-finite
@@ -29,7 +29,7 @@ final class HostJsonabletable {
   }
 
   public static Object makeParsed() {
-    // The deployment's own std/json decode: the JVM runtime's real parse
+    // The deployment's own JSON decode: the JVM runtime's real parse
     // graph (a Table with its boxed Long/Double leaves), so the class walk
     // receives exactly the container shape and numeric variants a
     // host-returned decoded document carries.

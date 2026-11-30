@@ -383,28 +383,20 @@ public final class IrGoldenTest {
     // =========================================================================
 
     /**
-     * A module resolver that provides hardcoded stdlib exports
-     * and resolves relative file imports via ExportExtractor.
+     * A module resolver that resolves relative file imports via ExportExtractor.
      */
     private static class GoldenModuleResolver implements ModuleResolver {
 
         private final Path fixturesDir;
-        private final Map<String, Map<String, Type>> stdlibExports;
 
         GoldenModuleResolver(Path fixturesDir) {
             this.fixturesDir = fixturesDir.toAbsolutePath();
-            this.stdlibExports = buildStdlibExports();
         }
 
         @Override
         public Map<String, Type> resolveModule(String modulePath,
                 String importingModule, Set<String> modulesInProgress)
                 throws ModuleNotFoundException {
-            // Check stdlib
-            if (stdlibExports.containsKey(modulePath)) {
-                return stdlibExports.get(modulePath);
-            }
-
             // Try relative file import
             Path resolved = resolveRelativePath(modulePath);
             if (resolved != null && Files.exists(resolved)) {
@@ -419,76 +411,6 @@ public final class IrGoldenTest {
                 String modulePath, String importingModule)
                 throws ModuleNotFoundException {
             return null;
-        }
-
-        // ---- stdlib exports (6 spec-listed modules) ----
-
-        private static Map<String, Map<String, Type>> buildStdlibExports() {
-            Map<String, Map<String, Type>> map = new LinkedHashMap<>();
-
-            map.put("std/console", module(
-                fn("log", list(strType()), Type.Void.INSTANCE),
-                fn("error", list(strType()), Type.Void.INSTANCE)
-            ));
-
-            map.put("std/string", module(
-                fn("length", list(strType()), intType()),
-                fn("substring", list(strType(), intType(), intType()), strType()),
-                fn("contains", list(strType(), strType()), boolType()),
-                fn("startsWith", list(strType(), strType()), boolType()),
-                fn("endsWith", list(strType(), strType()), boolType()),
-                fn("replace", list(strType(), strType(), strType()), strType()),
-                fn("split", list(strType(), strType()), arrayType(strType())),
-                fn("trim", list(strType()), strType())
-            ));
-
-            map.put("std/table", module(
-                fn("keys", list(tableType()), arrayType(strType()))
-            ));
-
-            map.put("std/math", module(
-                fn("floor", list(numType()), numType()),
-                fn("ceil", list(numType()), numType()),
-                fn("sqrt", list(numType()), numType()),
-                fn("absInt", list(intType()), intType()),
-                fn("absNumber", list(numType()), numType()),
-                fn("minInt", list(intType(), intType()), intType()),
-                fn("maxInt", list(intType(), intType()), intType())
-            ));
-
-            map.put("std/time", module(
-                fn("nowMillis", list(), numType())
-            ));
-
-            return map;
-        }
-
-        // ---- type helpers ----
-
-        private static Type intType()    { return Type.Number.INSTANCE; }
-        private static Type numType()    { return Type.Number.INSTANCE; }
-        private static Type strType()    { return Type.String.INSTANCE; }
-        private static Type boolType()   { return Type.Boolean.INSTANCE; }
-        private static Type nullType()   { return Type.Null.INSTANCE; }
-        private static Type tableType()  { return Type.Table.INSTANCE; }
-
-        private static Type arrayType(Type elem) { return Types.array(elem); }
-
-        @SafeVarargs
-        private static Map<String, Type> module(
-                Map.Entry<String, Type>... entries) {
-            Map<String, Type> m = new LinkedHashMap<>();
-            for (var e : entries) m.put(e.getKey(), e.getValue());
-            return m;
-        }
-
-        private static Map.Entry<String, Type> fn(String name,
-                List<Type> params, Type ret) {
-            return Map.entry(name, Types.func(params, ret));
-        }
-
-        private static List<Type> list(Type... types) {
-            return List.of(types);
         }
 
         // ---- relative file imports ----

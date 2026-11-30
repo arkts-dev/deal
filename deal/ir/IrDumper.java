@@ -760,14 +760,12 @@ public final class IrDumper implements Visitor<String> {
         sb.append(indent()).append("call : ").append(typeStr)
             .append(" ").append(spanStr(node.span())).append("\n");
 
-        // Detect stdlib/external boundaries: check if callee is an imported function
+        // Detect external boundaries: check if callee is an imported function
         String alias = rootCalleeAlias(node.callee());
         if (alias != null) {
             String resolvedPath = importAliasToPath.get(alias);
             if (resolvedPath != null) {
-                if (resolvedPath.startsWith("std/")) {
-                    sb.append(indent()).append("  ").append(boundary("stdlib-boundary")).append("\n");
-                } else if (!resolvedPath.startsWith("./") && !resolvedPath.startsWith("../")) {
+                if (!resolvedPath.startsWith("./") && !resolvedPath.startsWith("../")) {
                     sb.append(indent()).append("  ").append(boundary("external-boundary")).append("\n");
                 }
             }

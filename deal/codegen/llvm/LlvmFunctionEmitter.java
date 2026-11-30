@@ -466,7 +466,6 @@ final class LlvmFunctionEmitter {
         text.append(start).append(":\n");
         terminated = false;
         emit("store i32 1, i32* " + statePointer);
-        emitStdlibCarriers(initUnit);
         String failureHandler = "Linitfail" + index;
         String pending = newAlloca("i8*", "initfailure");
         handlers.push(new FailureHandler(failureHandler, pending));
@@ -2237,12 +2236,6 @@ final class LlvmFunctionEmitter {
             emitHostImport(op, payload);
             return;
         }
-        if (payload.kind() == deal.semantic.ir.ModuleImportKind.STDLIB) {
-            // A stdlib declaration module is the compile-time type authority;
-            // its operations reach the `std` group through STDLIB_CALL, so
-            // there is no module record and no import cell to publish (R7).
-            return;
-        }
         ModuleId imported = payload.resolvedModule();
         if (!session.modules().contains(imported)) {
             throw new IllegalStateException("the import " + payload.rawSpecifier()
@@ -2751,17 +2744,6 @@ final class LlvmFunctionEmitter {
         KindPayload.ExportReadPayload payload =
             (KindPayload.ExportReadPayload) op.payload();
         ModuleId module = payload.module();
-        Optional<deal.semantic.StdlibFunctionCatalog.Entry> stdlib =
-            deal.semantic.StdlibFunctionCatalog.lookup(module.path(),
-                payload.name());
-        if (stdlib.isPresent()) {
-            String slot = "@" + session.data.stdlibSlot(
-                session.moduleIndex(unit.moduleId()), stdlib.get().function());
-            String value = emitTemporary(op, "load " + LlvmTypeMapper.FN_POINTER
-                + ", " + LlvmTypeMapper.FN_POINTER + "* " + slot);
-            storeResult(op, LlvmTypeMapper.FN_POINTER, value);
-            return;
-        }
         LlvmHostModules.Module host = session.hostModules().byModule(module);
         if (host != null) {
             emitHostExportRead(op, payload, host);
@@ -3877,59 +3859,6 @@ final class LlvmFunctionEmitter {
             allocas.add(name + " = alloca " + type);
             return name;
         });
-    }
-
-    /** Emits one carrier per stdlib function value a unit reads. */
-    private void emitStdlibCarriers(LoweredModuleUnit initUnit) {
-        for (LlvmSession.StdlibRead read : session.stdlibReads(initUnit)) {
-            session.referenceRuntimeEntry("deal_fn_create");
-            String thunk = "bitcast (" + thunkType() + " @"
-                + stdlibThunkName(read.function()) + " to i8*)";
-            String signatureText = session.data.operand(session.data.intern(
-                read.signature().canonicalSpecText()));
-            String carrier = emitTemporary(null, "call "
-                + LlvmTypeMapper.FN_POINTER + " @deal_fn_create(i8* "
-                + thunk + ", i8** null, i32 0, " + signatureText + ", i32 0)");
-            emit("store " + LlvmTypeMapper.FN_POINTER + " " + carrier + ", "
-                + LlvmTypeMapper.FN_POINTER + "* @" + read.slot());
-        }
-    }
-
-    /** The emitted name of one stdlib function value's apply thunk. */
-    static String stdlibThunkName(deal.semantic.ir.StdlibFunctionId function) {
-        return "S" + function.ordinal();
-    }
-
-    /**
-     * The apply thunk of one stdlib function value (R7): the checked argument
-     * presentations and the call origin reach the one runtime dispatch entry,
-     * which owns the parameter and return crossings, and its persistent datum
-     * result is the thunk's own completion.
-     */
-    String emitStdlibThunk(deal.semantic.ir.StdlibFunctionId function) {
-        session.referenceRuntimeEntry("deal_std_call");
-        StringBuilder out = new StringBuilder();
-        out.append("define internal void @")
-            .append(stdlibThunkName(function))
-            .append("(%struct.deal_outcome_data* sret(%struct.deal_outcome_data) %returned,"
-                + " i8* %functionvalue, %struct.deal_check_input* %arguments,"
-                + " i32 %count, %struct.deal_origin* %origin) {\n");
-        out.append("Lthunk:\n");
-        out.append(LlvmIrPrinter.indent(1))
-            .append("%slot = alloca %struct.deal_outcome_data\n");
-        out.append(LlvmIrPrinter.indent(1))
-            .append("call void @deal_std_call(%struct.deal_outcome_data*"
-                + " sret(%struct.deal_outcome_data) %slot, i32 ")
-            .append(function.ordinal())
-            .append(", %struct.deal_check_input* %arguments, i32 %count,"
-                + " %struct.deal_origin* %origin)\n");
-        out.append(LlvmIrPrinter.indent(1))
-            .append("%result = load %struct.deal_outcome_data,"
-                + " %struct.deal_outcome_data* %slot\n");
-        out.append(LlvmIrPrinter.indent(1))
-            .append("store %struct.deal_outcome_data %result,"
-                + " %struct.deal_outcome_data* %returned\n  ret void\n}\n");
-        return out.toString();
     }
 
     /**

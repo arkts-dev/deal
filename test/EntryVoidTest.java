@@ -37,7 +37,7 @@ public final class EntryVoidTest {
                 Files.writeString(out.resolve("preserved"), "original");
                 Files.writeString(input, subject.source());
                 var compiler = new CompilationOrchestrator(input, out, false, false, false, false, Backend.JS,
-                    Map.of(), List.of(input.getParent()), null, null, invocation);
+                    Map.of(), List.of(input.getParent()), null, invocation);
                 boolean success = compiler.compile();
                 if (success != (subject.error() == null))
                     throw new AssertionError("entry " + i + ": " + compiler.diagnostics());
@@ -89,14 +89,14 @@ public final class EntryVoidTest {
                 }
             }
             for (String tail : List.of("", "return;")) {
-                String source = "import * as output from \"std/console\";import * as lib from \"./lib\";"
+                String source = "import * as lib from \"./lib\";"
                     + "export function main():void {let value:null=lib.tick();"
                     + "if(value!==null){throw {name:\"ENTRY_FAILED\",message:\"ordinary null result\"};}"
-                    + "output.log(\"main\");" + tail + "}";
+                    + "console.log(\"main\");" + tail + "}";
                 CompositionProductionTest.execute(source, "tick\nmain\n", "", root.resolve("production-" + tail.length()), null,
                     List.of(Backend.JS, Backend.LUAJIT, Backend.JVM, Backend.LLVM),
-                    Map.of("lib.deal", "import * as output from \"std/console\";"
-                        + "export function tick():null {output.log(\"tick\");return null;}"));
+                    Map.of("lib.deal", ""
+                        + "export function tick():null {console.log(\"tick\");return null;}"));
             }
             System.out.println("Void entry: signature/publication/transported admission/Oracle and all four production backends passed");
         } finally {

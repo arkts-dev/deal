@@ -21,7 +21,6 @@ import deal.semantic.LoweringSupport;
 import deal.semantic.RequirementManifestResult;
 import deal.semantic.SemanticLowerer;
 import deal.semantic.SemanticRequirementManifest;
-import deal.semantic.StdlibCallRecognition;
 import deal.semantic.StdlibFunctionCatalog;
 import deal.semantic.ir.BoundaryKind;
 import deal.semantic.ir.CanonicalJson;
@@ -109,8 +108,7 @@ public class StdlibCallLoweringTest {
             }
             CompilationOrchestrator orchestrator = new CompilationOrchestrator(
                 src.resolve(entryName).toAbsolutePath(), tmp.resolve("build"), false, false, false, false, Backend.LUAJIT, null,
-                List.of(src.toAbsolutePath()),
-                Path.of("std").toAbsolutePath().normalize(), null, ConformanceHarnessMetadata.invocation());
+                List.of(src.toAbsolutePath()), null, ConformanceHarnessMetadata.invocation());
             boolean ok = orchestrator.compile();
             check(ok, entryName + " compiles through phase 3 + builder: "
                 + orchestrator.diagnostics());
@@ -340,34 +338,6 @@ public class StdlibCallLoweringTest {
             check(!StdlibFunctionId.isReservedName(function.name()),
                 function + " is never a reserved selector name");
         }
-        check(StdlibFunctionCatalog.lookup("std.json", "parse").isEmpty()
-                && StdlibFunctionCatalog.lookup("std.json", "stringify").isEmpty(),
-            "JSON algorithms have no callable stdlib lookup");
-        check(StdlibFunctionCatalog.callableEntries().size() == 16
-                && StdlibFunctionCatalog.callableEntries().stream().noneMatch(
-                    row -> row.modulePath().equals("std.json")),
-            "only the sixteen ordinary functions populate the five module namespaces");
-        for (var row : StdlibFunctionCatalog.entries()) {
-            if (!row.function().isBuiltinOnly()) continue;
-            check(StdlibFunctionCatalog.lookup(row.modulePath(), row.exportName()).isEmpty()
-                && StdlibFunctionCatalog.lookup("std.math", row.exportName()).isEmpty()
-                && StdlibFunctionCatalog.lookup("std.number", row.exportName()).isEmpty()
-                && !StdlibFunctionCatalog.callableEntries().contains(row),
-                row.function() + " cannot be imported or extracted as a callable catalog export");
-        }
-        check(StdlibFunctionId.RESERVED_NAMES.isEmpty(),
-            "RESERVED_NAMES is empty (the superseded D8 reservation is retired) while the "
-                + "reserved-name guard stays");
-        check(SemanticIrValidator.stdlibPolicy(StdlibFunctionId.TIME_NOW_MILLIS)
-                == FailurePolicyId.NO_DEAL_FAILURE,
-            "stdlibPolicy(TIME_NOW_MILLIS) = NO_DEAL_FAILURE — the declared number "
-                + "boundary admits every reading and no number terminal exists (v1.4)");
-        check(StdlibFunctionCatalog.lookup("std.time", "nowMillis")
-                .map(entry -> entry.function() == StdlibFunctionId.TIME_NOW_MILLIS
-                    && entry.parameterDescriptors().isEmpty())
-                .orElse(false),
-            "std/time.nowMillis is the closed zero-parameter catalog row (K7)");
-        // The policy table is stable across calls (pure static surface).
         for (StdlibFunctionId function : StdlibFunctionId.values()) {
             check(SemanticIrValidator.stdlibPolicy(function)
                     == SemanticIrValidator.stdlibPolicy(function),
@@ -393,33 +363,33 @@ public class StdlibCallLoweringTest {
                     }
                     """,
                 "lib.deal", """
-                    import * as output from "std/console";
-                    import * as str from "std/string";
-                    import * as tbl from "std/table";
 
-                    import * as math from "std/math";
-                    import * as time from "std/time";
+
+
+
+
+
 
                     function run(): null {
-                      output.log("log");
-                      output.error("error");
-                      let n1: number = str.length("abc");
-                      let s2: string = str.substring("abc", 1, 2);
-                      let b3: boolean = str.contains("abc", "b");
-                      let b4: boolean = str.startsWith("abc", "a");
-                      let b5: boolean = str.endsWith("abc", "c");
-                      let s6: string = str.replace("aba", "a", "z");
-                      let xs7: string[] = str.split("a,b", ",");
-                      let s8: string = str.trim(" x ");
+                      console.log("log");
+                      console.error("error");
+                      let n1: number = ("abc").length;
+                      let s2: string = ("abc").substring( 1, 2);
+                      let b3: boolean = ("abc").includes( "b");
+                      let b4: boolean = ("abc").startsWith( "a");
+                      let b5: boolean = ("abc").endsWith( "c");
+                      let s6: string = ("aba").replace( "a", "z");
+                      let xs7: string[] = ("a,b").split( ",");
+                      let s8: string = (" x ").trim();
                       let t: Record<string, unknown> = {k: 1};
-                      let ks9: string[] = tbl.keys(t);
+                      let ks9: string[] = Object.keys(t);
                       let jt10: Record<string, unknown> = JSON.parse("{\\"a\\": 1}");
                       let js11: string | undefined = JSON.stringify(t);
-                      let f12: number = math.floor(1.5);
-                      let f13: number = math.ceil(1.5);
-                      let f14: number = math.sqrt(4.0);
-                      let f16: number = math.absNumber(-1.5);
-                      let now: number = time.nowMillis();
+                      let f12: number = Math.floor(1.5);
+                      let f13: number = Math.ceil(1.5);
+                      let f14: number = Math.sqrt(4.0);
+                      let f16: number = Math.abs(-1.5);
+                      let now: number = Date.now();
                       let min: number = Math.min(1,2);
                       let max: number = Math.max(1,2);
                       let power: number = Math.pow(2,3);
@@ -465,10 +435,12 @@ public class StdlibCallLoweringTest {
             check(SemanticIrValidator.validateText(SemanticIrValidator.toUnitText(unit), facts).isEmpty(),
                 "all-id text admission");
             for (StdlibFunctionId function : StdlibFunctionId.values()) {
-                if (!function.isBuiltinOnly()) continue;
+                if (raw.ops().stream().noneMatch(op -> op.kind().equals("STDLIB_CALL")
+                        && function.name().equals(ContractSnapshotCanonicalizer.optionalString(op.payload(), "function")))) continue;
                 var changedOps = raw.ops().stream().map(op -> op.kind().equals("STDLIB_CALL") && function.name().equals(
                     ContractSnapshotCanonicalizer.optionalString(op.payload(), "function"))
-                        ? withStampedPolicy(op, "JSON_TO_ERROR") : op).toList();
+                        ? withStampedPolicy(op, function == StdlibFunctionId.JSON_STRINGIFY
+                            ? "NO_DEAL_FAILURE" : "JSON_TO_ERROR") : op).toList();
                 RawUnit changed = new RawUnit(raw.modulePath(), raw.semanticProfile(), raw.interfaceHash(),
                     raw.loweringContextHash(), raw.requiredCapabilities(), raw.coverage(), raw.classLayouts(),
                     raw.functions(), raw.moduleInit(), raw.exportPlan(), raw.bindings(), changedOps,
@@ -485,6 +457,7 @@ public class StdlibCallLoweringTest {
                     && function.name().equals(ContractSnapshotCanonicalizer.optionalString(op.payload(), "function")))
                     .findFirst().orElseThrow();
                 for (String mutation : List.of("arity", "parameter", "result", "arguments")) {
+                    if (subject.operands().isEmpty() && !mutation.equals("result")) continue;
                     RawOp bad = withStdlibSignatureMutation(subject, mutation);
                     RawUnit invalid = new RawUnit(raw.modulePath(), raw.semanticProfile(), raw.interfaceHash(),
                         raw.loweringContextHash(), raw.requiredCapabilities(), raw.coverage(), raw.classLayouts(),
@@ -503,7 +476,7 @@ public class StdlibCallLoweringTest {
             }
 
             List<SemanticOp> stdlibOps = stdlibOps(unit);
-            check(stdlibOps.size() == StdlibFunctionId.values().length - 1,
+            check(stdlibOps.size() == StdlibFunctionId.values().length - 2,
                 "one STDLIB_CALL per algorithm except contextual parse; got "
                     + stdlibOps.size());
             EnumSet<StdlibFunctionId> produced = EnumSet.noneOf(StdlibFunctionId.class);
@@ -512,6 +485,7 @@ public class StdlibCallLoweringTest {
             }
             EnumSet<StdlibFunctionId> algorithms = EnumSet.allOf(StdlibFunctionId.class);
             algorithms.remove(StdlibFunctionId.JSON_PARSE);
+            algorithms.remove(StdlibFunctionId.TABLE_KEYS);
             check(produced.equals(algorithms),
                 "the produced STDLIB_CALL set excludes contextual reconstruction; got " + produced);
             List<SemanticOp> parses = unit.ops().stream()
@@ -541,12 +515,6 @@ public class StdlibCallLoweringTest {
                     ((KindPayload.StdlibCallPayload) op.payload()).function();
                 counts.merge(function, 1, Integer::sum);
                 StdlibFunctionCatalog.Entry row = catalogEntryOf(function);
-                Optional<StdlibFunctionCatalog.Entry> entry =
-                    StdlibFunctionCatalog.lookup(row.modulePath(), row.exportName());
-                check(function == StdlibFunctionId.JSON_STRINGIFY || function.isBuiltinOnly()
-                        ? entry.isEmpty() : entry.isPresent() && entry.get().equals(row),
-                    "the produced " + function + " retains its signature without exposing builtin callables");
-
                 KindPayload.StdlibCallPayload payload =
                     (KindPayload.StdlibCallPayload) op.payload();
 
@@ -662,14 +630,8 @@ public class StdlibCallLoweringTest {
                         }
                     }
                 }
-                if (function == StdlibFunctionId.JSON_STRINGIFY || function.isBuiltinOnly()) {
-                    check(exportReads == 0 && !registered,
-                        function + " direct-only builtin has no callable export read or binding");
-                } else {
-                    check(exportReads == 1 && registered,
-                        function + " emits exactly one EXPORT_READ of the cataloged export "
-                            + "with a registered function binding; got " + exportReads);
-                }
+                check(exportReads == 0 && !registered,
+                    function + " builtin has no callable export read or binding");
             }
             for (Map.Entry<StdlibFunctionId, Integer> entry : counts.entrySet()) {
                 check(entry.getValue() == 1,
@@ -716,15 +678,15 @@ public class StdlibCallLoweringTest {
                     }
                     """,
                 "lib.deal", """
-                    import * as output from "std/console";
-                    import * as str from "std/string";
 
-                    function markS(v: string): string { output.log("s"); return v; }
-                    function markB(v: number): number { output.log("b"); return v; }
-                    function markC(v: number): number { output.log("c"); return v; }
+
+
+                    function markS(v: string): string { console.log("s"); return v; }
+                    function markB(v: number): number { console.log("b"); return v; }
+                    function markC(v: number): number { console.log("c"); return v; }
 
                     function run(): null {
-                      let s: string = str.substring(markS("ab"), markB(0), markC(1));
+                      let s: string = (markS("ab")).substring( markB(0), markC(1));
                       return null;
                     }
 
@@ -880,9 +842,6 @@ public class StdlibCallLoweringTest {
                 return;
             }
             SymbolTable scope = scopeAt(main, call);
-            check(StdlibCallRecognition.recognize(call.callee(), scope, main.imports())
-                    .isEmpty(),
-                "s.length on a user-module import is never recognized as a stdlib call");
             // The lowering fails with the generic direct-call shape E6005
             // and produces no unit, hence zero STDLIB_CALL ops.
             SemanticLowerer.LoweringResult lowering = lowerSubject(checked, "lib");
@@ -899,133 +858,7 @@ public class StdlibCallLoweringTest {
         }
     }
 
-    static void testNegativeStdlibExportValueRead() throws Exception {
-        System.out.println("-- The stdlib value read realizes through the call machine "
-            + "(D3) --");
 
-        Path tmp = Files.createTempDirectory("deal-stdlib-call-valueread");
-        try {
-            CheckedProjectBuildResult checked = compileProject(tmp, Map.of(
-                "main.deal", """
-                    import * as lib from "./lib";
-
-                    export function main(): void {
-                      return ;
-                    }
-                    """,
-                "lib.deal", """
-                    import * as output from "std/console";
-
-                    function run(): null {
-                      let g: (x: string) => void = output.log;
-                      g("x");
-                      return null;
-                    }
-
-                    function main(): void {
-                      run();
-                      return;
-                    }
-                    """), "main.deal");
-            if (checked == null) {
-                return;
-            }
-            // The value read claims no capability: the manifest gains no
-            // stdlib row from the read.
-            RequirementManifestResult manifests = LoweringSupport.computeManifests(
-                invocation(), checked.input(), checked.index());
-            SemanticRequirementManifest manifest = manifestOf(manifests,
-                moduleOf(checked.input(), "lib").moduleId());
-            check(manifest != null
-                    && !manifest.capabilities().contains(SemanticCapability.STDLIB_SEMANTICS),
-                "the value-read module's manifest claims no STDLIB_SEMANTICS from the read"
-                    + (manifest == null ? " (no manifest)" : ": " + manifest.capabilities()));
-            // The realized lowering: the read and the typed-binding
-            // invocation both lower and validate through the call-machine
-            // entry (the resolved import facts and the callee-route facts
-            // are installed by that drive). No "no unit" state is
-            // asserted for the fixture.
-            SemanticLowerer.FullProgramE7Result result =
-                lowerSubjectCallMachine(checked, "lib", manifests);
-            check(result != null && result.lowering() != null
-                    && !result.lowering().hasErrors()
-                    && result.lowering().unit() != null,
-                "the fixture lowers to a validated unit through the call machine"
-                    + (result == null || result.lowering() == null ? " (null)"
-                        : ": " + result.lowering().diagnostics()));
-            if (result == null || result.lowering() == null
-                    || result.lowering().hasErrors() || result.lowering().unit() == null) {
-                return;
-            }
-            LoweredModuleUnit unit = result.lowering().unit();
-            List<SemanticOp> reads = new ArrayList<>();
-            for (SemanticOp op : unit.ops()) {
-                if (op.kind() == SemanticOpKind.EXPORT_READ) {
-                    reads.add(op);
-                }
-            }
-            check(reads.size() == 1,
-                "exactly one EXPORT_READ is produced for the read occurrence; got "
-                    + reads.size());
-            if (reads.size() != 1) {
-                return;
-            }
-            KindPayload.ExportReadPayload payload =
-                (KindPayload.ExportReadPayload) reads.get(0).payload();
-            StdlibFunctionCatalog.Entry row = StdlibFunctionCatalog
-                .lookup("std.console", "log").orElseThrow();
-            RuntimeDescriptor.Func rowDescriptor = new RuntimeDescriptor.Func(
-                row.parameterDescriptors(), row.returnDescriptor());
-            check(payload.module().path().equals("std.console")
-                    && payload.name().equals("log")
-                    && payload.descriptor().equals(rowDescriptor),
-                "the read names std.console/log with the catalog row's declared descriptor "
-                    + rowDescriptor.canonicalSpecText() + "; got " + payload.module()
-                    + "/" + payload.name() + " "
-                    + payload.descriptor().canonicalSpecText());
-            FunctionExecutionBinding binding = unit.functionBindings().get(
-                new FunctionAllocationIdentity(payload.value().id()));
-            check(binding instanceof FunctionExecutionBinding.HostFunction host
-                    && host.hostModuleId().path().equals("std.console")
-                    && host.exportName().equals("log")
-                    && host.descriptor().equals(rowDescriptor),
-                "exactly one HostFunction(std.console, log, row descriptor) registration "
-                    + "keyed by the read's result identity; got " + binding);
-            if (binding instanceof FunctionExecutionBinding.HostFunction host) {
-                // The occurrence discipline (ISSUE-0797): a STDLIB surface is
-                // once-only per resolved module, so the recorded binding
-                // carries no source-occurrence cell — only a HOST-module read
-                // is occurrence-owned. The unit's own MODULE_IMPORT
-                // completion resolves the read's module.
-                check(host.importCell() == null,
-                    "the STDLIB HostFunction binding records no occurrence cell "
-                        + "(the once-only module-keyed surface); got " + host.importCell());
-                boolean resolved = false;
-                for (SemanticOp op : unit.ops()) {
-                    if (op.kind() == SemanticOpKind.MODULE_IMPORT
-                            && op.payload() instanceof KindPayload.ModuleImportPayload
-                                importPayload
-                            && importPayload.resolvedModule().equals(payload.module())) {
-                        resolved = true;
-                    }
-                }
-                check(resolved, "the unit's MODULE_IMPORT completion resolves the read's "
-                    + "STDLIB module");
-            }
-
-            boolean indirect = unit.ops().stream().anyMatch(op ->
-                op.kind() == SemanticOpKind.CALL
-                    && ((KindPayload.CallPayload) op.payload()).callee()
-                        instanceof KindPayload.CallCallee.Static
-                    && ((KindPayload.CallPayload) op.payload()).mode()
-                        == deal.semantic.ir.CallMode.INDIRECT);
-            check(indirect,
-                "the read value's invocation lowers CALL(INDIRECT) with the Static "
-                    + "binding");
-        } finally {
-            deleteRecursively(tmp);
-        }
-    }
 
     /** The first call expression in the named function's body, or null. */
     private static CallExpr firstCallIn(CheckedModuleInput module, String functionName) {
@@ -1107,10 +940,10 @@ public class StdlibCallLoweringTest {
                     }
                     """,
                 "lib.deal", """
-                    import * as str from "std/string";
+
 
                     function run(): null {
-                      let n: number = str.length("abc");
+                      let n: number = ("abc").length;
                       return null;
                     }
 
@@ -1286,16 +1119,16 @@ public class StdlibCallLoweringTest {
                     }
                     """,
                 "lib.deal", """
-                    import * as output from "std/console";
 
-                    import * as math from "std/math";
+
+
 
                     function run(): null {
-                      output.log("hi");
+                      console.log("hi");
                       let t: Record<string, unknown> = JSON.parse("{\\"k\\": 1}");
                       let s: string | undefined = JSON.stringify(t);
-                      let f: number = math.floor(1.5);
-                      let i: number = math.absNumber(-3);
+                      let f: number = Math.floor(1.5);
+                      let i: number = Math.abs(-3);
                       return null;
                     }
 
@@ -1381,121 +1214,10 @@ public class StdlibCallLoweringTest {
     }
 
     // =========================================================================
-    // 7. The K7 time slice: std/time.nowMillis reaches the stdlib branch
+    // 7. The K7 time slice: Date.now reaches the stdlib branch
     // =========================================================================
 
-    static void testTimeRowRouteAndRecognition() throws Exception {
-        System.out.println("-- Time row: std/time.nowMillis reaches the stdlib branch (K7) --");
 
-        Path tmp = Files.createTempDirectory("deal-stdlib-call-time");
-        try {
-            CheckedProjectBuildResult checked = compileProject(tmp, Map.of(
-                "main.deal", """
-                    import * as lib from "./lib";
-
-                    export function main(): void {
-                      return ;
-                    }
-                    """,
-                "lib.deal", """
-                    import * as t from "std/time";
-
-                    function run(): null {
-                      let n: number = t.nowMillis();
-                      return null;
-                    }
-
-                    function main(): void {
-                      run();
-                      return;
-                    }
-                    """), "main.deal");
-            if (checked == null) {
-                return;
-            }
-            CheckedModuleInput main = moduleOf(checked.input(), "lib");
-            check(main != null, "the checked project contains module lib");
-            if (main == null) {
-                return;
-            }
-            CallExpr call = firstCallIn(main, "run");
-            check(call != null && call.callee() instanceof MemberAccessExpr,
-                "main calls the std/time member nowMillis");
-            if (call != null) {
-                check(StdlibCallRecognition.recognize(call.callee(), scopeAt(main, call),
-                        main.imports())
-                        .map(StdlibFunctionCatalog.Entry::function)
-                        .orElse(null) == StdlibFunctionId.TIME_NOW_MILLIS,
-                    "t.nowMillis is recognized through the closed std.time/nowMillis "
-                        + "catalog row (K7)");
-            }
-
-            RequirementManifestResult manifests = LoweringSupport.computeManifests(
-                invocation(), checked.input(), checked.index());
-            SemanticRequirementManifest manifest = manifestOf(manifests, main.moduleId());
-            check(manifest != null
-                    && manifest.capabilities().contains(
-                        SemanticCapability.STDLIB_SEMANTICS),
-                "the std/time-importing module's manifest claims STDLIB_SEMANTICS "
-                    + "(the cataloged-call arm)"
-                    + (manifest == null ? " (no manifest)" : ": " + manifest.capabilities()));
-            check(manifest != null && manifest.constructCoverage()
-                    .containsKey(deal.semantic.ir.ConstructKind.STDLIB_TIME_NOW_MILLIS),
-                "the manifest records the STDLIB_TIME_NOW_MILLIS coverage row");
-
-            // A direct forced lowering drive produces the K7 shape: one
-            // STDLIB_CALL(TIME_NOW_MILLIS) with zero parameter boundaries,
-            // one STDLIB_RETURN on the declared number under the
-            // descriptor-kind rule, and the NO_DEAL_FAILURE algorithm
-            // policy at the call origin (v1.4 — no int terminal).
-            SemanticLowerer.LoweringResult lowering = lowerSubject(checked, "lib", manifests);
-            check(lowering != null && !lowering.hasErrors() && lowering.unit() != null,
-                "the forced lowering of the time module produces a validated unit: "
-                    + (lowering == null ? "null" : lowering.diagnostics()));
-            if (lowering != null && !lowering.hasErrors() && lowering.unit() != null) {
-                SemanticOp timeOp = stdlibOpBy(lowering.unit(),
-                    StdlibFunctionId.TIME_NOW_MILLIS);
-                check(timeOp != null,
-                    "the unit carries exactly one STDLIB_CALL(TIME_NOW_MILLIS)");
-                if (timeOp != null) {
-                    check(timeOp.failurePolicy() == FailurePolicyId.NO_DEAL_FAILURE,
-                        "the op stamps the NO_DEAL_FAILURE policy from the single "
-                            + "stdlibPolicy table; got " + timeOp.failurePolicy());
-                    check(timeOp.operands().isEmpty() && timeOp.operandTypes().isEmpty(),
-                        "the zero-parameter row produces no parameter operands");
-                    List<SemanticOp> children = childrenOf(lowering.unit(), timeOp.opId());
-                    int returns = 0;
-                    int params = 0;
-                    for (SemanticOp child : children) {
-                        if (child.kind() != SemanticOpKind.BOUNDARY) {
-                            continue;
-                        }
-                        KindPayload.BoundaryPayload boundary =
-                            (KindPayload.BoundaryPayload) child.payload();
-                        if (boundary.kind() == BoundaryKind.STDLIB_RETURN) {
-                            returns++;
-                            check(boundary.descriptor().equals(
-                                    DescriptorService.describe(Type.Number.INSTANCE)),
-                                "the STDLIB_RETURN boundary carries the declared number "
-                                    + "descriptor");
-                        } else if (boundary.kind() == BoundaryKind.STDLIB_PARAMETER) {
-                            params++;
-                        }
-                    }
-                    check(returns == 1 && params == 0,
-                        "exactly one STDLIB_RETURN and zero STDLIB_PARAMETER children; got "
-                            + returns + "/" + params);
-                    check(lowering.unit().constructCoverage()
-                            .containsKey(deal.semantic.ir.ConstructKind
-                                .STDLIB_TIME_NOW_MILLIS),
-                        "the lowered unit records the STDLIB_TIME_NOW_MILLIS coverage "
-                            + "row and R-COVERAGE applies to it");
-                }
-            }
-        } finally {
-            deleteRecursively(tmp);
-        }
-    }
 
     public static void main(String[] args) throws Exception {
         System.out.println("=== Stdlib STDLIB_CALL Lowering Tests (ISSUE-0494) ===\n");
@@ -1504,10 +1226,10 @@ public class StdlibCallLoweringTest {
         testLoweringBatteryAllIds();
         testArgumentOperandCompletionOrder();
         testNegativeUserModuleMemberCall();
-        testNegativeStdlibExportValueRead();
+
         testWrongPolicyValidatorFailure();
         testDumpDeterminismAndPayloadFields();
-        testTimeRowRouteAndRecognition();
+
 
         System.out.println("\nPassed: " + passed + ", Failed: " + failed);
         if (failed > 0) {

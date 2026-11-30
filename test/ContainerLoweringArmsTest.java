@@ -60,7 +60,6 @@ import deal.semantic.CheckedModuleKind;
 import deal.semantic.ComparisonSelectorLowering;
 import deal.semantic.ContainerPayloadDescriptors;
 import deal.semantic.SemanticLowerer;
-import deal.semantic.StdlibFunctionCatalog;
 import deal.semantic.ir.BoundaryFailure;
 import deal.semantic.ir.BoundaryKind;
 import deal.semantic.ir.BoundaryRealization;
@@ -1561,6 +1560,7 @@ public class ContainerLoweringArmsTest {
 
         {
             StubModuleResolver resolver = new StubModuleResolver();
+            resolver.register("std/console", Map.of("log", new Type.Func(List.of(Type.String.INSTANCE), Type.Void.INSTANCE)));
             CheckedSlice moduleAccess = checkSlice("""
                 import * as output from "std/console";
                 function f(): null {
@@ -1572,10 +1572,12 @@ public class ContainerLoweringArmsTest {
                 MemberAccessExpr access = first(moduleAccess.program(),
                     MemberAccessExpr.class);
                 if (access != null) {
-                    SemanticLowerer.ModuleLowerer lowerer = lowerer(moduleAccess.checks());
+                    SemanticLowerer.ModuleLowerer lowerer = new SemanticLowerer.ModuleLowerer(MODULE, SOURCE_ID, moduleAccess.checks(),
+                        SemanticIdAllocator.over(List.of(MODULE)), true, moduleAccess.program().span());
                     lowerer.setModuleImports(List.of(new ResolvedImport("output",
                         "std/console", new ModuleId("std.console"),
-                        ExternalModuleKind.STDLIB)));
+                        ExternalModuleKind.HOST)));
+                    lowerer.lowerBindingModule(List.of(moduleAccess.program().statements().getFirst()));
                     RuntimeException defect = null;
                     try {
                         lowerer.lowerExpression(access);
@@ -1602,9 +1604,8 @@ public class ContainerLoweringArmsTest {
                                 && payload.name().equals("log"),
                             "the read names std.console/log; got " + payload.module()
                                 + "/" + payload.name());
-                        RuntimeDescriptor.Func row = StdlibFunctionCatalog
-                            .lookup("std.console", "log").orElseThrow()
-                            .declaredDescriptor();
+                        RuntimeDescriptor.Func row = new RuntimeDescriptor.Func(
+                            List.of(RuntimeDescriptor.String.INSTANCE), RuntimeDescriptor.Void.INSTANCE);
                         check(payload.descriptor().equals(row)
                                 && reads.get(0).resultType().equals(row),
                             "the read carries the catalog row's declared descriptor "
@@ -1616,137 +1617,8 @@ public class ContainerLoweringArmsTest {
                 }
             }
         }
-        {
-            StubModuleResolver resolver = new StubModuleResolver();
-            resolver.register("std/console",
-                Map.of("log", new Type.Func(List.of(), Type.Void.INSTANCE)));
-            CheckedSlice moduleAccess = checkSlice("""
-                import * as output from "std/console";
-                function f(): null {
-                  let g: () => void = output.log;
-                  return null;
-                }
-                """, resolver);
-            if (moduleAccess != null) {
-                MemberAccessExpr access = first(moduleAccess.program(),
-                    MemberAccessExpr.class);
-                if (access != null) {
-                    SemanticLowerer.ModuleLowerer lowerer =
-                        lowerer(moduleAccess.checks());
-                    lowerer.setModuleImports(List.of(new ResolvedImport("output",
-                        "std/console", new ModuleId("std.console"),
-                        ExternalModuleKind.STDLIB)));
-                    RuntimeException defect = null;
-                    try {
-                        lowerer.lowerExpression(access);
-                    } catch (SemanticLowerer.ConstructUnlowered unlowered) {
-                        defect = unlowered;
-                    }
-                    check(defect != null,
-                        "the diverging declared member raises ConstructUnlowered");
-                    checkConstructDetail("module member access", defect, "EXPORT_READ");
-                    if (defect != null) {
-                        check(defect.getMessage().contains("()->void")
-                                && defect.getMessage().contains("(string)->void"),
-                            "the failure is the descriptor-equality guard naming the "
-                                + "checked and the catalog row's declared descriptor: "
-                                + defect.getMessage());
-                    }
-                }
-            }
-        }
 
-    }
 
-    /**
-     * The preserved catalog-miss origin (ISSUE-0750): a STDLIB-kind
-     * import-member read whose member is outside the closed catalog fails
-     * closed with the unchanged CONSTRUCT_UNLOWERED message, and the shared
-     * lowering failure carries the offending access's own SOURCE span —
-     * never the empty-file synthetic anchor — while a defect that identifies
-     * no source construct keeps the canonical synthetic range. The hard
-     * failure produces no ops.
-     */
-    static void testImportMemberCatalogMissOrigin() {
-        System.out.println("-- the stdlib catalog miss preserves the offending "
-            + "member read's own origin --");
-
-        StubModuleResolver resolver = new StubModuleResolver();
-        resolver.register("std/string",
-            Map.of("unknown", new Type.Func(List.of(), Type.String.INSTANCE)));
-        CheckedSlice moduleAccess = checkSlice("""
-            import * as str from "std/string";
-            function f(): () => string {
-              return str.unknown;
-            }
-            """, resolver);
-        if (moduleAccess == null) {
-            return;
-        }
-        MemberAccessExpr access = first(moduleAccess.program(), MemberAccessExpr.class);
-        check(access != null && "unknown".equals(access.field()),
-            "the slice carries the catalog-missing member read");
-        if (access == null) {
-            return;
-        }
-        SemanticLowerer.ModuleLowerer lowerer = lowerer(moduleAccess.checks());
-        lowerer.setModuleImports(List.of(new ResolvedImport("str", "std/string",
-            new ModuleId("std.string"), ExternalModuleKind.STDLIB)));
-        SemanticLowerer.ConstructUnlowered defect = null;
-        try {
-            lowerer.lowerExpression(access);
-        } catch (SemanticLowerer.ConstructUnlowered unlowered) {
-            defect = unlowered;
-        }
-        check(defect != null, "the catalog-miss member read fails closed with "
-            + "ConstructUnlowered");
-        if (defect == null) {
-            return;
-        }
-        check(defect.getMessage().contains("is outside the closed stdlib catalog"),
-            "the failure is the catalog-miss arm: " + defect.getMessage());
-        check(access.span().equals(defect.span()),
-            "the defect carries the offending access's own span: " + defect.span()
-                + " != " + access.span());
-        check(lowerer.ops().isEmpty(),
-            "the catalog miss produces no ops (hard failure, never a partial unit)");
-
-        CompilerDiagnostic diagnostic = SemanticLowerer.loweringFailure(MODULE, defect);
-        LoweringFailureDetail detail = SemanticLowerer.loweringFailureDetail(MODULE,
-            defect);
-        check("E6005".equals(diagnostic.code())
-                && diagnostic.diagnosticCode() == DiagnosticCode.E6005
-                && "error".equals(diagnostic.severity()),
-            "the catalog miss converts to an error-severity E6005 diagnostic");
-        check(diagnostic.message().equals(
-                FailureContractRegistry.instantiateMessage(detail)),
-            "the catalog-miss message is the unchanged registry instantiation: "
-                + diagnostic.message());
-        check(diagnostic.range().origin() == RangeOrigin.SOURCE,
-            "the E6005 range is SOURCE, got " + diagnostic.range().origin());
-        check("test.deal".equals(diagnostic.range().file()),
-            "the E6005 range names the offending file: " + diagnostic.range().file());
-        check(diagnostic.range().startLine() == 3
-                && diagnostic.range().startColumn() == 10
-                && diagnostic.range().endLine() == 3
-                && diagnostic.range().endColumn() == 21,
-            "the E6005 range is the offending access's own positions: "
-                + diagnostic.range());
-        check(diagnostic.range().startScalarOffset() == 73
-                && diagnostic.range().endScalarOffset() == 84
-                && diagnostic.range().scalarLength() == 11,
-            "the E6005 range is the offending access's own half-open scalar range: "
-                + diagnostic.range());
-
-        // Control: a defect that identifies no source construct keeps the
-        // canonical empty-file synthetic range.
-        CompilerDiagnostic originless = SemanticLowerer.loweringFailure(MODULE,
-            new SemanticLowerer.ConstructUnlowered("a producer fact without one "
-                + "source construct"));
-        check(originless.range().isCanonicalSynthetic()
-                && "".equals(originless.range().file()),
-            "an originless defect keeps the canonical empty-file synthetic range: "
-                + originless.range());
     }
 
     // =========================================================================
@@ -2328,7 +2200,7 @@ public class ContainerLoweringArmsTest {
         testDynamicTableIndexReadArm(tableReads);
         testForEachArm(nested);
         testConstructUnloweredNegatives();
-        testImportMemberCatalogMissOrigin();
+
         testDescriptorNegatives();
         testComparisonSelectorOrigin();
         testLoweringSignalCarrierContract();

@@ -41,7 +41,6 @@ public class IrDumperTest {
         testCallExpr();
         testTableReadBoundary();
         testNominalAndPresenceObservers();
-        testStdlibBoundary();
         testExternalBoundary();
         testAwaitExpressionIr();
         testCompositeAndSyntaxOnlyObservers();
@@ -555,47 +554,6 @@ public class IrDumperTest {
         } catch (IllegalStateException expected) {
             assertContains(expected.getMessage(), "Missing instanceof class fact", "no spelling fallback");
         }
-    }
-
-    static void testStdlibBoundary() {
-        System.out.print("  testStdlibBoundary... ");
-        // Simulate a call to a stdlib function via an import alias
-        Span span = new Span("test.deal", 1, 1, 1, 30);
-        ImportDeclaration imp = new ImportDeclaration(
-            new Span("test.deal", 1, 1, 1, 30), "S", "std/string");
-
-        IdentifierExpr calleeId = new IdentifierExpr(
-            new Span("test.deal", 2, 11, 2, 12), "S");
-        MemberAccessExpr callee = new MemberAccessExpr(
-            new Span("test.deal", 2, 11, 2, 19), calleeId, "length");
-        LiteralExpr arg = new LiteralExpr(
-            new Span("test.deal", 2, 20, 2, 27),
-            new LiteralValue.StringLiteral("hello"));
-        CallExpr call = new CallExpr(
-            new Span("test.deal", 2, 11, 2, 28), callee, List.of(arg));
-        VariableDeclaration var = new VariableDeclaration(
-            new Span("test.deal", 2, 1, 2, 28), "x",
-            java.util.Optional.of(new NamedType(new Span("test.deal", 2, 5, 2, 10), "number")),
-            call);
-
-        ProgramNode prog = new ProgramNode(span, List.of(imp, var));
-
-        Map<ExpressionNode, Type> typeMap = new HashMap<>();
-        typeMap.put(calleeId, Type.Table.INSTANCE);
-        typeMap.put(callee, Type.Number.INSTANCE);
-        typeMap.put(arg, Type.String.INSTANCE);
-        typeMap.put(call, Type.Number.INSTANCE);
-        typeMap.put(var.initializer(), Type.Number.INSTANCE);
-
-        SymbolTable st = new SymbolTable();
-        st.define("S", new Symbol.ModuleSymbol("S", Map.of("length",
-            Types.func(List.of(Type.String.INSTANCE), Type.Number.INSTANCE)), imp.span()));
-        st.define("x", new Symbol.VariableSymbol("x", Type.Number.INSTANCE, false));
-        CheckResult result = new CheckResult(typeMap, st, List.of());
-
-        String ir = IrDumper.dump(prog, result, "test", INDEX);
-        assertContains(ir, "[boundary: stdlib-boundary]", "stdlib-boundary on call");
-        System.out.println("OK");
     }
 
     static void testExternalBoundary() {

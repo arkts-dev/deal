@@ -1263,8 +1263,7 @@ public class SharedStdlibSemanticsTest {
             }
             CompilationOrchestrator orchestrator = new CompilationOrchestrator(
                 src.resolve(entryName).toAbsolutePath(), tmp.resolve("build"), false, null,
-                List.of(src.toAbsolutePath()),
-                Path.of("std").toAbsolutePath().normalize());
+                List.of(src.toAbsolutePath()));
             boolean ok = orchestrator.compile();
             check(ok, entryName + " compiles through phase 3 + builder: "
                 + orchestrator.diagnostics());
@@ -1498,32 +1497,32 @@ public class SharedStdlibSemanticsTest {
                     }
                     """,
                 "lib.deal", """
-                    import * as output from "std/console";
-                    import * as str from "std/string";
-                    import * as tbl from "std/table";
-                    import * as math from "std/math";
-                    import * as time from "std/time";
+
+
+
+
+
 
                     function run(): null {
-                      output.log("log");
-                      output.error("error");
-                      let n1: number = str.length("abc");
-                      let s2: string = str.substring("abc", 1, 2);
-                      let b3: boolean = str.contains("abc", "b");
-                      let b4: boolean = str.startsWith("abc", "a");
-                      let b5: boolean = str.endsWith("abc", "c");
-                      let s6: string = str.replace("aba", "a", "z");
-                      let xs7: string[] = str.split("a,b", ",");
-                      let s8: string = str.trim(" x ");
+                      console.log("log");
+                      console.error("error");
+                      let n1: number = ("abc").length;
+                      let s2: string = ("abc").substring( 1, 2);
+                      let b3: boolean = ("abc").includes( "b");
+                      let b4: boolean = ("abc").startsWith( "a");
+                      let b5: boolean = ("abc").endsWith( "c");
+                      let s6: string = ("aba").replace( "a", "z");
+                      let xs7: string[] = ("a,b").split( ",");
+                      let s8: string = (" x ").trim();
                       let t: Record<string, unknown> = {k: 1};
-                      let ks9: string[] = tbl.keys(t);
+                      let ks9: string[] = Object.keys(t);
                       let jt10: Record<string, unknown> = JSON.parse("{\\"a\\": 1}");
                       let js11: string | undefined = JSON.stringify(t);
-                      let f12: number = math.floor(1.5);
-                      let f13: number = math.ceil(1.5);
-                      let f14: number = math.sqrt(4.0);
-                      let f16: number = math.absNumber(-1.5);
-                      let now: number = time.nowMillis();
+                      let f12: number = Math.floor(1.5);
+                      let f13: number = Math.ceil(1.5);
+                      let f14: number = Math.sqrt(4.0);
+                      let f16: number = Math.abs(-1.5);
+                      let now: number = Date.now();
                       let min: number = Math.min(1,2);
                       let max: number = Math.max(1,2);
                       let power: number = Math.pow(-2,3);
@@ -1568,7 +1567,7 @@ public class SharedStdlibSemanticsTest {
                     stdlibOps.add(op);
                 }
             }
-            check(stdlibOps.size() == StdlibFunctionId.values().length - 1,
+            check(stdlibOps.size() == StdlibFunctionId.values().length - 2,
                 "exactly one STDLIB_CALL per algorithm except contextual JSON_PARSE; got "
                     + stdlibOps.size());
             EnumSet<StdlibFunctionId> produced = EnumSet.noneOf(StdlibFunctionId.class);
@@ -1577,6 +1576,7 @@ public class SharedStdlibSemanticsTest {
             }
             var expectedFunctions = EnumSet.allOf(StdlibFunctionId.class);
             expectedFunctions.remove(StdlibFunctionId.JSON_PARSE);
+            expectedFunctions.remove(StdlibFunctionId.TABLE_KEYS);
             check(produced.equals(expectedFunctions),
                 "the produced algorithm set excludes contextual JSON_PARSE; got " + produced);
             var parseOps = unit.ops().stream().filter(op -> op.kind()==SemanticOpKind.JSON_PARSE).toList();

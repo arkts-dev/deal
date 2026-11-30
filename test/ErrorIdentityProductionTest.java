@@ -248,8 +248,7 @@ public final class ErrorIdentityProductionTest {
             Backend backend) throws Exception {
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(
             project.entry().toAbsolutePath(), project.out(), false, false, false,
-            false, backend, null, List.of(project.src().toAbsolutePath()),
-            Path.of("").toAbsolutePath(), null, productionInvocation());
+            false, backend, null, List.of(project.src().toAbsolutePath()), null, productionInvocation());
         orchestrator.compile();
         check(orchestrator.diagnostics().isEmpty(), backend + ": the production "
             + "compile of " + project.entry().getFileName() + " reports zero "
@@ -389,7 +388,7 @@ public final class ErrorIdentityProductionTest {
     private static LoweredProject lower(Project project) throws Exception {
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(
             project.entry().toAbsolutePath(), project.out(), false, null,
-            List.of(project.src().toAbsolutePath()), null);
+            List.of(project.src().toAbsolutePath()));
         boolean compiled = orchestrator.compile();
         CheckedProjectBuildResult built = orchestrator.checkedProject();
         RequirementManifestResult manifests = orchestrator.requirementManifests();

@@ -133,8 +133,7 @@ public class DynamicFunctionValueGateTest {
             public Map<String, Type> resolveModule(String modulePath, String importingModule,
                     Set<String> modulesInProgress) throws ModuleNotFoundException {
                 Map<String, Map<String, Type>> exports =
-                    deal.module.StdlibModuleResolver.stdlibExports(
-                        Path.of("std").toAbsolutePath().toString());
+                    Map.<String, Map<String, Type>>of();
                 Map<String, Type> moduleExports = exports.get(modulePath);
                 if (moduleExports == null) {
                     throw new ModuleNotFoundException("Module not found: " + modulePath);
@@ -198,7 +197,7 @@ public class DynamicFunctionValueGateTest {
         CheckedModuleInput module = new CheckedModuleInput(MODULE, SOURCE_ID,
             Path.of("test.deal"), slice.program(), slice.checks(), List.<ResolvedImport>of(),
             exportsOf(slice.program()), CheckedModuleKind.IMPLEMENTATION);
-        List<ModuleFact> facts = List.of(new ModuleFact(SOURCE_ID, MODULE, false, false,
+        List<ModuleFact> facts = List.of(new ModuleFact(SOURCE_ID, MODULE, false,
             slice.program(), Map.of(), slice.symbols(), slice.checks(), List.of()));
         CompilerInvocation invocation = invocation();
         CheckedProjectBuildResult built = CheckedProjectBuilder.build(invocation, MODULE, facts);

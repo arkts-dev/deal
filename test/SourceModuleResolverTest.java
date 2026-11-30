@@ -71,8 +71,7 @@ public final class SourceModuleResolverTest {
             if (environmentClean) {
                 testResolutionMatrix();
                 testSearchDiagnosticFacts();
-                testStdlibSurfaceRules();
-                testStdlibSurfaceSinglePinnedCandidate();
+
                 testExternalsAuthorityAndFileKeyedClassification();
                 testE2009AndRelativeExemption();
                 testRootOrder();
@@ -81,7 +80,7 @@ public final class SourceModuleResolverTest {
                 testDiagnosticRanges();
                 testIdentityMemoization();
                 testSymlinkSpellings();
-                testSymlinkedPinnedStdlibFile();
+
                 testDeploymentMutation();
                 testDeploymentModuleIdFormula();
                 testPrivacyInvariant();
@@ -104,7 +103,7 @@ public final class SourceModuleResolverTest {
         Files.createDirectories(dir.resolve("src"));
         var roots = new ArrayList<String>();
         for (int i = 0; i < 10; i++) roots.add("root" + i);
-        var resolver = new SourceModuleResolver(syntheticContext(dir, roots, Map.of(), null));
+        var resolver = new SourceModuleResolver(syntheticContext(dir, roots, Map.of()));
         String importer = dir.resolve("src/main.deal").toString();
         var span = new Span("main.deal", 2, 1, 2, 10, 7, 16);
         var failed = (SourceModuleResolver.ResolveResult.Failure) resolver.resolve(importer, "missing", span);
@@ -124,22 +123,6 @@ public final class SourceModuleResolverTest {
                 && relative.facts().resolution().attemptedCount() == 4 && !relative.facts().resolution().truncated()
                 && relative.facts().resolution().attempted().getFirst().equals(dir.resolve("src/missing.deal").toString()),
             "relative search evidence never invents configured-root attempts");
-        var unlisted = ((SourceModuleResolver.ResolveResult.Failure) resolver.resolve(importer, "std/json", span)).diagnostic();
-        check(unlisted.facts().reason().equals("module.stdlib-not-listed")
-                && unlisted.facts().resolution().attemptedCount() == 0 && !unlisted.facts().resolution().truncated(),
-            "unlisted stdlib module rejects before any search");
-        var absent = ((SourceModuleResolver.ResolveResult.Failure) resolver.resolve(importer, "std/math", span)).diagnostic();
-        check(absent.facts().reason().equals("module.stdlib-surface-absent")
-                && absent.facts().resolution().attemptedCount() == 40,
-            "absent stdlib surface retains preceding configured-root attempts only");
-        Path surface = dir.resolve("surface");
-        Files.createDirectories(surface);
-        var pinnedResolver = new SourceModuleResolver(syntheticContext(dir, List.of("root0"), Map.of(), surface.toString()));
-        var pinned = ((SourceModuleResolver.ResolveResult.Failure) pinnedResolver.resolve(importer, "std/math", span)).diagnostic();
-        check(pinned.facts().reason().equals("module.stdlib-declaration-missing")
-                && pinned.facts().resolution().attemptedCount() == 5
-                && pinned.facts().resolution().attempted().getLast().equals(surface.resolve("math.d.deal").toString()),
-            "stdlib failure appends exactly the pinned declaration after root candidates");
         Files.createDirectories(dir.resolve("root0/bad.deal"));
         var unreadable = ((SourceModuleResolver.ResolveResult.Failure) resolver.resolve(importer, "bad", span)).diagnostic();
         check(unreadable.facts().reason().equals("module.candidate-unreadable")
@@ -178,7 +161,7 @@ public final class SourceModuleResolverTest {
         Files.createDirectories(dir.resolve("rootsrc"));
         writeText(dir.resolve("cwdonly.deal"), "export function f(): null {}\n");
         ProjectContext context = syntheticContext(dir, List.of("rootsrc"),
-            Map.of(), null);
+            Map.of());
         SourceModuleResolver resolver = new SourceModuleResolver(context);
         String importer = dir.resolve("rootsrc/main.deal").toString();
         SourceModuleResolver.ResolveResult result = resolver.resolve(importer, "cwdonly");
@@ -292,15 +275,13 @@ public final class SourceModuleResolverTest {
 
     /**
      * Builds a validated-shape {@link ProjectContext} directly (for cases
-     * that do not need discovery or the stdlib surface probe). Root paths
+     * that do not need discovery). Root paths
      * are protected prefix-resolved (T1), externals declaration paths are
      * fully resolved (T1), the deployment identity digest is a fixed
-     * deterministic 64-hex value, and the stdlib surface is the given
-     * path (or absent).
+     * deterministic 64-hex value.
      */
     private static ProjectContext syntheticContext(Path dir, List<String> rootTexts,
-                                                   Map<String, String> externalDecls,
-                                                   String stdlibSurface) {
+                                                   Map<String, String> externalDecls) {
         List<ConfiguredModuleRoot> roots = new ArrayList<>();
         for (String rootText : rootTexts) {
             ProtectedPathOps.PathResult converted =
@@ -325,26 +306,6 @@ public final class SourceModuleResolverTest {
             OutputConfigResolver.Source.MANIFEST,
             OutputConfigResolver.Kind.MANIFEST_RELATIVE_PATH,
             "build/lua", dir.resolve("build/lua").normalize().toString(), null);
-        // The pinned five-file set mirrors ProjectLocator step 6: the
-        // canonical (fully symlink-resolved) path of each spec-listed
-        // file that exists as a regular file under the surface.
-        List<String> stdlibDeclarationFiles = new ArrayList<>();
-        if (stdlibSurface != null) {
-            for (String module : ProjectLocator.SPEC_STDLIB_MODULES) {
-                Path pinned = Path.of(stdlibSurface).resolve(module + ".d.deal");
-                if (Files.isRegularFile(pinned)) {
-                    try {
-                        stdlibDeclarationFiles.add(pinned.toRealPath().toString());
-                    } catch (IOException ignored) {
-                        // Not a fully resolvable regular file: cannot
-                        // equal a resolved source.
-                    }
-                }
-            }
-        }
-        ProjectDeploymentIdentity deployment = new ProjectDeploymentIdentity(
-            dir.resolve("deal.json").normalize().toUri().toString(),
-            "0".repeat(64));
         return new ProjectContext(
             dir.resolve("deal.json").normalize().toString(),
             dir.normalize().toString(),
@@ -355,9 +316,7 @@ public final class SourceModuleResolverTest {
             "luajit",
             externals,
             "1.6",
-            stdlibSurface,
-            stdlibDeclarationFiles,
-            deployment);
+            new ProjectDeploymentIdentity(dir.resolve("deal.json").toUri().toString(), "0".repeat(64)));
     }
 
     private static SourceScalarRange dummyRange() {
@@ -375,8 +334,7 @@ public final class SourceModuleResolverTest {
 
     /**
      * The main resolution-matrix fixture: roots src, lib, lib/utils,
-     * decl; externals host → decl/host.d.deal; a project-local std/
-     * surface with console.d.deal (pinned) and custom.d.deal (non-spec);
+     * decl; externals host → decl/host.d.deal; an ordinary nested module;
      * on-disk host.deal/host.d.deal shadowing under src; a nested
      * project directory with its own deal.json; out-of-manifest files at
      * the temp root; and a symlinked spelling inside src pointing outside
@@ -411,14 +369,12 @@ public final class SourceModuleResolverTest {
             "export function hostFn(): null\n");
         writeText(dir.resolve("decl/other.d.deal"),
             "export function otherFn(): null\n");
-        // Same-named stdlib file OUTSIDE the pinned surface.
+        // A rooted declaration not registered in externals.
         writeText(dir.resolve("decl/console.d.deal"),
             "export function notBuiltinConsole(): null\n");
-        // Project-local stdlib surface: one pinned file, one non-spec file.
-        writeText(dir.resolve("std/console.d.deal"),
-            "export function consoleLog(x: string): null\n");
-        writeText(dir.resolve("std/custom.d.deal"),
-            "export function customFn(): null\n");
+        // Ordinary nested source module.
+        writeText(dir.resolve("src/std/custom.deal"),
+            "export function customFn(): number {return 7;}\n");
         // Nested project: its own deal.json must be ignored (rule 5).
         writeText(dir.resolve("nestedproj/deal.json"),
             "{\"languageVersion\": \"1.6\"}\n");
@@ -492,15 +448,14 @@ public final class SourceModuleResolverTest {
             resolver.resolve(matrixImporter().toString(), "../../sharedOuterDecl");
         check(outerDecl instanceof SourceModuleResolver.ResolveResult.Resolved,
             "relative ../../sharedOuterDecl resolves (unlisted declaration"
-                + " matching no externals entry, not a pinned stdlib file)");
+                + " matching no externals entry)");
         SourceModuleLocation outerDeclLocation =
             ((SourceModuleResolver.ResolveResult.Resolved) outerDecl).location();
         check(outerDeclLocation.moduleClassification() == null
                 && outerDeclLocation.projectIdentity() == null,
             "out-of-root relative .d.deal carries private identity only");
 
-        // Rule 3+4: bare lookup searches configured roots in manifest
-        // order, then the pinned stdlib surface only.
+        // Bare lookup searches configured roots in manifest order.
         SourceModuleResolver.ResolveResult bareUtil =
             resolver.resolve(matrixImporter().toString(), "util");
         check(bareUtil instanceof SourceModuleResolver.ResolveResult.Resolved,
@@ -511,63 +466,6 @@ public final class SourceModuleResolverTest {
                 util.semanticModuleIdentity()),
             "root spelling and ./ spelling of one resolved source yield one"
                 + " semantic identity");
-
-        // stdlib: bare std/console resolves from the project-local surface
-        // (the only std/ source authority).
-        SourceModuleResolver.ResolveResult console =
-            resolver.resolve(matrixImporter().toString(), "std/console");
-        check(console instanceof SourceModuleResolver.ResolveResult.Resolved,
-            "bare std/console resolves (five-module filter)");
-        SourceModuleLocation consoleLocation =
-            ((SourceModuleResolver.ResolveResult.Resolved) console).location();
-        check(consoleLocation.moduleClassification()
-                instanceof CanonicalModuleIdentity.BuiltinModule,
-            "bare std/console carries BuiltinModule");
-        check(consoleLocation.semanticModuleIdentity().canonicalResolvedSourceUri()
-                .endsWith("/std/console.d.deal"),
-            "std/console resolves to the pinned surface file ("
-                + consoleLocation.semanticModuleIdentity().canonicalResolvedSourceUri()
-                + ")");
-
-        // A relative spelling of the same canonical file carries the same
-        // BuiltinModule classification and the same identity (mutual
-        // exclusion end-to-end: no externals entry can reclassify it).
-        SourceModuleResolver.ResolveResult consoleRelative =
-            resolver.resolve(matrixImporter().toString(), "../std/console");
-        check(consoleRelative instanceof SourceModuleResolver.ResolveResult.Resolved,
-            "relative ../std/console resolves (extensionless spelling)");
-        SourceModuleLocation consoleRelativeLocation =
-            ((SourceModuleResolver.ResolveResult.Resolved) consoleRelative).location();
-        check(consoleRelativeLocation == consoleLocation,
-            "bare and relative spellings of the pinned stdlib file share one"
-                + " memoized location");
-        check(consoleRelativeLocation.moduleClassification()
-                instanceof CanonicalModuleIdentity.BuiltinModule,
-            "relative spelling of the pinned stdlib file carries BuiltinModule"
-                + " (file-keyed)");
-
-        // A non-spec .d.deal physically inside the std directory resolves
-        // class-free with private identity only.
-        SourceModuleResolver.ResolveResult custom =
-            resolver.resolve(matrixImporter().toString(), "../std/custom");
-        check(custom instanceof SourceModuleResolver.ResolveResult.Resolved,
-            "relative ../std/custom resolves (reachable only by relative import)");
-        SourceModuleLocation customLocation =
-            ((SourceModuleResolver.ResolveResult.Resolved) custom).location();
-        check(customLocation.moduleClassification() == null
-                && customLocation.projectIdentity() == null,
-            "non-spec .d.deal inside the stdlib directory carries private"
-                + " identity only");
-
-        // A same-named .d.deal outside the pinned surface is not builtin.
-        SourceModuleResolver.ResolveResult declConsole =
-            resolver.resolve(matrixImporter().toString(), "../decl/console");
-        check(declConsole instanceof SourceModuleResolver.ResolveResult.Resolved,
-            "relative ../decl/console resolves");
-        SourceModuleLocation declConsoleLocation =
-            ((SourceModuleResolver.ResolveResult.Resolved) declConsole).location();
-        check(declConsoleLocation.moduleClassification() == null,
-            "same-named .d.deal outside the pinned surface is not builtin");
 
         // Rule 1: the externals declaration is authoritative; on-disk
         // candidates shadowing the key are not consulted.
@@ -606,36 +504,28 @@ public final class SourceModuleResolverTest {
             "relative spelling of the externals declaration keeps the externals"
                 + " identity (file-keyed)");
 
-        // Rule 4 E2009: a bare import whose resolution lands on a non-stdlib
-        // .d.deal matching no externals entry is E2009 at the import span.
+        // A bare import landing on a .d.deal matching no externals entry
+        // is E2009 at the import span.
         SourceModuleResolver.ResolveResult other =
             resolver.resolve(matrixImporter().toString(), "other");
         check(other instanceof SourceModuleResolver.ResolveResult.Failure failure
                 && failure.diagnostic().code().equals("E2009"),
             "bare other (rooted non-externals .d.deal) is E2009");
-        check(resolver.resolvedLocations().size() == 8,
+        SourceModuleResolver.ResolveResult custom =
+            resolver.resolve(matrixImporter().toString(), "std/custom");
+        SourceModuleResolver.ResolveResult customRelative =
+            resolver.resolve(matrixImporter().toString(), "./std/custom");
+        check(custom instanceof SourceModuleResolver.ResolveResult.Resolved,
+            "ordinary nested bare module resolves through its configured root");
+        check(customRelative instanceof SourceModuleResolver.ResolveResult.Resolved
+                && ((SourceModuleResolver.ResolveResult.Resolved)custom).location()
+                    == ((SourceModuleResolver.ResolveResult.Resolved)customRelative).location(),
+            "bare and relative nested module spellings share the resolved identity");
+        check(resolver.resolvedLocations().size() == 6,
             "failed resolutions register nothing (resolved count: "
                 + resolver.resolvedLocations().size() + ")");
 
-        // Non-spec std/... bare import is E2003 outside the five-module filter.
-        SourceModuleResolver.ResolveResult nonSpec =
-            resolver.resolve(matrixImporter().toString(), "std/io");
-        check(nonSpec instanceof SourceModuleResolver.ResolveResult.Failure failure
-                && failure.diagnostic().code().equals("E2003"),
-            "non-spec std/io bare import is E2003");
 
-        // A surface missing a spec-listed file is E2003 at the import span
-        // (never a RuntimeException).
-        SourceModuleResolver.ResolveResult missingSpec =
-            resolver.resolve(matrixImporter().toString(), "std/table");
-        check(missingSpec instanceof SourceModuleResolver.ResolveResult.Failure failure
-                && failure.diagnostic().code().equals("E2003"),
-            "std/table with a surface missing the spec-listed file is E2003");
-        if (missingSpec instanceof SourceModuleResolver.ResolveResult.Failure failure) {
-            check(failure.diagnostic().message().contains("table.d.deal"),
-                "the miss message names the attempted surface candidate ("
-                    + failure.diagnostic().message() + ")");
-        }
     }
 
     private static void testRootOrder() throws Exception {
@@ -657,139 +547,9 @@ public final class SourceModuleResolverTest {
             "dup carries the src project identity");
     }
 
-    private static void testStdlibSurfaceRules() throws Exception {
-        System.out.println("-- Stdlib surface rules");
-        // Project-local surface first (covered by the matrix fixture):
-        // the context's surface is <manifestDirectory>/std.
-        ProjectContext matrix = buildMatrixFixture();
-        check(matrix.stdlibSurfacePath().equals(
-                matrix.manifestDirectory() + "/std"),
-            "project-local <manifestDirectory>/std is the pinned surface ("
-                + matrix.stdlibSurfacePath() + ")");
 
-        // Language-distribution surface: a fixture without project-local
-        // std/ falls back to <processCWD>/std (the repository's std/).
-        Path dir = fixture("dist-surface");
-        writeText(dir.resolve("deal.json"),
-            "{\n  \"languageVersion\": \"1.6\",\n"
-                + "  \"moduleRoots\": [\"src\"]\n}\n");
-        writeText(dir.resolve("src/main.deal"), "// importer\n");
-        ProjectContext dist = locateOrFail(dir, "entry.deal");
-        check(dist.stdlibSurfacePath() != null
-                && !dist.stdlibSurfacePath().startsWith(dist.manifestDirectory() + "/"),
-            "without project-local std/ the language-distribution surface is"
-                + " pinned (" + dist.stdlibSurfacePath() + ")");
-        SourceModuleResolver resolver = new SourceModuleResolver(dist);
-        SourceModuleResolver.ResolveResult console =
-            resolver.resolve(dir.resolve("src/main.deal").toString(), "std/console");
-        check(console instanceof SourceModuleResolver.ResolveResult.Resolved,
-            "bare std/console resolves against the language-distribution surface");
-        if (console instanceof SourceModuleResolver.ResolveResult.Resolved resolved) {
-            check(resolved.location().moduleClassification()
-                    instanceof CanonicalModuleIdentity.BuiltinModule,
-                "the language-distribution std/console carries BuiltinModule");
-        }
 
-        // Missing surface: a bare std/... import is E2003 (no surface),
-        // never a RuntimeException.
-        Path empty = fixture("no-surface");
-        ProjectContext noSurface = syntheticContext(empty, List.of("src"),
-            Map.of(), null);
-        SourceModuleResolver noSurfaceResolver = new SourceModuleResolver(noSurface);
-        SourceModuleResolver.ResolveResult miss =
-            noSurfaceResolver.resolve(empty.resolve("src/main.deal").toString(),
-                "std/console");
-        check(miss instanceof SourceModuleResolver.ResolveResult.Failure failure
-                && failure.diagnostic().code().equals("E2003")
-                && failure.diagnostic().message().contains("absent"),
-            "a missing stdlib surface is E2003 (never a RuntimeException): "
-                + describe(miss));
-    }
 
-    private static void testStdlibSurfaceSinglePinnedCandidate()
-            throws Exception {
-        System.out.println("-- Stdlib surface: the single pinned .d.deal candidate only");
-        Path dir = fixture("single-pinned");
-        writeText(dir.resolve("deal.json"),
-            "{\n  \"languageVersion\": \"1.6\",\n"
-                + "  \"moduleRoots\": [\"src\"]\n}\n");
-        writeText(dir.resolve("src/main.deal"), "// importer\n");
-        // Non-spec candidate shapes under the surface must never satisfy
-        // a bare std/... import: console.d.deal is absent while the
-        // generic S.deal candidate exists.
-        writeText(dir.resolve("std/console.deal"),
-            "export function notSpecConsole(): null {}\n");
-        // The pinned .d.deal candidate of a spec-listed module resolves.
-        writeText(dir.resolve("std/math.d.deal"),
-            "export function mathAbs(x: number): number\n");
-        ProjectContext context = locateOrFail(dir, "entry.deal");
-        SourceModuleResolver resolver = new SourceModuleResolver(context);
-        Path importer = dir.resolve("src/main.deal");
-
-        SourceModuleResolver.ResolveResult console =
-            resolver.resolve(importer.toString(), "std/console");
-        check(console instanceof SourceModuleResolver.ResolveResult.Failure failure
-                && failure.diagnostic().code().equals("E2003"),
-            "std/console with only std/console.deal under the surface is E2003"
-                + " (the non-spec .deal candidate is never consulted): "
-                + describe(console));
-        if (console instanceof SourceModuleResolver.ResolveResult.Failure failure) {
-            check(failure.diagnostic().message().contains("console.d.deal"),
-                "the miss names the single pinned candidate console.d.deal ("
-                    + failure.diagnostic().message() + ")");
-        }
-
-        // The index.deal variant: console.d.deal absent, only
-        // std/console/index.deal present.
-        Files.delete(dir.resolve("std/console.deal"));
-        writeText(dir.resolve("std/console/index.deal"),
-            "export function notSpecIndex(): null {}\n");
-        SourceModuleResolver.ResolveResult indexVariant =
-            resolver.resolve(importer.toString(), "std/console");
-        check(indexVariant instanceof SourceModuleResolver.ResolveResult.Failure failure
-                && failure.diagnostic().code().equals("E2003"),
-            "std/console with only std/console/index.deal under the surface is"
-                + " E2003: " + describe(indexVariant));
-
-        // Positive control: the single pinned candidate resolves and
-        // carries BuiltinModule.
-        SourceModuleResolver.ResolveResult math =
-            resolver.resolve(importer.toString(), "std/math");
-        check(math instanceof SourceModuleResolver.ResolveResult.Resolved,
-            "bare std/math resolves through the single pinned .d.deal"
-                + " candidate: " + describe(math));
-        if (math instanceof SourceModuleResolver.ResolveResult.Resolved resolved) {
-            check(resolved.location().moduleClassification()
-                        instanceof CanonicalModuleIdentity.BuiltinModule,
-                "std/math carries BuiltinModule through the pinned candidate");
-            check(resolved.location().semanticModuleIdentity()
-                        .canonicalResolvedSourceUri().endsWith("/std/math.d.deal"),
-                "std/math resolves to the pinned surface file ("
-                    + resolved.location().semanticModuleIdentity()
-                        .canonicalResolvedSourceUri() + ")");
-        }
-        check(resolver.resolvedLocations().size() == 1,
-            "only the pinned-candidate resolution registered a location");
-
-        // Unreadable pinned candidate → E2003 (never a raw exception).
-        if (makeUnreadable(dir.resolve("std/math.d.deal"))) {
-            SourceModuleResolver.ResolveResult unreadable =
-                resolver.resolve(importer.toString(), "std/math");
-            check(unreadable instanceof SourceModuleResolver.ResolveResult.Failure
-                        failure
-                    && failure.diagnostic().code().equals("E2003")
-                    && failure.diagnostic().message()
-                        .contains("not a readable module"),
-                "unreadable pinned stdlib file is E2003 at the import span: "
-                    + describe(unreadable));
-            check(resolver.resolvedLocations().size() == 1,
-                "the unreadable-candidate failure registers nothing");
-        } else {
-            System.out.println("  SKIP: platform reports the pinned file readable"
-                + " (running as root?)");
-        }
-        makeWritable(dir.resolve("std/math.d.deal"));
-    }
 
     private static void testExternalsAuthorityAndFileKeyedClassification()
             throws Exception {
@@ -1038,71 +798,6 @@ public final class SourceModuleResolverTest {
                 + " receives no project identity");
     }
 
-    /**
-     * Regression (review finding): a spec-listed stdlib declaration file
-     * that is itself a symlink must still classify as BuiltinModule for
-     * every spelling. ProjectLocator derives the canonical five-file set
-     * at locate (each existing file fully symlink-resolved) and
-     * publishes it on ProjectContext.stdlibDeclarationFiles; the pure
-     * classifier compares the canonical source URI against that set, so
-     * the bare std/console import does not fall through to the file-keyed
-     * E2009 gate and the relative spelling does not lose BuiltinModule.
-     */
-    private static void testSymlinkedPinnedStdlibFile() throws Exception {
-        System.out.println("-- Symlinked pinned stdlib file (file-keyed BuiltinModule)");
-        Path dir = fixture("symlinked-stdlib");
-        writeText(dir.resolve("deal.json"),
-            "{\n  \"languageVersion\": \"1.6\",\n"
-                + "  \"moduleRoots\": [\"src\"]\n}\n");
-        writeText(dir.resolve("entry.deal"), "export function main(): void {}\n");
-        writeText(dir.resolve("src/main.deal"), "// importer\n");
-        // The pinned file is itself a symlink to a real file outside the
-        // surface and outside every configured root.
-        Path realFile = writeText(tmpDir.resolve("realstdlib/console.d.deal"),
-            "export function consoleLog(x: string): null\n");
-        Files.createDirectories(dir.resolve("std"));
-        Files.createSymbolicLink(dir.resolve("std/console.d.deal"),
-            realFile.toAbsolutePath());
-        ProjectContext context = locateOrFail(dir, "entry.deal");
-
-        String realPath = realFile.toRealPath().toString();
-        check(context.stdlibDeclarationFiles().equals(List.of(realPath)),
-            "locate publishes the fully symlink-resolved pinned file path ("
-                + context.stdlibDeclarationFiles() + ")");
-
-        SourceModuleResolver resolver = new SourceModuleResolver(context);
-        Path importer = dir.resolve("src/main.deal");
-        SourceModuleResolver.ResolveResult bare =
-            resolver.resolve(importer.toString(), "std/console");
-        check(bare instanceof SourceModuleResolver.ResolveResult.Resolved,
-            "bare std/console through the symlinked pinned file resolves"
-                + " (no bogus E2009): " + describe(bare));
-        SourceModuleResolver.ResolveResult relative =
-            resolver.resolve(importer.toString(), "../std/console");
-        check(relative instanceof SourceModuleResolver.ResolveResult.Resolved,
-            "relative ../std/console of the same canonical file resolves: "
-                + describe(relative));
-        if (bare instanceof SourceModuleResolver.ResolveResult.Resolved bareHit
-                && relative instanceof SourceModuleResolver.ResolveResult.Resolved
-                    relativeHit) {
-            check(bareHit.location().moduleClassification()
-                        instanceof CanonicalModuleIdentity.BuiltinModule
-                    && bareHit.location().projectIdentity() == null,
-                "bare std/console through the symlinked pinned file carries"
-                    + " BuiltinModule");
-            check(relativeHit.location().moduleClassification()
-                        instanceof CanonicalModuleIdentity.BuiltinModule
-                    && relativeHit.location().projectIdentity() == null,
-                "the relative spelling of the same canonical file carries"
-                    + " BuiltinModule (file-keyed, spelling-independent)");
-            check(bareHit.location() == relativeHit.location(),
-                "both spellings share the one memoized location (one semantic"
-                    + " identity per canonical URI)");
-        }
-        check(resolver.resolvedLocations().size() == 1,
-            "exactly one location published for the one canonical file");
-    }
-
     private static void testDeploymentMutation() throws Exception {
         System.out.println("-- Manifest-content and source-relocation identity changes");
         ProjectContext before = buildMatrixFixture();
@@ -1216,9 +911,7 @@ public final class SourceModuleResolverTest {
             .validatedManifestContentDigest();
         List<CompilerDiagnostic> diagnostics = new ArrayList<>();
         diagnostics.add(failureOf(resolver, "no-such-module-qqq"));
-        diagnostics.add(failureOf(resolver, "std/io"));
         diagnostics.add(failureOf(resolver, "other"));
-        diagnostics.add(failureOf(resolver, "std/console"));
         for (CompilerDiagnostic diagnostic : diagnostics) {
             if (diagnostic == null) {
                 continue;
@@ -1291,15 +984,6 @@ public final class SourceModuleResolverTest {
         ProjectContext context = buildMatrixFixture();
         Path dir = fixture("matrix").toRealPath();
 
-        // Pinned stdlib file → BuiltinModule.
-        ModuleIdentityResolver.ModuleClassification stdlib =
-            ModuleIdentityResolver.classify(context,
-            dir.resolve("std/console.d.deal").toUri().toString());
-        check(stdlib.moduleIdentity() instanceof CanonicalModuleIdentity.BuiltinModule
-                && stdlib.projectIdentity() == null
-                && stdlib.issue() == ModuleIdentityResolver.Issue.NONE,
-            "pinned stdlib file → BuiltinModule");
-
         // Same-named .d.deal outside the pinned surface → not builtin.
         ModuleIdentityResolver.ModuleClassification sameNamed =
             ModuleIdentityResolver.classify(context,
@@ -1350,13 +1034,6 @@ public final class SourceModuleResolverTest {
                 && rootedDecl.projectIdentity() == null,
             "rooted non-externals .d.deal → no public module identity");
 
-        // Non-spec .d.deal inside the stdlib directory → no public identity.
-        ModuleIdentityResolver.ModuleClassification custom =
-            ModuleIdentityResolver.classify(context,
-            dir.resolve("std/custom.d.deal").toUri().toString());
-        check(custom.moduleIdentity() == null,
-            "non-spec .d.deal inside the stdlib directory → no public identity");
-
         // Out-of-root .deal → no public identity.
         ModuleIdentityResolver.ModuleClassification outOfRoot =
             ModuleIdentityResolver.classify(context,
@@ -1372,18 +1049,6 @@ public final class SourceModuleResolverTest {
                 .toString());
         check(escaped.moduleIdentity() == null,
             "symlink target outside its lexical root → no public identity");
-
-        // Absent surface → no source carries BuiltinModule.
-        ProjectContext noSurface = syntheticContext(fixture("classifier-nosurf"),
-            List.of("src"), Map.of(), null);
-        Path nosurfDir = fixture("classifier-nosurf");
-        Files.createDirectories(nosurfDir);
-        ModuleIdentityResolver.ModuleClassification absent =
-            ModuleIdentityResolver.classify(noSurface,
-            nosurfDir.toRealPath()
-                .resolve("std/console.d.deal").toUri().toString());
-        check(absent.moduleIdentity() == null,
-            "with an absent surface no source carries BuiltinModule");
 
         // Null, malformed, non-file, and path-less file URIs
         // classify to none without throwing (totality).
@@ -1428,7 +1093,7 @@ public final class SourceModuleResolverTest {
             new OutputConfigResolver.OutputRef(OutputConfigResolver.Source.MANIFEST,
                 OutputConfigResolver.Kind.MANIFEST_RELATIVE_PATH, "build/lua",
                 dir.resolve("build/lua").normalize().toString(), null),
-            "luajit", Map.of(), "1.6", null, List.of(),
+            "luajit", Map.of(), "1.6",
             new ProjectDeploymentIdentity(
                 dir.resolve("deal.json").normalize().toUri().toString(),
                 "0".repeat(64)));
@@ -1440,36 +1105,6 @@ public final class SourceModuleResolverTest {
             "equal-root containment reports EQUAL_ROOT_TIE with no identity"
                 + " published");
 
-        // Both-match state (unreachable for a valid context): an externals
-        // entry whose declaration equals a pinned stdlib file reports
-        // STDLIB_EXTERNAL_OVERLAP with no identity published.
-        Path overlapDir = fixture("classifier-overlap");
-        Files.createDirectories(overlapDir.resolve("std"));
-        Path pinned = writeText(overlapDir.resolve("std/console.d.deal"),
-            "export function c(): null\n");
-        String pinnedPath = pinned.toRealPath().toString();
-        Map<String, ExternalEntry> overlapExternals = new LinkedHashMap<>();
-        overlapExternals.put("console", new ExternalEntry("console",
-            new NormalizedDeclarationPath(pinnedPath, dummyRange()),
-            dummyRange()));
-        ProjectContext overlapContext = syntheticContext(overlapDir, List.of(),
-            Map.of(), overlapDir.resolve("std").toRealPath().toString());
-        // Rebuild with the overlapping externals map (syntheticContext takes
-        // declaration texts; rebuild the map directly).
-        overlapContext = new ProjectContext(
-            overlapContext.manifestPath(), overlapContext.projectRoot(),
-            overlapContext.manifestDirectory(), overlapContext.languageVersion(),
-            overlapContext.configuredModuleRoots(), overlapContext.outputPath(),
-            overlapContext.backend(), overlapExternals,
-            overlapContext.stdlibVersion(), overlapContext.stdlibSurfacePath(),
-            overlapContext.stdlibDeclarationFiles(),
-            overlapContext.projectDeploymentIdentity());
-        ModuleIdentityResolver.ModuleClassification overlap = ModuleIdentityResolver.classify(
-            overlapContext, Path.of(pinnedPath).toUri().toString());
-        check(overlap.issue() == ModuleIdentityResolver.Issue.STDLIB_EXTERNAL_OVERLAP
-                && overlap.moduleIdentity() == null,
-            "the both-match state reports STDLIB_EXTERNAL_OVERLAP with no"
-                + " identity published");
     }
 
     private static void testClassifierPurity() throws Exception {
@@ -1479,8 +1114,7 @@ public final class SourceModuleResolverTest {
         Path realDir = dir.toRealPath();
         // The context's paths need not exist: classification over fabricated
         // URIs is pure and deterministic.
-        ProjectContext context = syntheticContext(dir, List.of("src"), Map.of(),
-            realDir.resolve("std").toString());
+        ProjectContext context = syntheticContext(dir, List.of("src"), Map.of());
         String fabricated = realDir.resolve("src/alpha/beta.deal").toUri().toString();
         ModuleIdentityResolver.ModuleClassification first =
             ModuleIdentityResolver.classify(context,
@@ -1505,8 +1139,7 @@ public final class SourceModuleResolverTest {
     private static void testCarrierShapes() throws Exception {
         System.out.println("-- Resource-identity carrier shapes");
         Path dir = fixture("carriers");
-        ProjectContext context = syntheticContext(dir, List.of("src"), Map.of(),
-            null);
+        ProjectContext context = syntheticContext(dir, List.of("src"), Map.of());
         SourceModuleResolver resolver = new SourceModuleResolver(context);
         SourceModuleResolver.ResolveResult resolved =
             resolver.resolve(dir.resolve("src/main.deal").toString(), "missing");

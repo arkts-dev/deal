@@ -1,6 +1,6 @@
 # JavaScript Backend
 
-`JsSemanticEmitter` renders validated IR, preserving CommonJS ABI, evaluation order, checks and origins. `ProductionProjectEmission` renders once per project, staging each implementation unit's artifact/map plus runtime/stdlib. Renderers never lower, execute hosts, write files or fall back to ASTs. Unsupported operations fail closed at their origin.
+`JsSemanticEmitter` renders validated IR, preserving CommonJS ABI, evaluation order, checks and origins. `ProductionProjectEmission` renders once per project, staging each implementation unit's artifact/map plus runtime. Renderers never lower, execute hosts, write files or fall back to ASTs. Unsupported operations fail closed at their origin.
 
 ## Values and calls
 
@@ -15,14 +15,6 @@
 
 For-of evaluates once. Arrays traverse live contiguous positions/appends; source array deletion rejects. Iterations own mutable captured let cells; string iteration combines surrogate pairs and retains lone units. Escape literal UTF-16 units losslessly in emitted source.
 
-Import-free builtin algorithm selectors materialize their deployed algorithm dependencies once per artifact, without source alias cells; explicitly imported surfaces keep their existing occurrence semantics. JSON_STRINGIFY renders the runtime encoder directly with recorded parameter/return boundaries and origin, never a callable std/json wrapper or implicit std/json dependency.
-
-Array operations use carrier-neutral runtime accessors, including decoded arrays. Persistent descriptors cannot be retagged by empty/current contents. Stored undefined retains identity independently of nullability. Refined receiver/key/length/iterable/presence operations consume admitted boundary results; slot-threaded conditions preserve their preallocated identity. Assignment stores may adapt without changing the original RHS result.
-
-Opt-in runtime diagnostics read only known Error carriers' own data descriptors (never accessors/proxies or arbitrary host stringification), cap text at 8192 UTF-16 units without splitting a valid surrogate pair and causes at eight levels with explicit truncation, and retain the original error separately from the existing location-decorated terminal message. Missing frames/causes remain absent. Scanner offset/reason live in a private WeakMap with captured accessors and survive reification/rethrow independently of message mutation; no user property or message spelling supplies parser facts. Capture identity-membership, descriptor, finite-number and string-slice/unit helpers at runtime load; use indexed diagnostic loops, not mutable array iterators, and local text accumulation/linked visited nodes rather than array writes that can invoke inherited setters. Diagnostic projection must not consult later host replacements for these hooks. Host wrapper checks retain their selected signature/crossing and available resolved declaration identity privately; a propagated host-authored Error acquires no guessed boundary blame. Error owns required name/message fields; dynamic validation retains their reached field path. Diagnostic code is hidden from declared presence, keys and JSON. First throw binds the current name once; name writes never rewrite an already bound code. Throw/catch preserves Error identity/causes; captured catch bindings get fresh execution cells. Function names retain source identity. Async start/await uses native Promises, recorded completion cells and public async-export ABI.
-
-## JSON and maps
-
-Generated Records share generic JSON omission/substitution, own-key ordering and nested-class rules; declared fields retain declaration order. Read private class presence/order metadata without hooks; detect cycles by original identity. Error exposes name/message only. Decoding tags typed arrays recursively, including empty arrays; nested decoder failure cannot become a successful nullable field. Decode paths use current walk frames only and private Error metadata; reification/rethrow preserves them independently of message text.
-
-Record source mappings through the shared recorder during emission. Map local groups at recorded origins, foreign boundaries through initiating callers; never borrow coordinates or move effects. Modules own version-1 sidecars. Map-off rendering changes only mapping comments, never runtime locations or executable bytes.
+Import-free builtin algorithms render directly or use the deployed runtime, without
+module imports or callable export surfaces. JSON_STRINGIFY uses the runtime encoder
+with recorded parameter/return boundaries and origin.

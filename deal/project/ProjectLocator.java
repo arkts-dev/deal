@@ -43,9 +43,7 @@ public final class ProjectLocator {
     /** The exact v1.6 language version every published context carries. */
     public static final String LANGUAGE_VERSION = "1.6";
 
-    /** The five spec-listed stdlib modules, in pinned order. */
-    public static final List<String> SPEC_STDLIB_MODULES = List.of(
-        "console", "string", "table", "math", "time");
+
 
     /** The valid CLI backend aliases of D1 step 3 (trim + lowercase):
      * {@code lua}/{@code luajit} (LuaJIT), {@code jvm}, and {@code js}. */
@@ -208,15 +206,9 @@ public final class ProjectLocator {
             cliOutput = trimmed;
         }
 
-        // The stdlib-surface pure probe (step 6) supplies step 4(b)'s
-        // stdlib-overlap check and the published canonical declaration
-        // files. The probe has no failure mode — absence is a value — so
-        // consulting it here cannot reorder or duplicate any diagnostic.
         String manifestDirectoryText =
             Path.of(manifestPathText).getParent().toString();
-        String stdlibSurface = probeStdlibSurface(manifestDirectoryText);
-        List<String> stdlibDeclarationFiles =
-            resolveStdlibDeclarationFiles(stdlibSurface);
+
 
         // ---- Step 4(a): roots (conversion order, then duplicates). -----
         List<ConfiguredModuleRoot> convertedRoots = new ArrayList<>();
@@ -249,8 +241,8 @@ public final class ProjectLocator {
         }
 
         // ---- Step 4(b): externals declarations. ------------------------
-        // Per-entry checks in member order (existence/readability, then
-        // stdlib-overlap); cross-entry duplicate detection afterwards.
+        // Per-entry existence/readability checks in member order;
+        // cross-entry duplicate detection afterwards.
         List<ExternalEntry> completedExternals = new ArrayList<>();
         for (ExternalEntrySpec spec : manifest.externals().values()) {
             String declarationText = spec.declaration().value();
@@ -271,22 +263,6 @@ public final class ProjectLocator {
             }
             String declarationPathText =
                 ((ProtectedPathOps.PathResult.Success) converted).resolvedPath().toString();
-            String overlapped = stdlibModuleOf(stdlibDeclarationFiles,
-                declarationPathText);
-            if (overlapped != null) {
-                return e2010("deal.json: externals entry '" + spec.rawImportSpecifier()
-                        + "': declaration '" + declarationText
-                        + "' resolves to the pinned standard library declaration file"
-                        + " 'std/" + overlapped + ".d.deal'",
-                    sourceRange(manifestPathText, spec.declaration().sourceRange()),
-                    List.of(new DiagnosticNote("stdlib module '" + overlapped
-                        + "' is resolved as part of the language distribution rather"
-                        + " than as a project external host module"
-                        + " (docs/spec-v1.6.md#package-manifest)", null)),
-                    "config.external-stdlib-overlap", List.of("externals", spec.rawImportSpecifier(), "declaration"),
-                    "project external declaration distinct from pinned stdlib", declarationPathText);
-            }
-
             completedExternals.add(new ExternalEntry(spec.rawImportSpecifier(),
                 new NormalizedDeclarationPath(declarationPathText,
                     spec.declaration().sourceRange()),
@@ -342,8 +318,6 @@ public final class ProjectLocator {
             resolution.effectiveBackend(),
             externals,
             manifest.stdlib(),
-            stdlibSurface,
-            stdlibDeclarationFiles,
             new ProjectDeploymentIdentity(
                 ((ProtectedPathOps.UriResult.Success) uri).uri().toString(), digest));
         return new LocateResult(context, null, null);
@@ -496,82 +470,6 @@ public final class ProjectLocator {
                 + " begins at byte offset " + decode.malformedOffset()
                 + " (a replacement character is never substituted)",
             range, null);
-    }
-
-    // =========================================================================
-    // Step 4(b): stdlib surface and overlap
-    // =========================================================================
-
-    /** Resolve project-local, distribution, then checkout stdlib surfaces. */
-    private static String probeStdlibSurface(String manifestDirectoryText) {
-        Optional<DistributionHome.ResolvedSurface> surface =
-            DistributionHome.forManifestDirectory(manifestDirectoryText)
-                .resolveStdlibSurface();
-        if (surface.isEmpty()) {
-            return null;
-        }
-        Optional<Path> resolved = ProtectedPathOps.probeDirectory(
-            Path.of(surface.get().pathText()));
-        return resolved.map(Path::toString).orElse(null);
-    }
-
-    /**
-     * The five spec-listed stdlib declaration files under the pinned
-     * surface, each fully symlink-resolved (D1 step 6 / D6 (1)): for
-     * each module in {@link #SPEC_STDLIB_MODULES} (pinned order),
-     * {@code <surface>/<module>.d.deal} contributes its canonical
-     * {@code toRealPath} text when the file exists as a regular, fully
-     * resolvable file. Missing, non-regular, or unresolvable files (a
-     * dangling symlink, a symlink loop, an I/O race) are omitted: they
-     * have no canonical path, and a source can never resolve to them (an
-     * import of a missing spec-listed file is E2003 at the import span).
-     * With an absent surface the list is empty and no source carries
-     * {@code BuiltinModule}.
-     *
-     * <p>This is the canonical-file keying of the stdlib predicate: the
-     * resolved target of a symlinked spec-listed file is the canonical
-     * path both here and in the classifier's canonical source URIs, so a
-     * symlinked spec-listed file under a project-local surface keeps its
-     * pinned {@code BuiltinModule} classification.</p>
-     *
-     */
-    public static List<String> resolveStdlibDeclarationFiles(String stdlibSurface) {
-        List<String> files = new ArrayList<>();
-        if (stdlibSurface == null) {
-            return files;
-        }
-        for (String module : SPEC_STDLIB_MODULES) {
-            Path pinned = Path.of(stdlibSurface).resolve(module + ".d.deal");
-            if (!Files.isRegularFile(pinned)) {
-                continue;
-            }
-            try {
-                files.add(pinned.toRealPath().toString());
-            } catch (IOException ignored) {
-                // Not a fully resolvable regular file: no canonical path
-                // exists, so no resolved source can equal it.
-            }
-        }
-        return files;
-    }
-
-    /**
-     * The stdlib-overlap predicate: returns the stdlib module name when
-     * {@code declarationPathText} equals one of the published canonical
-     * (fully symlink-resolved) stdlib declaration file paths, otherwise
-     * {@code null}. The files are computed once per locate by
-     * {@link #resolveStdlibDeclarationFiles(String)} in pinned module
-     * order, so the list index identifies the module; when the surface
-     * is absent the list is empty and the check cannot fire.
-     */
-    private static String stdlibModuleOf(List<String> stdlibDeclarationFiles,
-                                         String declarationPathText) {
-        for (int i = 0; i < stdlibDeclarationFiles.size(); i++) {
-            if (stdlibDeclarationFiles.get(i).equals(declarationPathText)) {
-                return SPEC_STDLIB_MODULES.get(i);
-            }
-        }
-        return null;
     }
 
     // =========================================================================

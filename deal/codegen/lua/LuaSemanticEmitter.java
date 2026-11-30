@@ -7,7 +7,6 @@ import deal.diagnostics.DiagnosticRange;
 import deal.semantic.ClassRegistrationSeeds;
 import deal.semantic.DescriptorService;
 import deal.semantic.HostDeclarationSurface;
-import deal.semantic.StdlibFunctionCatalog;
 import deal.semantic.ir.AdaptSourceRef;
 import deal.semantic.ir.AsyncLinkKind;
 import deal.semantic.ir.AsyncTokenId;
@@ -617,21 +616,6 @@ public final class LuaSemanticEmitter {
             for (ClassLayout layout : classLayouts.values()) {
                 collectFunctionShapes(shapes, layout);
             }
-            // Every catalog row of every imported STDLIB module: the
-            // whole-surface population creates one __stdlibEntry carrier
-            // per row, so each carrier's canonical signature needs a shape
-            // entry even when no read of it is typed (a read adds it again
-            // idempotently through the op result type).
-            for (Map.Entry<ModuleId, ModuleImportKind> imported
-                    : importKinds.entrySet()) {
-                if (imported.getValue() != ModuleImportKind.STDLIB) {
-                    continue;
-                }
-                for (StdlibFunctionCatalog.Entry row
-                        : stdlibRowsOf(imported.getKey().path())) {
-                    collectFunctionShapes(shapes, row.declaredDescriptor());
-                }
-            }
             if (classSeeds != null) {
                 for (ClassId classId : classSeeds.classIds()) {
                     if (ClassId.ERROR.equals(classId)) {
@@ -849,7 +833,7 @@ public final class LuaSemanticEmitter {
             // prelude's main chunk budget is nearly spent. Where the
             // prelude's comments name a marker (__kind, __c, __id, __d,
             // __a, __n, __nK, __t, __keys, __order, __fn, __f, __sig,
-            // __csig, __fid, __it, __sid, __val, __mode, __jn, __jo, __ja,
+            // __csig, __fid, __it, __val, __mode, __jn, __jo, __ja,
             // __jkeys, __jnum, __jseen, __ptr), the name is that marker's
             // private key slot: no string field carries carrier identity in
             // a produced value.
@@ -859,7 +843,7 @@ public final class LuaSemanticEmitter {
             out.append("  recordDescriptor = {}, elementDescriptor = {}, a = {}, n = {}, nK = {}, da = {}, t = {}, keys = {}, "
                 + "order = {},\n");
             out.append("  fn = {}, csig = {}, sig = {}, fid = {}, it = {}, "
-                + "sid = {}, val = {},\n");
+                + "val = {},\n");
             out.append("  mode = {}, jn = {}, jo = {}, ja = {}, jkeys = {}, "
                 + "jnum = {}, jseen = {},\n");
             out.append("  ptr = {},\n");
@@ -891,12 +875,7 @@ public final class LuaSemanticEmitter {
             out.append("__bodyActive = __bodyActive or {}\n");
             out.append("__allocIds = __allocIds or {}\n");
             out.append("__allocNext = __allocNext or 1\n");
-            // The mode flag of the prelude's console realization (M4): the
-            // row invoker's single-effect write branches on it, so the
-            // direct STDLIB_CALL arm and the cataloged callable share one
-            // console realization in both modes. Chunk-local (like __module),
-            // so a second chunk of one process never changes this chunk's
-            // mode.
+            // Console effects select production or trace output once per chunk.
             out.append("local __runtimeDiagnostics = os.getenv(\"DEAL_DIAGNOSTICS_JSON\") == \"1\"\n");
             out.append("local __traceMode = ").append(trace ? "true" : "false")
                 .append("\n");
@@ -934,19 +913,12 @@ public final class LuaSemanticEmitter {
             // (production-only is the entry-surface return terminal, not
             // the declaration).
             out.append("__exportSurfaces = __exportSurfaces or {}\n");
-            // The program-scoped cataloged-callable registry (M4): one
-            // carrier per catalog row per module per program, so a read
-            // before any surface population and the later whole-surface
-            // population observe one callable object; chunk-global exactly
-            // like the surface registry (a second chunk of the same
-            // process resolves the same callables).
-            out.append("__stdlibEntries = __stdlibEntries or {}\n");
             // The program-scoped intrinsic carriers (J2): one memoized
             // class-tagged carrier per intrinsic kind per program, so
             // every materialization of one intrinsic (a seed init, a load,
             // an adapter operand, a residual read) observes the identical
             // object and functions compare by reference identity;
-            // chunk-global exactly like the surface and stdlib registries
+            // chunk-global exactly like the surface registry
             // (a second chunk of the same process resolves the same
             // carriers).
 
@@ -1111,7 +1083,6 @@ public final class LuaSemanticEmitter {
                 out.append("__nsSurface(__exportSurfaces[").append(moduleKey)
                     .append("])\n");
             }
-            emitStdlibSurfacePopulation();
             // The host-driven callback dispatch table (CALLBACK_INVOKE):
             // a chunk-global in both modes — the per-unit dispatch entries
             // and the two host-seam helpers are the scenario host's
@@ -1344,94 +1315,6 @@ public final class LuaSemanticEmitter {
             }
             return false;
         }
-
-        /**
-         * The cataloged callable surfaces of the session's STDLIB imports
-         * (M4/K15 item 1): one surface entry per catalog row of every
-         * imported STDLIB module, in catalog order, created through the one
-         * memoized accessor ({@code __stdlibEntry}) — the whole-surface
-         * population and the read resolve the identical callable object per
-         * row, and the surface is written only by this session-scoped
-         * catalog memoization (never re-derived per read).
-         */
-        private void emitStdlibSurfacePopulation() {
-            for (Map.Entry<ModuleId, ModuleImportKind> imported : importKinds.entrySet()) {
-                if (imported.getValue() != ModuleImportKind.STDLIB) {
-                    continue;
-                }
-                String modulePath = imported.getKey().path();
-                List<StdlibFunctionCatalog.Entry> rows = stdlibRowsOf(modulePath);
-                if (rows.isEmpty()) {
-                    String message = "the STDLIB import of module '"
-                        + modulePath + "' resolves no closed catalog row (the catalog"
-                        + " is the resolution authority — a producer defect)";
-                    SemanticOp importOp = importOps.get(imported.getKey());
-                    throw importOp == null
-                        ? new IllegalStateException(message)
-                        : rejectedOp(importOp, message);
-                }
-                String key = luaString(modulePath);
-                out.append("__exportSurfaces[").append(key).append("] = ")
-                    .append("__exportSurfaces[").append(key).append("] or {}\n");
-                out.append("__nsSurface(__exportSurfaces[").append(key)
-                    .append("])\n");
-                for (StdlibFunctionCatalog.Entry row : rows) {
-                    out.append("__exportSurfaces[").append(key).append("][")
-                        .append(luaString(row.exportName())).append("] = ")
-                        .append("__stdlibEntry(")
-                        .append(stdlibRowArgs(row)).append(")\n");
-                    out.append("__orderAdd(__exportSurfaces[").append(key)
-                        .append("], ").append(luaString(row.exportName()))
-                        .append(")\n");
-                }
-            }
-        }
-
-        /**
-         * The closed catalog rows of one imported stdlib module, in catalog
-         * order (the pinned declaration order of the one catalog authority);
-         * an unimported or unknown module has none.
-         */
-        private static List<StdlibFunctionCatalog.Entry> stdlibRowsOf(String modulePath) {
-            List<StdlibFunctionCatalog.Entry> rows = new ArrayList<>();
-            for (StdlibFunctionCatalog.Entry row : StdlibFunctionCatalog.callableEntries()) {
-                if (row.modulePath().equals(modulePath)) {
-                    rows.add(row);
-                }
-            }
-            return rows;
-        }
-
-        /**
-         * The one catalog row of one {@code (module path, export name)} pair,
-         * or a producer defect: the lowering's STDLIB guard already rejects an
-         * out-of-catalog member, so an emitted read always names a row.
-         */
-        private static StdlibFunctionCatalog.Entry stdlibRowOf(SemanticOp op,
-                                                              String modulePath,
-                                                              String exportName) {
-            return StdlibFunctionCatalog.lookup(modulePath, exportName)
-                .orElseThrow(() -> rejectedOp(op, "the STDLIB export read '"
-                    + modulePath + "#" + exportName + "' resolves no closed catalog row"
-                    + " (the catalog is the STDLIB kind's resolution authority — a"
-                    + " producer defect)"));
-        }
-
-        /**
-         * The interning argument list of one cataloged callable
-         * ({@code __stdlibEntry(module, name, rowTag, signature, spec)}): the
-         * row's declared descriptor text ({@code __sig}) and its canonical
-         * spec text ({@code __csig}) — the row's declared signature, never
-         * the reading site's.
-         */
-        private static String stdlibRowArgs(StdlibFunctionCatalog.Entry row) {
-            return luaString(row.modulePath()) + ", " + luaString(row.exportName())
-                + ", " + luaString(row.function().name()) + ", "
-                + luaString(descriptorText(row.declaredDescriptor())) + ", "
-                + luaString(row.declaredDescriptor().canonicalSpecText());
-        }
-
-
 
         /**
          * The fixed preamble of every emitted body function: the argument
@@ -3605,8 +3488,7 @@ public final class LuaSemanticEmitter {
                 ModuleId hostModuleId, String exportName, boolean moduleEntry) {
             emitHostInvocation(op, payload,
                 "__exportSurfaces[" + luaString(hostModuleId.path()) + "]["
-                    + luaString(exportName) + "]",
-                StdlibFunctionCatalog.lookup(hostModuleId.path(), exportName).orElse(null));
+                    + luaString(exportName) + "]");
         }
 
         /**
@@ -3645,20 +3527,10 @@ public final class LuaSemanticEmitter {
          */
         private void emitHostInvocation(SemanticOp op, KindPayload.CallPayload payload,
                 String target) {
-            emitHostInvocation(op, payload, target, null);
-        }
-
-        private void emitHostInvocation(SemanticOp op, KindPayload.CallPayload payload,
-                String target, StdlibFunctionCatalog.Entry catalogRow) {
             int argCount = emitHostParameterCells(op, payload);
             SemanticOp returnBoundary = payload.returnBoundaryOpId() == null
                 ? null : opsById.get(payload.returnBoundaryOpId());
-            if (catalogRow == null) {
-                emitHostInvocationTail(op, target, argCount, returnBoundary);
-            } else {
-                emitStdlibCalleeInvocation(op, payload, target, catalogRow, argCount,
-                    returnBoundary);
-            }
+            emitHostInvocationTail(op, target, argCount, returnBoundary);
             String result = slot((ValueId) op.result());
             out.append(result).append(" = __resT\n");
             emitResultSuccess(op, result, (RuntimeDescriptor) op.resultType());
@@ -3759,70 +3631,7 @@ public final class LuaSemanticEmitter {
 /** The emitted helper of one intrinsic kind's invocation ladder. */
 
 
-        /**
-         * The trailing argument list of one intrinsic invocation: the
-         * invoking op's kind label, the declared parameter's static kind
-         * for a conversion, and the op key, the contract digest, the
-         * parent key, and the origin. The invocation's declared
-         * signature is the only descriptor source (never a call site's or
-         * an adapter target's).
-         */
-
-
-/**
-         * The cataloged-callable sub-class of one host-shaped call: the read's
-         * own registration resolved the closed catalog row, so the invocation is
-         * the row's one invoker with the invoking call's own context — never the
-         * loaded surface entry's {@code .f} — and the recorded
-         * {@code HOST_TO_DEAL} + {@code HOST_SYNC_RETURN} cell runs at the call
-         * origin, exactly the direct {@code STDLIB_CALL} arm's observables and the
-         * oracle's cataloged branch of {@code invokeResolvedHostRequest}.
-         *
-         * <p>The argument domain is the recorded {@code HOST_PARAMETER} cells'
-         * host-facing projection: the closed catalog rows declare non-nullable
-         * scalar/table parameter positions only, for which that projection is the
-         * identity — a nullable, function, or class position is a fail-closed
-         * producer defect, never a silently projected argument.</p>
-         *
-         */
-        private void emitStdlibCalleeInvocation(SemanticOp op,
-                KindPayload.CallPayload payload, String target,
-                StdlibFunctionCatalog.Entry row, int argCount, SemanticOp returnBoundary) {
-            for (OpId boundaryId : payload.parameterBoundaryOpIds()) {
-                RuntimeDescriptor descriptor = ((KindPayload.BoundaryPayload)
-                    opsById.get(boundaryId).payload()).descriptor();
-                if (isFunctionPosition(descriptor)
-                        || descriptor instanceof RuntimeDescriptor.Class
-                        || descriptor instanceof RuntimeDescriptor.Nullable) {
-                    throw rejectedOp(op, "the cataloged callable '"
-                        + row.declaredDescriptor().canonicalSpecText() + "' arrives at "
-                        + op.opId() + " with the parameter position "
-                        + descriptor.canonicalSpecText() + ", whose host-facing "
-                        + "projection is not the identity — a producer defect");
-                }
-            }
-            out.append("if ").append(target).append(" ~= nil and ").append(target)
-                .append("[__dealCarrierKeys.sid] ~= nil then\n");
-            out.append("  __resT = ").append(target).append("[__dealCarrierKeys.fn](")
-                .append(luaString(op.kind().name())).append(", ")
-                .append(luaString(opKey(op.opId()))).append(", ")
-                .append(luaString(op.contract().canonicalDigest())).append(", ")
-                .append(luaString(parentKey(op.origin().parentOpId()))).append(", ")
-                .append(luaString(originOf(op)));
-            for (int i = 1; i <= argCount; i++) {
-                out.append(", __hbT[").append(i).append("]");
-            }
-            out.append(")\n");
-            // The recorded cell's admission: the cataloged callable's result is a
-            // plain chunk value, admitted by the same general check the direct
-            // STDLIB_CALL arm's STDLIB_RETURN cell runs (its failures keep the
-            // descriptor-kind projection), so a null-typed row's Lua nil is the
-            // language null exactly as the oracle's NullValue is.
-            emitHostReturnCellRun(op, returnBoundary, "__atom");
-            out.append("else\n");
-            emitHostInvocationTail(op, target, argCount, returnBoundary);
-            out.append("end\n");
-        }
+        /** Invoke a loaded host entry with its declared argument and origin ABI. */
 
         private void emitHostInvocationTail(SemanticOp op, String target, int argCount,
                                             SemanticOp returnBoundary) {
@@ -3885,8 +3694,7 @@ public final class LuaSemanticEmitter {
             // HOST-kind class becomes the dual-tagged instance (top-level
             // declared fields, __kind/__classname and the chunk __c/__id
             // tags), the builtin Error maps to the __d carrier, and an
-            // already-DEAL value crosses identically. A cataloged stdlib
-            // result is a plain chunk value: no projection applies.
+            // already-DEAL value crosses identically.
             if (hostValue && isClassPosition(cellPayload.descriptor())) {
                 out.append("__resT = __factories.__hostCarrierIn(")
                     .append(luaString(declaredReturn)).append(", __resT, ")
@@ -3896,9 +3704,7 @@ public final class LuaSemanticEmitter {
             // atom for a loaded host surface value (the deployed
             // runtime's null sentinel is the language null, so a null
             // return atomizes as "null" exactly like the oracle's
-            // NullValue) and the general value atom for the cataloged
-            // stdlib callable's result (whose session emits no host
-            // helper).
+            // NullValue) and the general value atom for an internal result.
             emitBoundaryStartAtom(returnBoundary, atomizer + "("
                 + luaString(staticKind(cellPayload.descriptor())) + ", __resT)");
             if (hostValue) {
@@ -4037,27 +3843,6 @@ public final class LuaSemanticEmitter {
                 emitRecordedCellRun(op, recordedDealCell, "__resT", "    ");
             }
 
-            out.append("  elseif __dynS[__dealCarrierKeys.sid] ~= nil then\n");
-            // An adapted cataloged stdlib callable (a statically typed
-            // function value such as `json.parse`): the carrier's packed
-            // row invoker runs with this call's own context and the
-            // adapter's leading-M projection, exactly the dynamic HOST
-            // stdlib row, then the call's recorded HOST_TO_DEAL return cell
-            // admits the result. A dynamic table-produced value never
-            // carries the catalog row tag, so the exact signature check of
-            // the parameter cell remains the dynamic source's contract.
-            out.append("    __dynA = {").append(argTable).append("}\n");
-            out.append("    __okT, __resT = pcall(__dynS[__dealCarrierKeys.fn], ")
-                .append(luaString(op.kind().name())).append(", ")
-                .append(luaString(opKey(op.opId()))).append(", ")
-                .append(luaString(op.contract().canonicalDigest())).append(", ")
-                .append(luaString(parentKey(op.origin().parentOpId()))).append(", ")
-                .append(origin).append(", unpack(__dynA, 1, __dynC.__m))\n");
-            out.append("    if not __okT then\n");
-            emitFailureEvent(op.opId(), op.kind().name(), op, "__errtext(__resT)");
-            out.append("      error(__resT, 0)\n");
-            out.append("    end\n");
-            emitHostReturnCellRun(op, hostCell, "__atom");
             out.append("  elseif __dynSK == \"HOST\" then\n");
             // An adapted host function value: the loaded surface entry's own
             // .f calling convention with the adapter's leading-M projection,
@@ -4089,21 +3874,6 @@ public final class LuaSemanticEmitter {
         private void emitDynamicHostRow(SemanticOp op, KindPayload.CallPayload payload,
                                         SemanticOp returnBoundary) {
 
-            out.append("  if __dynC[__dealCarrierKeys.sid] ~= nil then\n");
-            out.append("    __resT = __dynC[__dealCarrierKeys.fn](")
-                .append(luaString(op.kind().name())).append(", ")
-                .append(luaString(opKey(op.opId()))).append(", ")
-                .append(luaString(op.contract().canonicalDigest())).append(", ")
-                .append(luaString(parentKey(op.origin().parentOpId()))).append(", ")
-                .append(luaString(originOf(op)));
-            for (OpId boundaryId : payload.parameterBoundaryOpIds()) {
-                SemanticOp parameter = opsById.get(boundaryId);
-                out.append(", ").append(slot(((KindPayload.BoundaryPayload)
-                    parameter.payload()).input()));
-            }
-            out.append(")\n");
-            emitHostReturnCellRun(op, returnBoundary, "__atom");
-            out.append("  else\n");
             out.append("  __hbT = {}\n");
             // One crossing memo per dynamic host call: every declared
             // parameter position threads through it, so the host observes
@@ -4129,7 +3899,6 @@ public final class LuaSemanticEmitter {
             // projected host value: the per-call memo is dropped.
             out.append("  __factories.__hostMemo = nil\n");
             emitHostInvocationTail(op, "__dynC", index - 1, returnBoundary);
-            out.append("  end\n");
         }
 
         private void emitRecordedCellRun(SemanticOp invocation, SemanticOp cell,
@@ -4455,17 +4224,8 @@ private void emitStdlib(SemanticOp op) {
             }
             SemanticOp returnBoundary = stdlibReturnBoundary(op);
             String target = slot((ValueId) op.result());
-            // Every row runs the one row invoker the cataloged callable does
-            // (M4): the console rows' single-effect write is one
-            // realization, never a second statement-level copy — the
-            // result is the row invoker's null and the effect is exactly
-            // one write on the row's channel with the direct arm's text
-            // projection. The in-target stdlib algorithm runs over the
-            // boundary-admitted carriers through the same invoker: an
-            // algorithm failure publishes the op FAILURE event and raises
-            // the exact closed projection at the call origin (the
-            // __stdlib helper converts it through the fail-closed
-            // pattern).
+            // Run the builtin algorithm over boundary-admitted carriers,
+            // retaining the operation context and single console effect.
             out.append(target).append(" = __stdlibInvoke(")
                 .append(luaString(op.kind().name())).append(", ")
                 .append(luaString(payload.function().name())).append(", ")
@@ -6804,11 +6564,7 @@ private void emitStdlib(SemanticOp op) {
          * the loaded module table {@code __rt.load_host} returns, so the
          * entry is the host ABI's value and the read never re-wraps it; an
          * absent surface or entry projects the {@code __MISSING} sentinel
-         * in both cases; a STDLIB read publishes the in-target cataloged
-         * callable of the closed catalog row (the one memoized accessor's
-         * entry — the identical object the whole-surface population writes,
-         * carrying the row's declared signature and canonical spec text,
-         * never the reading site's). The emitted read expression is
+         * in both cases. The emitted read expression is
          * identical in trace and production mode. In a project session a
          * COMPILED read whose owner module is not among the closure's units
          * is a producer defect and fails the emission closed; a per-unit
@@ -6841,14 +6597,6 @@ private void emitStdlib(SemanticOp op) {
                 out.append(slot((ValueId) op.result())).append(" = __exportHostValue(")
                     .append(luaString(payload.module().path())).append(", ")
                     .append(luaString(payload.name())).append(")\n");
-            } else if (kind == ModuleImportKind.STDLIB) {
-                // The read publishes the catalog row's callable entry itself
-                // (M4): the memoized accessor the whole-surface population
-                // uses, so the read and the surface hold the identical
-                // object and the read never builds a per-read value.
-                out.append(slot((ValueId) op.result())).append(" = __stdlibEntry(")
-                    .append(stdlibRowArgs(stdlibRowOf(op, payload.module().path(),
-                        payload.name()))).append(")\n");
             } else {
 
                 throw rejectedOp(op, "EXPORT_READ has no resolved import");
@@ -8405,8 +8153,7 @@ local __rtMissing = nil
 -- its presence map — present null yields nil and stays distinguishable
 -- from an absent key via the presence map (has()/FIELD_READ).
 -- A module export surface (the K15 namespace value an import alias cell
--- holds: a compiled module's publication table, a stdlib module's
--- cataloged-callable table, or the runtime-loaded host module table)
+-- holds: a compiled module's publication table or runtime-loaded host module table)
 -- is the module's table in the shared table discipline without carrying a
 -- compiler mark of its own: its entries stay exactly the module's
 -- declared exports (the retained-caller ABI table and every publication
@@ -8416,8 +8163,7 @@ local __rtMissing = nil
 -- nil), and the published value of an entry is __nsEntry's projection: a
 -- compiled module's entry is the cross-chunk ABI wrapper ({__kind, sig,
 -- f, __val}) whose __val is the identical value the direct __exportValue
--- read resolves, while a cataloged callable and a loaded host entry
--- carry no __val and are the entry itself. The state records the entry
+-- read resolves, while a loaded host entry carries no __val and is the entry itself. The state records the entry
 -- order (the module's declared exports in declaration order plus every
 -- later member/index write), the recorded keys, and the number-variant
 -- marks of the entries written after creation. The registry is
@@ -9655,8 +9401,8 @@ local function __typedBoundaryKind(staticKind, v)
     if v[__dealCarrierKeys.d] then return "Error" end
     if v[__dealCarrierKeys.t] then return "table" end
     -- Every function-shaped carrier projects the closed function token:
-    -- the __fn protocol carriers (closures, adapters, intrinsic and
-    -- stdlib callables), the __f mark, and the host ABI/export wrapper's
+    -- the __fn protocol carriers (closures, adapters and intrinsics),
+    -- the __f mark, and the host ABI/export wrapper's
     -- own __kind mark (the mark __bcheck and __stdJsonKind already
     -- recognize). The wrapper is a required carrier classification here,
     -- never the table spelling.
@@ -9985,8 +9731,7 @@ local function __bcheckLeaf(desc, staticKind, v, csig, completion, path, recordP
     if stored ~= nil and stored ~= false and stored ~= descriptor then return fail("table") end
     -- A shared table carrier (__t) and a module export surface (the K15
     -- namespace value an import alias cell holds: a compiled module's
-    -- publication table, a stdlib module's cataloged-callable table, or
-    -- the runtime-loaded host module table) both admit. The surface
+    -- publication table or runtime-loaded host module table) both admit. The surface
     -- carries no carrier mark of its own (its namespace state is
     -- identity-keyed), so admission follows the actual-kind projection
     -- (the marked carriers of other kinds keep their own arms and never
@@ -10387,15 +10132,12 @@ local function __unfn(v)
   return v
 end
 -- The dynamic dispatch's carrier-class resolution (ISSUE-0658;
--- dynamic-call-shape-production-and-emission Y2/Y3/Y5; ISSUE-0678 for the
--- cataloged callable's tag; ISSUE-0679 for the seeded intrinsic's): the
+-- dynamic-call-shape-production-and-emission Y2/Y3/Y5): the
 -- carrier's own tag selects exactly one closed resolution class — never the
 -- checked descriptor, the callee spelling, or an argument value. A DEAL
 -- closure or compiled export read carries its function id (__fid); an adapter
 -- carries its adapter marker (__mode); a loaded host surface entry carries the
--- host ABI wrapper kind (__kind == "function"); the cataloged stdlib callable
--- carries its closed catalog row tag (__sid) and resolves the HOST class,
--- whose catalog row invoker the call site runs; a seeded intrinsic
+-- host ABI wrapper kind (__kind == "function"); a seeded intrinsic
 -- (int/number) carries its closed kind tag (__it) and resolves the HOST
 -- class, whose conversion/allocation ladder the call site runs. Every other value identifies no class
 -- (nil) and the dynamic call fails closed at its origin.
@@ -10404,7 +10146,6 @@ local function __dynClass(v)
   if v[__dealCarrierKeys.fid] ~= nil then return "DEAL_BODY" end
   if v[__dealCarrierKeys.mode] ~= nil then return "ADAPTER" end
   if v[__dealCarrierKeys.kind] == "function" then return "HOST" end
-  if v[__dealCarrierKeys.sid] ~= nil then return "HOST" end
   if v[__dealCarrierKeys.it] ~= nil then return "HOST" end
   return nil
 end
@@ -10530,16 +10271,7 @@ local function __adaptInvoke(w, origin, ...)
   end
   local __fnv = __unfn(src)
   local __okA, __vA
-  if type(src) == "table" and src[__dealCarrierKeys.sid] ~= nil then
-    -- A cataloged stdlib callable (a statically typed function value such
-    -- as `std/string.length`) carries the packed row invoker: the D15 invocation
-    -- runs that row with the adapter's leading-M projection. The direct
-    -- form owns no DEAL call op (a host-facing bridge or an exported
-    -- callable), so the invocation context is the generic CALL label and
-    -- the absent project coordinates.
-    __okA, __vA = pcall(__fnv, "CALL", "-", "-", "-", origin or "-",
-      unpack(__cargs, 1, __count))
-  elseif type(__fnv) == "table" and type(__fnv.f) == "function" then
+  if type(__fnv) == "table" and type(__fnv.f) == "function" then
     -- A loaded host surface entry carries its calling convention under .f
     -- and takes the span triplet after its declared arguments (the
     -- converged host-boundary call shape); the adapter forwards only its
@@ -10950,7 +10682,7 @@ local function __orderRemove(t, k)
     end
   end
 end
--- ==== stdlib realization (the closed 21-operation table) ====
+-- ==== Internal builtin algorithm realization ====
 local function __u8next(s, i)
   local b = string.byte(s, i)
   if b == nil then return nil, nil end
@@ -11157,8 +10889,9 @@ local function __stdlib(kind, fn, opKey, digest, parent, origin, ...)
     return list
   end
   if fn == "STRING_SLICE" then
-    local strings = require("std.string")
-    local length = strings.length.f(__args[1])
+    local rt = require("deal.runtime")
+    local units = rt.string_units(__args[1])
+    local length = #units
     local function relative(value)
       if value ~= value then return 0 end
       if value <= -1 then
@@ -11170,7 +10903,7 @@ local function __stdlib(kind, fn, opKey, digest, parent, origin, ...)
       return math.floor(value)
     end
     local first, last = relative(__args[2]), relative(__args[3])
-    return strings.substring.f(__args[1], first, math.max(first, last))
+    return rt.string_from_units(units, first + 1, math.max(first, last))
   end
   if fn == "NUMBER_TO_FIXED" then
     local places = __args[2]
@@ -11215,10 +10948,63 @@ local function __stdlib(kind, fn, opKey, digest, parent, origin, ...)
     return -1
   end
   if string.sub(fn, 1, 7) == "STRING_" then
-    local names = {STRING_LENGTH="length", STRING_SUBSTRING="substring",
-      STRING_CONTAINS="contains", STRING_STARTS_WITH="startsWith", STRING_ENDS_WITH="endsWith",
-      STRING_REPLACE="replace", STRING_SPLIT="split", STRING_TRIM="trim"}
-    local value = require("std.string")[names[fn]].f(unpack(__args))
+    local rt = require("deal.runtime")
+    local s = rt.string_normalize(__args[1])
+    local units = rt.string_units(s)
+    if fn == "STRING_LENGTH" then return #units end
+    if fn == "STRING_SUBSTRING" then
+      local function bound(x)
+        if x ~= x or x <= 0 then return 0 end
+        return math.min(#units, math.floor(x))
+      end
+      local a, b = bound(__args[2]), bound(__args[3])
+      return rt.string_from_units(units, math.min(a, b) + 1, math.max(a, b))
+    end
+    if fn == "STRING_TRIM" then
+      local function whitespace(c)
+        return c >= 9 and c <= 13 or c == 32 or c == 160 or c == 5760
+          or c >= 8192 and c <= 8202 or c == 8232 or c == 8233 or c == 8239
+          or c == 8287 or c == 12288 or c == 65279
+      end
+      local first, last = 1, #units
+      while first <= last and whitespace(units[first]) do first = first + 1 end
+      while last >= first and whitespace(units[last]) do last = last - 1 end
+      return rt.string_from_units(units, first, last)
+    end
+    local part = rt.string_normalize(__args[2])
+    if fn == "STRING_CONTAINS" then return s:find(part, 1, true) ~= nil end
+    if fn == "STRING_STARTS_WITH" then return s:sub(1, #part) == part end
+    if fn == "STRING_ENDS_WITH" then return part == "" or s:sub(-#part) == part end
+    if fn == "STRING_REPLACE" then
+      local at = s:find(part, 1, true)
+      if not at then return s end
+      local prefix, suffix = s:sub(1, at - 1), s:sub(at + #part)
+      local replacement = rt.string_normalize(__args[3])
+      local out, i = {prefix}, 1
+      while i <= #replacement do
+        local c, n = replacement:sub(i, i), replacement:sub(i + 1, i + 1)
+        if c == "$" and (n == "$" or n == "&" or n == "`" or n == "'") then
+          if n == "$" then c = "$" elseif n == "&" then c = part
+          elseif n == "`" then c = prefix else c = suffix end
+          i = i + 1
+        end
+        out[#out + 1], i = c, i + 1
+      end
+      out[#out + 1] = suffix
+      return table.concat(out)
+    end
+    local value = {}
+    if part == "" then
+      for i = 1, #units do value[#value + 1] = rt.string_from_units(units, i, i) end
+    else
+      local cursor = 1
+      while true do
+        local at = s:find(part, cursor, true)
+        if not at then break end
+        value[#value + 1], cursor = s:sub(cursor, at - 1), at + #part
+      end
+      value[#value + 1] = s:sub(cursor)
+    end
     if fn == "STRING_SPLIT" then
       local result = {[__dealCarrierKeys.a]=true, [__dealCarrierKeys.n]=#value,
         [__dealCarrierKeys.elementDescriptor]="string"}
@@ -11772,9 +11558,7 @@ local function __stdlib(kind, fn, opKey, digest, parent, origin, ...)
   end
   error("unknown stdlib call "..tostring(fn).." (producer defect)", 0)
 end
--- The mode-gated console effect of the two cataloged console rows (M4):
--- the row invoker's single-effect write, shared by the direct
--- STDLIB_CALL arm and the cataloged callable. STDOUT always carries the
+-- The mode-gated console effect of direct builtin calls. STDOUT always carries the
 -- real effect bytes (plus, in trace mode, the protocol record on the
 -- dedicated trace stream — the two never collide); the STDERR channel
 -- shares the trace stream, so trace mode publishes only the protocol
@@ -11808,14 +11592,7 @@ local function __consoleText(...)
   for i = 1, n do parts[i] = tostring((select(i, ...))) end
   return table.concat(parts, " ")
 end
--- The one row invoker of the closed catalog (M4): the single callable
--- realization per catalog row, shared by the direct STDLIB_CALL arm and
--- the cataloged callable (and by the dynamic dispatch's HOST sub-class,
--- which passes the invoking CALL op's own kind label). The two console
--- rows run the single-effect write through __consoleEffect; every
--- algorithmic row delegates to __stdlib (the row identity and the
--- invoking call's context travel through unchanged — one algorithm
--- authority, never two).
+-- Generic stringify delegates to the shared internal algorithm.
 __factories.__jsonGeneric = function(value, path)
   return __stdlib("JSON_STRINGIFY", "JSON_STRINGIFY", "-", "-", "-", "-", value, path)
 end
@@ -11950,25 +11727,6 @@ local function __stdlibInvoke(kind, fn, opKey, digest, parent, origin, ...)
   end
   return __stdlib(kind, fn, opKey, digest, parent, origin, ...)
 end
--- The memoized cataloged callable of one catalog row (M4): one carrier
--- per catalog row per module per program — {[__dealCarrierKeys.fn] = the row invoker,
--- __sig = the row's declared descriptor text, [__dealCarrierKeys.csig] = the row's
--- canonical spec text, [__dealCarrierKeys.fid] = nil, [__dealCarrierKeys.sid] = the row tag}, admissible by
--- the landed function row. Creation goes through this one accessor, so
--- a read before any surface population and the later whole-surface
--- population observe one callable object. The registry is chunk-global
--- (one program), exactly like the export-surface registry.
-local function __stdlibEntry(module, name, sid, sig, csig)
-  local key = module..string.char(1)..name
-  local entry = __stdlibEntries[key]
-  if entry == nil then
-    entry = {[__dealCarrierKeys.fn] = function(kind, opKey, digest, parent, origin, ...)
-        return __stdlibInvoke(kind, sid, opKey, digest, parent, origin, ...)
-      end,
-      [__dealCarrierKeys.sig] = sig, [__dealCarrierKeys.csig] = csig, [__dealCarrierKeys.fid] = nil, [__dealCarrierKeys.sid] = sid}
-    __stdlibEntries[key] = entry
-  end
-  return entry
-end
+
 """;
 }

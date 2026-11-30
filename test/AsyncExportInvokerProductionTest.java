@@ -513,12 +513,12 @@ public class AsyncExportInvokerProductionTest {
         }
         """;
 
-    /** A stdlib callable completion under its declared function descriptor. */
+    /** An ordinary function completion under its declared function descriptor. */
     private static final String STDLIB_FUNCTION_COMPLETION_SOURCE = """
-        import * as strings from "std/string";
+
 
         export async function run(): Promise<(text: string) => number> {
-          return strings.length;
+          return function(text: string): number { return text.length; };
         }
 
         export function main(): void {
@@ -787,7 +787,7 @@ public class AsyncExportInvokerProductionTest {
      * package is not part of the subject source.
      */
     private static final String ARITY_EXTENSION_SOURCE = """
-        import * as c from "std/console";
+
 
         export function main(): void { return ; }
 
@@ -800,7 +800,7 @@ public class AsyncExportInvokerProductionTest {
           if (r !== 7 || trace !== "ABF") {
             throw { name: "ARITY_FAIL", message: "async extended arguments: " + trace };
           }
-          c.log("async-extended-argument-order");
+          console.log("async-extended-argument-order");
           return null;
         }
         """;
@@ -1305,7 +1305,7 @@ public class AsyncExportInvokerProductionTest {
             null);
         try {
             writeFile(project.root(), "probe.lua", """
-                package.path = "./out/?.lua;./out/std/?.lua;" .. package.path
+                package.path = "./out/?.lua;" .. package.path
                 local rt = require("deal.runtime")
                 local exports = dofile("out/main.lua")
                 local handle = exports.run.f(7)
@@ -2107,7 +2107,7 @@ public class AsyncExportInvokerProductionTest {
         """;
 
     private static final String CORNER_MAIN = """
-        import * as c from "std/console";
+
         import * as helper from "./helper";
         export function main(): void {return ;}
         export %sfunction run(): %s {%s}

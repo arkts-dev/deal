@@ -4,18 +4,18 @@
 // @features: stdlib, json, v1.2
 
 
-import * as str from "std/string";
+
 
 export function main(): void {
   let doc: Record<string, unknown> = { count: 42, ratio: 2.5, flag: true, nothing: null, name: "Ada" };
   let encoded: string = JSON.stringify(doc) as string;
-  if (!str.contains(encoded, "\"count\":42")) {
+  if (!(encoded).includes( "\"count\":42")) {
     throw { name: "TEST_FAIL", message: "int must serialize as a JSON number" };
   }
-  if (!str.contains(encoded, "\"ratio\":2.5")) {
+  if (!(encoded).includes( "\"ratio\":2.5")) {
     throw { name: "TEST_FAIL", message: "number must serialize as a JSON number" };
   }
-  if (!str.contains(encoded, "\"nothing\":null")) {
+  if (!(encoded).includes( "\"nothing\":null")) {
     throw { name: "TEST_FAIL", message: "null must serialize as JSON null" };
   }
   let back: Record<string, unknown> = JSON.parse(encoded);

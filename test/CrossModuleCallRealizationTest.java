@@ -191,7 +191,7 @@ public class CrossModuleCallRealizationTest {
         Path output = root.resolve("out").toAbsolutePath();
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(
             entry, output, false, false, false, false, Backend.LUAJIT, Map.of(),
-            List.of(moduleRoot.toAbsolutePath()), null, null,
+            List.of(moduleRoot.toAbsolutePath()), null,
             ConformanceHarnessMetadata.invocation());
         boolean compiled = orchestrator.compile();
         CheckedProjectBuildResult built = orchestrator.checkedProject();
@@ -208,7 +208,7 @@ public class CrossModuleCallRealizationTest {
         return new Fixture(root, moduleRoot, built.input(), built.index(),
             manifests.manifests(), orchestrator.hostDeclarationSurface(),
             new LinkedHashMap<>(),
-            DistributionHome.forManifestDirectory(moduleRoot.toString()),
+            DistributionHome.current(),
             fixtureName);
     }
 
@@ -256,7 +256,7 @@ public class CrossModuleCallRealizationTest {
         Path output = root.resolve("out").toAbsolutePath();
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(
             entry, output, false, false, false, false, Backend.LUAJIT, Map.of(),
-            List.of(moduleRoot.toAbsolutePath()), null, null,
+            List.of(moduleRoot.toAbsolutePath()), null,
             ConformanceHarnessMetadata.invocation());
         boolean compiled = orchestrator.compile();
         CheckedProjectBuildResult built = orchestrator.checkedProject();
@@ -270,7 +270,7 @@ public class CrossModuleCallRealizationTest {
         return new Fixture(root, moduleRoot, built.input(), built.index(),
             manifests.manifests(), orchestrator.hostDeclarationSurface(),
             new LinkedHashMap<>(),
-            DistributionHome.forManifestDirectory(moduleRoot.toString()), "app");
+            DistributionHome.current(), "app");
     }
 
     /** A failing-callee probe: the callee throws after a nested call. */
@@ -296,7 +296,7 @@ public class CrossModuleCallRealizationTest {
         Path output = root.resolve("out").toAbsolutePath();
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(
             entry, output, false, false, false, false, Backend.LUAJIT, Map.of(),
-            List.of(moduleRoot.toAbsolutePath()), null, null,
+            List.of(moduleRoot.toAbsolutePath()), null,
             ConformanceHarnessMetadata.invocation());
         boolean compiled = orchestrator.compile();
         CheckedProjectBuildResult built = orchestrator.checkedProject();
@@ -310,7 +310,7 @@ public class CrossModuleCallRealizationTest {
         return new Fixture(root, moduleRoot, built.input(), built.index(),
             manifests.manifests(), orchestrator.hostDeclarationSurface(),
             new LinkedHashMap<>(),
-            DistributionHome.forManifestDirectory(moduleRoot.toString()), "app");
+            DistributionHome.current(), "app");
     }
 
     /** The one project lowering over the real checked project. */

@@ -75,11 +75,10 @@ import java.util.stream.Stream;
  * the uncaught-main presentation, the {@code $rt.invokeAsyncExport} legs
  * with their exact per-invocation counts, the awaited failure transport
  * across modules, and the host-driven callback crossing), and the
- * ISSUE-0801 HOST/STDLIB boundary (one raw Node require per resolved host
+ * ISSUE-0801 HOST boundary (one raw Node require per resolved host
  * file, the occurrence-owned typed import surfaces with their name-sorted
  * declared validation and first-failure stop, the unlocated raw-shape
- * guard under require and direct execution, the deployed stdlib surface
- * behind the relative require, and the host-declaration class
+ * guard under require and direct execution, and the host-declaration class
  * construction), and the ISSUE-0802 source mapping (the one shared
  * {@code SourceMapRecorder} recording during emission, the local/foreign
  * placement through the recorded parent op with no invented coordinate, the
@@ -143,7 +142,7 @@ public class JsSemanticEmitterTest {
             testHostParameterCellAndDeferredReads(tmpRoot);
             testHostOccurrenceSurfaces(tmpRoot);
             testHostDeclaredOrderAndRawShape(tmpRoot);
-            testStdlibSurfaceAndCalls(tmpRoot);
+            testBuiltinAlgorithms(tmpRoot);
             testDeclarationProjection(tmpRoot);
             testFailClosedAndSeamPurity(tmpRoot);
         } finally {
@@ -283,8 +282,7 @@ public class JsSemanticEmitterTest {
         Path output = root.resolve("out").toAbsolutePath();
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(
             entry, output, false, false, false, false, Backend.LUAJIT,
-            externals, List.of(sourceDir.toAbsolutePath()),
-            Path.of(".").toAbsolutePath().normalize(), null,
+            externals, List.of(sourceDir.toAbsolutePath()), null,
             invocation());
         boolean compiled = orchestrator.compile();
         if (!compiled) {
@@ -377,8 +375,7 @@ public class JsSemanticEmitterTest {
 
     /**
      * Renders one fixture's emission and stages the artifacts (plus the one
-     * runtime copy and the spec-listed stdlib implementation copies the
-     * project imports) into a fresh output directory under {@code root}.
+     * runtime copy) into a fresh output directory under {@code root}.
      * The renderer itself writes nothing; the drive performs the staging the
      * production owner performs.
      */
@@ -400,40 +397,13 @@ public class JsSemanticEmitterTest {
         Files.createDirectories(runtimeDir);
         Files.copy(Path.of("deal/runtime.js"), runtimeDir.resolve("runtime.js"),
             StandardCopyOption.REPLACE_EXISTING);
-        for (String stdlibModule : importedStdlibModules(fixture)) {
-            Path target = out.resolve("std/" + stdlibModule + ".js");
-            Files.createDirectories(target.getParent());
-            Files.copy(Path.of("std/" + stdlibModule + ".js"), target,
-                StandardCopyOption.REPLACE_EXISTING);
-        }
         Files.writeString(out.resolve("entry.txt"),
             emission.entryArtifactRelativePath(), StandardCharsets.UTF_8);
         return out;
     }
 
     /** Deployment dependencies selected by imports and validated algorithm operations. */
-    private static List<String> importedStdlibModules(Fixture fixture) {
-        Set<String> modules = new java.util.LinkedHashSet<>();
-        for (LoweredModuleUnit unit : fixture.project().modules().values()) {
-            for (SemanticOp op : unit.ops()) {
-                if (op.payload() instanceof KindPayload.StdlibCallPayload algorithm
-                        && algorithm.function() != deal.semantic.ir.StdlibFunctionId.JSON_STRINGIFY) {
-                    deal.semantic.StdlibFunctionCatalog.entries().stream()
-                        .filter(row -> row.function() == algorithm.function())
-                        .forEach(row -> modules.add(row.modulePath().substring("std.".length())));
-                }
-                if (op.kind() != SemanticOpKind.MODULE_IMPORT
-                        || !(op.payload()
-                            instanceof KindPayload.ModuleImportPayload payload)
-                        || payload.kind() != ModuleImportKind.STDLIB) {
-                    continue;
-                }
-                modules.add(payload.resolvedModule().path()
-                    .substring("std.".length()));
-            }
-        }
-        return List.copyOf(modules);
-    }
+
 
     private static String entryPath(Path out) throws IOException {
         return Files.readString(out.resolve("entry.txt"), StandardCharsets.UTF_8);
@@ -4544,29 +4514,22 @@ public class JsSemanticEmitterTest {
             "the raw-shape arm names no module clause: " + direct.output());
     }
 
-    /**
-     * The STDLIB drive: the deployed (project-overridable) stdlib modules
-     * behind the emitted relative require, the once-only surface identity
-     * across direct/stored/namespace calls, the separate console streams,
-     * the number-returning clock and the canonical JSON projections.
-     */
-    private static void testStdlibSurfaceAndCalls(Path tmpRoot)
+    /** Builtin algorithms, ordinary function values, console streams and JSON. */
+    private static void testBuiltinAlgorithms(Path tmpRoot)
             throws Exception {
-        System.out.println("-- STDLIB: the once-only deployed surface, the"
-            + " cataloged calls, separate streams, number time and canonical"
-            + " JSON --");
+        System.out.println("-- builtin algorithms: separate streams, clock and JSON --");
         Path root = Files.createTempDirectory(tmpRoot, "stdlib");
         Fixture fixture = compileFixture(root, """
-            import * as output from "std/console";
 
-            import * as str from "std/string";
-            import * as time from "std/time";
+
+
+
 
             export function checks(): string {
-              output.log("out-line");
-              output.error("err-line");
-              let lengthOf: (s: string) => number = str.length;
-              if (str.length !== lengthOf || lengthOf("x") !== 1 || str.length("xy") !== 2) {
+              console.log("out-line");
+              console.error("err-line");
+              let lengthOf: (s: string) => number = function(s:string):number{return s.length;};
+              if (lengthOf("x") !== 1 || ("xy").length !== 2) {
                 throw { name: "STDLIB_IDENTITY", message: "surface" };
               }
               let stored: Record<string, unknown> = JSON.parse("{\\"n\\":1.0}");
@@ -4580,11 +4543,11 @@ public class JsSemanticEmitterTest {
               if (text !== "{\\"n\\":1}") {
                 throw { name: "STDLIB_JSON", message: text };
               }
-              let now: number = time.nowMillis();
+              let now: number = Date.now();
               if (now <= 0.0) {
                 throw { name: "STDLIB_TIME", message: "clock" };
               }
-              let length: number = str.length("héllo");
+              let length: number = ("héllo").length;
               if (length !== 5) {
                 throw { name: "STDLIB_STRING", message: "length" };
               }
@@ -4600,25 +4563,9 @@ public class JsSemanticEmitterTest {
         JsProjectEmission emission =
             JsSemanticEmitter.emitProductionProject(fixture.emissionInput(false));
         String app = sourceOf(emission, "app");
-        check(app.contains("$require(\"./std/console\")")
-                && app.contains("$require(\"./std/string\")")
-                && app.contains("$require(\"./std/time\")"),
-            "every stdlib import requires the deployed module by its"
-                + " relative specifier (never an ambient module lookup): "
-                + app);
-        checkEq(1, countOccurrences(app, "$require(\"./std/string\")"),
-            "one recorded stdlib import is one execution registration: "
-                + app);
-        check(app.contains("$d") && app.contains("[\"length\"].$f("),
-            "the cataloged direct call invokes the deployed module's typed"
-                + " entry: " + app);
-
-        check(app.contains("$rt.jsonStringifyText(")
-                && !app.contains("$require(\"./std/json\")"),
-            "builtin stringify renders its runtime algorithm without a callable JSON module");
+        check(app.contains("$rt.jsonStringifyText("),
+            "builtin stringify renders its runtime algorithm");
         Path out = stage(fixture, "stdlib", emission);
-        check(!Files.exists(out.resolve("std/json.js")),
-            "the builtin JSON driver executes without staging std/json");
         writeFileIn(out, "driver.js", """
             const app = require("./app.js");
             const out = { checks: app.checks.$f() };
@@ -4632,7 +4579,7 @@ public class JsSemanticEmitterTest {
             console.log(JSON.stringify(out));
             """);
         NodeStreams run = runNodeStreams(out, "driver.js");
-        checkEq(0, run.status(), "the stdlib driver exits 0: " + run.stdout()
+        checkEq(0, run.status(), "the builtin algorithm driver exits 0: " + run.stdout()
             + run.stderr());
         check(run.stdout().contains("out-line"),
             "console.log writes the captured stdout stream: " + run.stdout());
@@ -4643,7 +4590,7 @@ public class JsSemanticEmitterTest {
         check(!run.stderr().contains("out-line"),
             "console.log never writes the stderr stream: " + run.stderr());
         check(run.stdout().contains("\"checks\":\"ok\""),
-            "the stdlib identity, direct/stored JSON calls, number clock and"
+            "the declared function, direct JSON calls, number clock and"
                 + " Unicode-scalar string row all run: " + run.stdout());
         check(run.stdout().contains("\"duplicate\":{\"code\":\"E8001\","
                 + "\"message\":\"JSON parse error at position 10: duplicate"
@@ -4651,36 +4598,7 @@ public class JsSemanticEmitterTest {
             "the deployed JSON scanner raises its canonical duplicate-key"
                 + " projection: " + run.stdout());
 
-        // The deployed copy owns the algorithm: an override staged at the
-        // published stdlib path is what the emitted require resolves.
-        writeFileIn(out, "std/console.js", """
-            "use strict";
-            const $rt = require("../deal/runtime");
-            const $console = {};
-            $console.log = $rt.function("(string)->void",
-              function (x, $file, $line, $column) {
-                $rt.checkString(x, $file, $line, $column);
-                process.stdout.write("[override] " + x + "\\n");
-                return undefined;
-              });
-            $console.error = $rt.function("(string)->void",
-              function (x, $file, $line, $column) {
-                $rt.checkString(x, $file, $line, $column);
-                process.stderr.write("[override] " + x + "\\n");
-                return undefined;
-              });
-            module.exports = $console;
-            """);
-        NodeStreams overridden = runNodeStreams(out, "driver.js");
-        checkEq(0, overridden.status(), "the overridden stdlib driver exits"
-            + " 0: " + overridden.stdout() + overridden.stderr());
-        check(overridden.stdout().contains("[override] out-line"),
-            "the emitted require resolves the deployed stdlib copy, so a"
-                + " project override owns the algorithm: "
-                + overridden.stdout());
-        check(overridden.stderr().contains("[override] err-line"),
-            "the overridden stderr row keeps its own stream: "
-                + overridden.stderr());
+
     }
 
     // =========================================================================

@@ -1,21 +1,21 @@
-// @spec: Standard library declarations — std/math.d.deal
+// @spec: Standard library builtins
 // @description: Binary64 math floor, ceil and absolute value cross signed32 limits without refinement; sqrt retains its independent value assertion
 // @expected: runtime-ok
 // @features: stdlib, math, int, v1.2
 
-import * as math from "std/math";
+
 
 export function test_math_int_extremes(): null {
-  if (math.floor(-2147483648.25) !== -2147483649) {
+  if (Math.floor(-2147483648.25) !== -2147483649) {
     throw { name: "TEST_FAIL", message: "minInt extremes mismatch" };
   }
-  if (math.ceil(2147483647.25) !== 2147483648) {
+  if (Math.ceil(2147483647.25) !== 2147483648) {
     throw { name: "TEST_FAIL", message: "maxInt extremes mismatch" };
   }
-  if (math.absNumber(-2147483648) !== 2147483648) {
+  if (Math.abs(-2147483648) !== 2147483648) {
     throw { name: "TEST_FAIL", message: "minInt MIN/MIN mismatch" };
   }
-  if (math.sqrt(16) !== 4) {
+  if (Math.sqrt(16) !== 4) {
     throw { name: "TEST_FAIL", message: "maxInt MAX/MAX mismatch" };
   }
   return null;

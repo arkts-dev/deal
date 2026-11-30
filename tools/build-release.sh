@@ -4,17 +4,13 @@
 # Self-locates, so it runs from any cwd. The distribution is exactly the
 # compiled production classes plus the matched v1.6 resource set: the two
 # runtime libraries, the LuaJIT async-export driver, the complete C11 runtime
-# deployment set, the five spec-listed stdlib modules' declarations and target
-# implementations, and the launcher. Packaging requires every one of those
+# deployment set and the launcher. Packaging requires every one of those
 # committed assets before it starts and requires the same complete set after it
 # copies, so an incomplete or mismatched distribution can neither be built nor
 # shipped; a missing asset fails with a named path.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-
-# The five spec-listed stdlib modules, in spec declaration order.
-STDLIB_MODULES=(console string table math time)
 
 # The closed C11 runtime deployment set (llvm-native-backend-integration D6):
 # every file the LLVM arm stages, at the same relative path under dist. This
@@ -46,9 +42,6 @@ REQUIRED_ASSETS=(
   tools/deal-launcher.sh
   "${NATIVE_RUNTIME_FILES[@]}"
 )
-for module in "${STDLIB_MODULES[@]}"; do
-  REQUIRED_ASSETS+=("std/$module.d.deal" "std/$module.lua" "std/$module.js")
-done
 
 for asset in "${REQUIRED_ASSETS[@]}"; do
   if [ ! -f "$asset" ]; then
@@ -65,16 +58,13 @@ fi
 
 rm -rf dist
 mkdir -p dist
-javac --release 25 -proc:none -d dist "${PROD_SOURCES[@]}"
-mkdir -p dist/std dist/bin
+javac --release 21 -proc:none -d dist "${PROD_SOURCES[@]}"
+mkdir -p dist/bin
 cp deal/runtime.lua deal/json.lua deal/runtime.js dist/deal/
 # The production LuaJIT async-export driver (the LuaJitAsyncExportInvoker
 # resource half): located classpath-first, so it ships beside the runtime
 # as one deployment unit.
 cp deal/lua_async_export_driver.lua dist/deal/
-for module in "${STDLIB_MODULES[@]}"; do
-  cp "std/$module.d.deal" "std/$module.lua" "std/$module.js" dist/std/
-done
 # The complete C11 runtime, one deployment copy per pinned file.
 mkdir -p dist/deal/native
 for file in "${NATIVE_RUNTIME_FILES[@]}"; do
@@ -115,12 +105,6 @@ expected_native=${#NATIVE_RUNTIME_FILES[@]}
 if [ "$shipped_native" -ne "$expected_native" ]; then
   echo "ERROR: dist/deal/native carries $shipped_native files, expected" \
     "$expected_native" >&2
-  exit 1
-fi
-shipped_stdlib=$(find dist/std -type f | wc -l)
-expected_stdlib=$((3 * ${#STDLIB_MODULES[@]}))
-if [ "$shipped_stdlib" -ne "$expected_stdlib" ]; then
-  echo "ERROR: dist/std carries $shipped_stdlib files, expected $expected_stdlib" >&2
   exit 1
 fi
 

@@ -37,7 +37,7 @@ public class ClassNewLoweringTest {
         if (checks.hasErrors()) return null;
         CompilerInvocation invocation = CompilerProfileProvider.resolve(ReleaseState.V1_6_ACTIVE,
             CapabilityRegistry.releaseRegistry());
-        ModuleFact fact = new ModuleFact(SOURCE_ID, MODULE, false, false, parse.program(),
+        ModuleFact fact = new ModuleFact(SOURCE_ID, MODULE, false, parse.program(),
             Map.of(), symbols, checks, List.of());
         var built = CheckedProjectBuilder.build(invocation, MODULE, List.of(fact));
         check(!built.hasErrors() && built.input() != null && built.index() != null,

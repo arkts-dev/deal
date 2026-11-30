@@ -67,7 +67,7 @@ public final class JsonClassLoweringTest {
         for (var entry : slices.entrySet()) {
             ModuleId id = entry.getKey();
             Slice slice = entry.getValue();
-            facts.add(new ModuleFact(id.path() + ".deal", id, false, false, slice.program(),
+            facts.add(new ModuleFact(id.path() + ".deal", id, false, slice.program(),
                 slice.exports(), slice.symbols(), slice.checks(),
                 id.equals(MAIN) && slices.containsKey(OWNER)
                     ? List.of(new ModuleFact.ImportFact("Owner", "owner", "owner.deal")) : List.of()));

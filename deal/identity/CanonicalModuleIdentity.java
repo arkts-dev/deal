@@ -12,7 +12,7 @@ import java.util.Objects;
  * </pre>
  *
  * <p>This is a pure carrier hierarchy: it defines the three closed
- * variants and performs no resolution, classification (stdlib/externals
+ * variants and performs no resolution, classification (externals
  * predicates, containment, most-specific selection), representability
  * validation, or descriptor-text projection. The producer is the
  * module-identity layer (E2's {@code ModuleIdentityResolver} in
@@ -52,7 +52,7 @@ public sealed interface CanonicalModuleIdentity
     }
 
     /**
-     * The language-distribution builtin module (the stdlib surface).
+     * The intrinsic builtin identity used by Error.
      * Singleton: exactly one instance exists.
      */
     enum BuiltinModule implements CanonicalModuleIdentity { INSTANCE }

@@ -181,8 +181,7 @@ public final class NarrowedThrowAdmissionProductionTest {
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(
             project.entry().toAbsolutePath(), project.out(), false, false,
             false, false, backend, null,
-            List.of(project.src().toAbsolutePath()),
-            project.root().toAbsolutePath(), null, productionInvocation());
+            List.of(project.src().toAbsolutePath()), null, productionInvocation());
         check(orchestrator.compile(), backend + ": the production compile of "
             + project.entry().getFileName() + " succeeds: "
             + orchestrator.diagnostics());

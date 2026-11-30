@@ -251,8 +251,7 @@ public class DynamicProducerRuleTest {
             public Map<String, Type> resolveModule(String modulePath, String importingModule,
                     Set<String> modulesInProgress) throws ModuleNotFoundException {
                 Map<String, Map<String, Type>> exports =
-                    deal.module.StdlibModuleResolver.stdlibExports(
-                        Path.of("std").toAbsolutePath().toString());
+                    Map.<String, Map<String, Type>>of();
                 Map<String, Type> moduleExports = exports.get(modulePath);
                 if (moduleExports == null) {
                     throw new ModuleNotFoundException("Module not found: " + modulePath);
@@ -317,7 +316,7 @@ public class DynamicProducerRuleTest {
             Path.of("app.deal"), slice.program(), slice.checks(),
             List.<ResolvedImport>of(), exportsOf(slice.program()),
             CheckedModuleKind.IMPLEMENTATION);
-        List<ModuleFact> facts = List.of(new ModuleFact(SOURCE_ID, MODULE, false, false,
+        List<ModuleFact> facts = List.of(new ModuleFact(SOURCE_ID, MODULE, false,
             slice.program(), Map.of(), slice.symbols(), slice.checks(), List.of()));
         CompilerInvocation invocation = invocation();
         CheckedProjectBuildResult built = CheckedProjectBuilder.build(invocation, MODULE, facts);
@@ -918,20 +917,11 @@ public class DynamicProducerRuleTest {
         }
     }
 
-    private static final String STDLIB_READ_SOURCE = """
-        import * as output from "std/console";
-
-        export function main(): void {
-          let f: (x: string) => void = output.log;
-          return ;
-        }
-        """;
-
     private static final String NAMESPACE_READ_SOURCE = """
-        import * as output from "std/console";
+
 
         export function main(): void {
-          let c: Record<string, unknown> = {log: output.log};
+          let c: Record<string, unknown> = {log: function(text:string):void { console.log(text); }};
           let g: (x: string) => void = c.log as (x: string) => void;
           return ;
         }
@@ -948,7 +938,7 @@ public class DynamicProducerRuleTest {
         Path output = root.resolve("out").toAbsolutePath();
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(entry, output,
             false, false, false, false, Backend.LUAJIT, Map.of(),
-            List.of(src.toAbsolutePath()), Path.of("std").toAbsolutePath().normalize(),
+            List.of(src.toAbsolutePath()),
             null, invocation());
         orchestrator.compile();
         CheckedProjectBuildResult built = orchestrator.checkedProject();
@@ -1030,36 +1020,6 @@ public class DynamicProducerRuleTest {
                 SemanticProfile.DEAL_V1_6_BINARY64, REGISTRY_HASH));
         check(schema.isEmpty(), "the two-module project passes the closed schema rules: "
             + schema.map(CompilerDiagnostic::message).orElse(""));
-    }
-
-    private static void testStdlibReadPreservedClass() throws Exception {
-        System.out.println("-- preserved static class: a STDLIB function-typed export "
-            + "read keeps its HostFunction registration --");
-        ProjectFixture fixture = compileProject(Map.of("src/app.deal", STDLIB_READ_SOURCE));
-        SemanticLowerer.ProjectLoweringResult lowered = fixture.lowered();
-        check(lowered.project() != null && lowered.diagnostics().isEmpty(),
-            "the STDLIB-read project lowers: " + lowered.diagnostics());
-        if (lowered.project() == null) {
-            return;
-        }
-        LoweredModuleUnit app = lowered.project().modules().get(MODULE);
-        check(app != null, "the project carries the app unit");
-        if (app == null) {
-            return;
-        }
-        List<SemanticOp> reads = ofKind(app, SemanticOpKind.EXPORT_READ);
-        check(reads.size() == 1, "the app unit carries exactly the stdlib export read; "
-            + "got " + reads.size());
-        for (SemanticOp read : reads) {
-            ValueId value = ((KindPayload.ExportReadPayload) read.payload()).value();
-            FunctionExecutionBinding binding = app.functionBindings().get(
-                new FunctionAllocationIdentity(value.id()));
-            check(binding instanceof FunctionExecutionBinding.HostFunction host
-                    && host.exportName().equals("log"),
-                "the STDLIB function-typed export read keeps its HostFunction "
-                    + "registration; got " + binding);
-            assertNoDynamicRecord(app, value, "the STDLIB export read");
-        }
     }
 
     /** The closed schema rules over a lowered project (typed and canonical text). */
@@ -1239,7 +1199,6 @@ public class DynamicProducerRuleTest {
         testIterationBindingArm();
         testTrackedAliasPreservation();
         testImportedReadAndCallResult();
-        testStdlibReadPreservedClass();
         testNamespaceMemberReadArm();
         testNegativeSeeds(member);
 

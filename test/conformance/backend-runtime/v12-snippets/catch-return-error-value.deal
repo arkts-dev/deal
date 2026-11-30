@@ -3,7 +3,7 @@
 // @expected: runtime-ok
 // @features: v1.2, runtime, corner-case
 
-import * as c from "std/console";
+
 function echo(e: Error): Error {return e;}
 function recover(): Error {
  try {throw {name:"USER",message:"a\nβ"};} catch(e) {return echo(e as Error);}
@@ -11,5 +11,5 @@ function recover(): Error {
 export function main(): void {
  let e: Error = recover(); if(e.name !== "USER" || e.message !== "a\nβ") {throw {name:"TEST_FAIL",message:"error fields"};}
  let same: Error = echo(e); if(same !== e) {throw {name:"TEST_FAIL",message:"Error boundary copied class value"};}
- c.log("catch-return-error-value"); return ;
+ console.log("catch-return-error-value"); return ;
 }

@@ -2,7 +2,7 @@
 // @description: Lone UTF-16 Error message survives unknown graph admission with live aliases
 // @expected: runtime-ok
 // @features: boundary-validation, host-abi
-import * as printer from "std/console";
+
 import * as host from "host/probe";
 
 export function main():void {
@@ -16,13 +16,13 @@ export function main():void {
   if(admitted!==alias || admitted.message!==`\uD800`) {
     throw {name:"TEST",message:"unknown admission lost lone message or identity"};
   }
-  printer.log("ACCEPT");
+  console.log("ACCEPT");
   host.repair();
   if(e!==alias || admitted.message!=="repaired") {
     throw {name:"TEST",message:"unknown alias did not observe repair"};
   }
-  printer.log("IDENTITY");
+  console.log("IDENTITY");
   destination=e;
-  printer.log("RECOVERED");
+  console.log("RECOVERED");
   return ;
 }

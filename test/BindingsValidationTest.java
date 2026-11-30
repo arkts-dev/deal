@@ -2069,43 +2069,6 @@ public class BindingsValidationTest {
             "a host import read of a module with no import occurrence",
             "names no MODULE_IMPORT occurrence");
 
-        // A STDLIB read records no occurrence cell (the once-only
-        // module-keyed surface): a recorded cell there is a producer
-        // defect.
-        ModuleId stdlib = new ModuleId("std.json");
-        ValueId stdlibValue = nextValue();
-        BindingId stdlibCell = nextBindingId();
-        SemanticOp stdlibAlloc = allocOp(stdlibCell, INIT_BLOCK, 0);
-        SemanticOp stdlibCompletion = importOp(stdlib,
-            deal.semantic.ir.ModuleImportKind.STDLIB, stdlibCell);
-        SemanticOp stdlibRead = hostReadOp(stdlib, "parse", stdlibValue);
-        LoweredModuleUnit stdlibUnit = unit(Map.of(),
-            Map.of(new FunctionAllocationIdentity(stdlibValue.id()),
-                new FunctionExecutionBinding.HostFunction(stdlib, "parse", SIG1,
-                    stdlibCell)),
-            List.of(stdlibAlloc, stdlibCompletion, stdlibRead));
-        StructuredBodyTable stdlibTable = tableOf(Map.of(INIT_BLOCK,
-            List.of(stdlibAlloc, stdlibCompletion, stdlibRead)));
-        assertE6005(BindingsProductionValidator.validate(stdlibUnit, stdlibTable),
-            "IMPORT_OCCURRENCE_CORRELATION",
-            "a STDLIB read carrying an occurrence cell",
-            "records no occurrence cell");
-
-        // The STDLIB control: the same read without a cell passes.
-        ValueId stdlibOkValue = nextValue();
-        BindingId stdlibOkCell = nextBindingId();
-        SemanticOp stdlibOkAlloc = allocOp(stdlibOkCell, INIT_BLOCK, 0);
-        SemanticOp stdlibOkCompletion = importOp(stdlib,
-            deal.semantic.ir.ModuleImportKind.STDLIB, stdlibOkCell);
-        SemanticOp stdlibOkRead = hostReadOp(stdlib, "parse", stdlibOkValue);
-        LoweredModuleUnit stdlibOk = unit(Map.of(),
-            Map.of(new FunctionAllocationIdentity(stdlibOkValue.id()),
-                new FunctionExecutionBinding.HostFunction(stdlib, "parse", SIG1)),
-            List.of(stdlibOkAlloc, stdlibOkCompletion, stdlibOkRead));
-        StructuredBodyTable stdlibOkTable = tableOf(Map.of(INIT_BLOCK,
-            List.of(stdlibOkAlloc, stdlibOkCompletion, stdlibOkRead)));
-        assertPass(BindingsProductionValidator.validate(stdlibOk, stdlibOkTable),
-            "the STDLIB read without an occurrence cell");
     }
 
     // =========================================================================

@@ -1,9 +1,0 @@
-// DEAL Standard Library: std/string (declaration)
-export function length(s: string): number;
-export function substring(s: string, start: number, end: number): string;
-export function contains(s: string, part: string): boolean;
-export function startsWith(s: string, part: string): boolean;
-export function endsWith(s: string, part: string): boolean;
-export function replace(s: string, search: string, replacement: string): string;
-export function split(s: string, sep: string): string[];
-export function trim(s: string): string;

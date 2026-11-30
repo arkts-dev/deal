@@ -91,15 +91,13 @@ import java.util.Set;
  * encoding, and the public class surface (META and full-construction
  * {@code C$new}). The builtin {@code Error} construction is
  * realized because {@code THROW} transport needs the tagged error carrier.
- * The HOST/STDLIB boundary is realized from the admitted occurrence facts
+ * The HOST boundary is realized from the admitted occurrence facts
  * and the structural declaration surface: one raw Node require per
  * resolved host file, one validating {@code $rt.loadHost} per source HOST
  * import declaration (the occurrence-owned typed surface carrying fresh
  * wrappers and synthesized {@code C$new} over the declared structural
  * metadata), every host read and call through that
- * occurrence's own surface entry, the once-only stdlib surface behind the
- * recorded relative require, the cataloged {@code STDLIB_CALL} rows over
- * the deployed stdlib modules, and the host-declaration class construction
+ * occurrence's own surface entry, and host-declaration class construction
  * through the occurrence's synthesized {@code C$new}. The
  * {@code RETAINED_ABI} external calls belong to a later decomposition unit
  * of the same migration and fail closed here. This renderer is the public
@@ -154,17 +152,8 @@ public final class JsSemanticEmitter {
          */
         private final Map<ModuleId, ModuleImportKind> importKinds =
             new LinkedHashMap<>();
-        /**
-         * The artifact's stdlib surface binding per imported stdlib
-         * module: the module-scope require binding of that module's first
-         * recorded STDLIB {@code MODULE_IMPORT} in this artifact. The
-         * deployed stdlib module is once-only (Node's module cache returns
-         * the identical object for every relative require of the same
-         * deployed file), so its reads, direct cataloged calls and stored
-         * call forms all resolve the one surface entry.
-         */
-        private final Map<ModuleId, String> stdlibSurfaces =
-            new LinkedHashMap<>();
+
+
         /**
          * The artifact's first HOST import occurrence per resolved
          * declaration module: the alias cell of that occurrence. Each
@@ -672,19 +661,8 @@ public final class JsSemanticEmitter {
                 artifactRelativePath(input.project().entryModule()), modules);
         }
 
-        /**
-         * Indexes one artifact's own import occurrences in recorded source
-         * order: the stdlib surface binding of each imported stdlib module
-         * (the first recorded STDLIB {@code MODULE_IMPORT}'s require
-         * binding) and the first HOST occurrence of each resolved
-         * declaration module (its alias cell, which holds that
-         * occurrence's typed surface). Both indexes are artifact-scoped: an
-         * artifact never reads another artifact's bindings, and the
-         * occurrence selection is the recorded import declaration order —
-         * never a module/name lookup.
-         */
+        /** Index artifact-local HOST import occurrences in recorded source order. */
         private void indexArtifactImports(LoweredModuleUnit unit) {
-            stdlibSurfaces.clear();
             hostOccurrences.clear();
             for (SemanticOp op : unit.ops()) {
                 if (op.kind() != SemanticOpKind.MODULE_IMPORT
@@ -700,8 +678,6 @@ public final class JsSemanticEmitter {
                                 payload.aliasCells().get(0));
                         }
                     }
-                    case STDLIB -> stdlibSurfaces.putIfAbsent(
-                        payload.resolvedModule(), "$d" + op.opId().id());
                     case COMPILED -> {
                         // The compiled read arm resolves the published
                         // surface by module identity; no occurrence index.
@@ -726,24 +702,6 @@ public final class JsSemanticEmitter {
                 + "const $exports = exports;");
             emit("const $rt = $require(" + jsString(runtimeSpecifier(module))
                 + ");");
-            // Algorithm selectors are also used by import-free receiver builtins.
-            // Materialize their deployment dependencies once, without inventing
-            // source namespace bindings or export-read occurrences.
-            java.util.Set<ModuleId> builtinAlgorithms = new java.util.LinkedHashSet<>();
-            for (SemanticOp operation : unit.ops()) {
-                if (operation.payload() instanceof KindPayload.StdlibCallPayload algorithm
-                        && algorithm.function() != StdlibFunctionId.JSON_STRINGIFY
-                        && !algorithm.function().isBuiltinOnly()) {
-                    ModuleId dependency = new ModuleId(stdlibRowOf(operation, algorithm.function()).modulePath());
-                    if (!stdlibSurfaces.containsKey(dependency)) builtinAlgorithms.add(dependency);
-                }
-            }
-            for (ModuleId dependency : builtinAlgorithms) {
-                String name = "$builtin" + stdlibSurfaces.size();
-                emit("const " + name + " = $require(" + jsString(importSpecifier(
-                    dependency.path().replace('.', '/'))) + ");");
-                stdlibSurfaces.put(dependency, name);
-            }
             emit("");
             emit("// The module's private implementation record is registered"
                 + " before any");
@@ -2348,15 +2306,6 @@ private void emitBindingLoad(SemanticOp op) {
                         return cell(host.importCell(), 0) + "["
                             + jsString(host.exportName()) + "]";
                     }
-                    // A declared function export of a STDLIB import records
-                    // no occurrence cell: its surface is once-only per
-                    // resolved module, so every call form reaches the same
-                    // deployed module entry the value read produces.
-                    if (importKindOf(host.hostModuleId())
-                            == ModuleImportKind.STDLIB) {
-                        return stdlibSurface(op, host.hostModuleId()) + "["
-                            + jsString(host.exportName()) + "]";
-                    }
                     throw unsupported(op, "the " + op.kind() + " "
                         + op.opId() + " resolves the host export '"
                         + host.hostModuleId().path() + "#"
@@ -2955,9 +2904,7 @@ private void emitBindingLoad(SemanticOp op) {
          * typed surface is the source import occurrence's own (fresh
          * wrappers and synthesized {@code C$new} over the
          * raw META/defaults references), and it is the only surface the
-         * occurrence's reads and calls reach. A STDLIB import requires the
-         * deployed (project-overridable) stdlib module; that surface is
-         * once-only per resolved module and records no occurrence cell.
+         * occurrence's reads and calls reach.
          * The require specifiers keep the retained
          * {@code relativeSpecifier}/{@code importRequireSpecifier} rules
          * relative to the emitted output, an already-relative host
@@ -2999,15 +2946,6 @@ private void emitBindingLoad(SemanticOp op) {
                         }
                     }
                 }
-                case STDLIB -> {
-                    String loaded = "$d" + op.opId().id();
-                    emit("const " + loaded + " = $require("
-                        + jsString(importSpecifier(payload.rawSpecifier()))
-                        + ");");
-                    for (BindingId alias : payload.aliasCells()) {
-                        emit(cell(alias, 0) + " = " + loaded + ";");
-                    }
-                }
             }
         }
 
@@ -3032,12 +2970,6 @@ private void emitBindingLoad(SemanticOp op) {
             if (kind == ModuleImportKind.HOST) {
                 emit(slotOf(op) + " = " + hostReadSurface(op, payload)
                     + "[" + jsString(payload.name()) + "];");
-                return;
-            }
-            if (kind == ModuleImportKind.STDLIB) {
-                emit(slotOf(op) + " = "
-                    + stdlibSurface(op, payload.module()) + "["
-                    + jsString(payload.name()) + "];");
                 return;
             }
             emit(slotOf(op) + " = $rt.readModule("
@@ -3072,37 +3004,7 @@ private void emitBindingLoad(SemanticOp op) {
             return cell(host.importCell(), 0);
         }
 
-        /**
-         * The once-only stdlib surface expression of one artifact: the
-         * require binding of the recorded STDLIB import of that resolved
-         * module. An artifact that reads or calls a stdlib module it never
-         * imported fails closed (the import declaration is the resolution
-         * that materialized the surface).
-         */
-        private String stdlibSurface(SemanticOp op, ModuleId module) {
-            String surface = stdlibSurfaces.get(module);
-            if (surface == null) {
-                throw rejected(op, "the " + op.kind() + " " + op.opId()
-                    + " resolves the stdlib module '" + module.path()
-                    + "' which no MODULE_IMPORT of this artifact imports (the"
-                    + " import declaration materializes the stdlib surface —"
-                    + " producer defect)");
-            }
-            return surface;
-        }
-
-        /**
-         * {@code STDLIB_CALL} — one cataloged stdlib row over the deployed
-         * (project-overridable) stdlib module: the recorded
-         * {@code STDLIB_PARAMETER} cells in their one-based declared order,
-         * the cataloged callable invoked exactly once with the call-site
-         * span triple the deployed wrapper's own boundary checks consume,
-         * and the recorded {@code STDLIB_RETURN} cell over the result. The
-         * callable is the module surface entry the value read also
-         * produces, so a direct call, a stored function value and a
-         * namespace read reach the identical wrapper (streams, number
-         * time, canonical {@code Error} and JSON included).
-         */
+        /** Execute one builtin algorithm between its recorded parameter/result cells. */
         private void emitStdlibCall(SemanticOp op) {
             KindPayload.StdlibCallPayload payload =
                 (KindPayload.StdlibCallPayload) op.payload();
@@ -3173,18 +3075,35 @@ private void emitBindingLoad(SemanticOp op) {
                 };
                 emit(slotOf(op) + " = " + callArguments.getFirst() + "." + method + "("
                     + callArguments.get(1) + ", " + callArguments.get(2) + ");");
-            } else if (payload.function().isBuiltinOnly()) {
+            } else if (payload.function() == StdlibFunctionId.STRING_LENGTH) {
+                emit(slotOf(op) + " = " + callArguments.getFirst() + ".length;");
+            } else if (switch (payload.function()) {
+                    case STRING_SUBSTRING, STRING_CONTAINS, STRING_STARTS_WITH, STRING_ENDS_WITH,
+                         STRING_REPLACE, STRING_SPLIT, STRING_TRIM -> true;
+                    default -> false;
+                }) {
+                String method = payload.function() == StdlibFunctionId.STRING_CONTAINS ? "includes" : row.exportName();
+                String expression = callArguments.getFirst() + "." + method + "("
+                    + String.join(", ", callArguments.subList(1, parameterBoundaries.size())) + ")";
+                if (payload.function() == StdlibFunctionId.STRING_SPLIT) {
+                    expression = "$rt.tagArray(" + expression + ", 'string')";
+                }
+                emit(slotOf(op) + " = " + expression + ";");
+            } else if (payload.function() == StdlibFunctionId.CONSOLE_LOG
+                    || payload.function() == StdlibFunctionId.CONSOLE_ERROR) {
+                emit("console." + row.exportName() + "(" + callArguments.getFirst() + ");");
+                emit(slotOf(op) + " = undefined;");
+            } else if (payload.function() == StdlibFunctionId.TIME_NOW_MILLIS) {
+                emit(slotOf(op) + " = Date.now();");
+            } else if (payload.function() == StdlibFunctionId.TABLE_KEYS) {
+                emit(slotOf(op) + " = $rt.objectKeys(" + callArguments.getFirst() + ");");
+            } else {
                 String namespace = switch (payload.function()) {
                     case NUMBER_IS_FINITE, NUMBER_IS_NAN -> "Number";
                     default -> "Math";
                 };
                 emit(slotOf(op) + " = " + namespace + "." + row.exportName() + "("
                     + String.join(", ", callArguments.subList(0, parameterBoundaries.size())) + ");");
-            } else {
-                ModuleId stdlibModule = new ModuleId(row.modulePath());
-                emit(slotOf(op) + " = " + stdlibSurface(op, stdlibModule) + "["
-                    + jsString(row.exportName()) + "].$f("
-                    + String.join(", ", callArguments) + ");");
             }
             SemanticOp returnBoundary = stdlibReturnBoundary(op);
             if (returnBoundary != null) {

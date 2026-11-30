@@ -1,12 +1,12 @@
-// @spec: Standard library declarations — std/string.d.deal
-// @description: std/string length counts Unicode scalar values, not bytes (v1.2)
+// @spec: Standard library builtins
+// @description: String length counts UTF-16 units
 // @expected: runtime-ok
 // @features: stdlib, string, unicode, v1.2
 
-import * as strings from "std/string";
+
 
 export function main(): void {
-  let n: number = strings.length("é");
+  let n: number = ("é").length;
   if (n !== 1) {
     throw { name: "TEST_FAIL", message: "std/string: scalar length mismatch" };
   }

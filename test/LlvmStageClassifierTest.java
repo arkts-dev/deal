@@ -251,9 +251,6 @@ public final class LlvmStageClassifierTest {
             LlvmStageClassifier.importKind(ModuleImportKind.HOST),
             "a host import emits its declared-module record, load call and"
                 + " module record");
-        checkEq(StageSupport.STAGED,
-            LlvmStageClassifier.importKind(ModuleImportKind.STDLIB),
-            "a stdlib import is dispatched through the std group");
         for (FailureArmId arm : FailureArmId.values()) {
             checkEq(StageSupport.STAGED, LlvmStageClassifier.failureArm(arm),
                 "every failure arm is emitted as data: " + arm);

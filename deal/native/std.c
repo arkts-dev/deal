@@ -369,7 +369,7 @@ static deal_data deal_std_string_result(deal_string *text) {
     return deal_data_of_reference(DEAL_DATA_STRING, text);
 }
 
-/* `std/console`: UTF-8 display (lone units become U+FFFD) plus one newline, then the
+/* `console`: UTF-8 display (lone units become U+FFFD) plus one newline, then the
  * result-only `void` project of `undefined`. */
 static deal_data deal_std_console(const deal_check_input *argument, int to_stderr) {
     deal_string *text = deal_std_string_argument(argument);
@@ -660,7 +660,7 @@ static deal_data deal_std_trim(deal_string *text) {
     return deal_std_string_result(trimmed);
 }
 
-/* `std/table.keys`: the record's present keys in first-insertion order. */
+/* `Object.keys`: the record's present keys in first-insertion order. */
 static deal_data deal_std_table_keys(deal_table *table) {
     deal_array *array = deal_std_string_array();
     deal_std_hold(array);
@@ -672,7 +672,7 @@ static deal_data deal_std_table_keys(deal_table *table) {
     return deal_data_of_reference(DEAL_DATA_ARRAY, array);
 }
 
-/* `std/math.sqrt`: publish the IEEE result, including NaN for negatives. */
+/* `Math.sqrt`: publish the IEEE result, including NaN for negatives. */
 static deal_data deal_std_sqrt_result(double value, const deal_origin *origin,
                                       deal_error **error) {
     (void)origin;

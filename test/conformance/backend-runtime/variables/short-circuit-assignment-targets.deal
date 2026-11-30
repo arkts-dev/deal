@@ -3,7 +3,7 @@
 // @expected: runtime-ok
 // @features: short-circuit, assignment, evaluation-order, arrays, tables, classes, corner-case
 
-import * as c from "std/console";
+
 
 // The skipped right operand of every assignment below: reaching it is the
 // defect (a conditional operand flattened out of its branch executes even
@@ -243,7 +243,7 @@ export function main(): void {
     throw { name: "TEST_FAIL", message: "return controls" };
   }
 
-  c.log("short-circuit-assignment-order:" + order);
+  console.log("short-circuit-assignment-order:" + order);
   return ;
 }
 

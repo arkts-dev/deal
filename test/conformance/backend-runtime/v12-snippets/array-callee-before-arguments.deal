@@ -3,7 +3,7 @@
 // @expected: runtime-ok
 // @features: v1.2, runtime, corner-case
 
-import * as c from "std/console";
+
 export function main(): void {
  let trace: string = "";
  let fs: ((x: number) => number)[] = [function(x: number): number { trace = trace + "O"; return x + 10; }];
@@ -11,5 +11,5 @@ export function main(): void {
  let argument = function(): number { trace = trace + "A"; fs[0] = function(x: number): number {trace = trace + "N"; return x + 20;}; return 3; };
  let result: number = fs[index()](argument());
  if (result !== 13 || trace !== "IAO") {throw {name:"TEST_FAIL",message:"callee capture: " + trace};}
- c.log("array-callee-before-arguments"); return ;
+ console.log("array-callee-before-arguments"); return ;
 }

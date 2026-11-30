@@ -15,8 +15,10 @@ final class NativeRequirementCases {
             Files.createDirectories(corpus.resolve("host-fixtures"));
             Path source = corpus.resolve("backend-runtime/requirements.deal");
             Files.createDirectories(source.getParent());
+            Files.writeString(source.getParent().resolve("helpers.deal"),
+                "// @expected: companion\nexport function sqrt(x:number):number{return Math.sqrt(x);}\n");
             String body = """
-                import * as math from "std/math";
+                import * as helpers from "./helpers";
 
                 export class Cell { value: number; }
                 function check(ok: boolean, site: string): void {
@@ -57,9 +59,9 @@ final class NativeRequirementCases {
                     }
                   }
                   check(rejected && cell === original && cell.value === 7, "invalid decode rollback");
-                  let imported = math.sqrt as (x: number) => number;
+                  let imported = helpers.sqrt as (x: number) => number;
                   check(imported(9) === 3, "imported function");
-                  check(math.sqrt(4) === 2, "imported");
+                  check(Math.sqrt(4) === 2, "imported");
                   return ;
                 }
                 """;

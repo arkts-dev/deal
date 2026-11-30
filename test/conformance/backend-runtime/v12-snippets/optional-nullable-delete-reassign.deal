@@ -3,7 +3,7 @@
 // @expected: runtime-ok
 // @features: v1.2, runtime, corner-case
 
-import * as c from "std/console";
+
 class C {value?: number | null;}
 export function main(): void {
  let x:C={value:null}; let alias:C=x;
@@ -12,5 +12,5 @@ export function main(): void {
  alias.value=null; if(!Object.hasOwn(x, "value")) {throw {name:"TEST_FAIL",message:"null assignment erased presence"};}
  let n:number | null | undefined=x.value; if(n!==null) {throw {name:"TEST_FAIL",message:"null read"};}
  x.value=4; let m:number | null | undefined=alias.value; if(m!==null) {if((m as number)!==4) {throw {name:"TEST_FAIL",message:"value"};}} else {throw {name:"TEST_FAIL",message:"value absent"};}
- c.log("optional-nullable-delete-reassign"); return ;
+ console.log("optional-nullable-delete-reassign"); return ;
 }

@@ -2,7 +2,7 @@
 // @description: Parenthesized functions, separated minus tokens, valid raw escape spellings, paired backslashes and ordinary class fields remain admitted TypeScript syntax.
 // @expected: runtime-ok
 // @features: parser, templates, functions, classes
-import * as c from "std/console";
+
 
 class X {
   ctor: number;
@@ -30,6 +30,6 @@ export function main(): void {
   check(`\u0041` === "A");
   check(`\u{10FFFF}` === "􏿿");
   check(`\0` === `\x00`);
-  c.log("SYNTAX_OK");
+  console.log("SYNTAX_OK");
   return ;
 }

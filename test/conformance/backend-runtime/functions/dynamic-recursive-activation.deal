@@ -2,7 +2,7 @@
 // @description: Dynamic recursion preserves evaluated operands and local activation state across mutable bindings, arrays, records, assertions, adapters and abrupt completion; named and nonrecursive controls remain correct.
 // @expected: runtime-ok
 // @features: functions, recursion, closures, mutation, arity
-import * as c from "std/console";
+
 function check(ok:boolean):void{
   if(!ok){
     throw {
@@ -138,6 +138,6 @@ export function main():void{
     check(escaped[0]()===13 && escaped[1]()===12 && escaped[2]()===11 && escaped[3]()===0);
     check(f(1)===1 && visits===6 && escaped[0]()===13 && escaped[4]()===11);
   }
-  c.log("ACTIVATION_OK");
+  console.log("ACTIVATION_OK");
   return ;
 }

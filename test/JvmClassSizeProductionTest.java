@@ -10,7 +10,7 @@ import java.util.List;
 /** Many small methods must not overflow the aggregate class constant pool. */
 public final class JvmClassSizeProductionTest {
     private static String source(int functions, int width) {
-        StringBuilder source = new StringBuilder("import * as c from \"std/console\";\n");
+        StringBuilder source = new StringBuilder("\n");
         for (int f = 0; f < functions; f++) {
             source.append("class Item").append(f).append("{value:number;next?:Item").append(f).append(";}\n");
             source.append("function f").append(f).append("(depth:number):number{\n")
@@ -48,7 +48,7 @@ public final class JvmClassSizeProductionTest {
             """);
         for (int f = 0; f < functions; f++) source.append("sum=sum+f").append(f).append("(1);\n");
         source.append("if(sum!==").append(functions * (width * (width - 1) / 2 + width))
-            .append("){throw {name:\"SUM\",message:\"result\"};}c.log(\"SIZE_OK\");return;}");
+            .append("){throw {name:\"SUM\",message:\"result\"};}console.log(\"SIZE_OK\");return;}");
         return source.toString();
     }
 

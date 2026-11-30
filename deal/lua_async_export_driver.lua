@@ -9,7 +9,7 @@
 --   luajit <driver> <entryArtifact> <artifactRoot> <exportName> <returnDescriptor>
 --
 --   arg[1] entryArtifact     path of the compiled entry chunk
---   arg[2] artifactRoot      deployment root with deal/runtime.lua and std/*.lua
+--   arg[2] artifactRoot      deployment root with deal/runtime.lua and deal/json.lua
 --   arg[3] exportName        passed to the runtime entry verbatim
 --   arg[4] returnDescriptor  byte-exact canonical descriptor, verbatim
 --
@@ -19,7 +19,7 @@
 --
 -- Behavior, exactly once per process:
 --   * package.path is set to exactly
---       artifactRoot .. "/?.lua;" .. artifactRoot .. "/std/?.lua;"
+--       artifactRoot .. "/?.lua;"
 --       .. package.path
 --     so deal.runtime, generated module imports, stdlib imports, and
 --     staged host implementations resolve uniformly (D5).
@@ -122,13 +122,12 @@ end
 
 -- Configure package.path and load the JSON emitter from the artifact
 -- root before the argv guard, so a count-wrong invocation still reports
--- through a real JSON envelope when the root's stdlib is healthy and
+-- through a real JSON envelope when the root's JSON runtime is healthy and
 -- through the literal fallback when it is not. package.path is set
 -- exactly once from the artifact-root argument (D5).
 if type(arg) == "table" and #arg >= 2 and type(arg[2]) == "string" then
   local artifactRoot = arg[2]
-  package.path = artifactRoot .. "/?.lua;"
-      .. artifactRoot .. "/std/?.lua;" .. package.path
+  package.path = artifactRoot .. "/?.lua;" .. package.path
   local ok, mod = pcall(require, "deal.json")
   if ok and type(mod) == "table" and type(mod.encode) == "function" then
     json = mod

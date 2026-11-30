@@ -60,7 +60,7 @@ public final class ArrayToSortedTest {
         var invocation=deal.semantic.CompilerProfileProvider.resolve(deal.semantic.ReleaseConfiguration.CURRENT_RELEASE_STATE,
             deal.semantic.ReleaseConfiguration.releaseCapabilityRegistry());
         var compiler=new deal.module.CompilationOrchestrator(source,work.resolve("out"),false,false,false,false,Backend.JS,
-            java.util.Map.of("host/probe",declaration.toString()),List.of(src),null,null,invocation);
+            java.util.Map.of("host/probe",declaration.toString()),List.of(src),null,invocation);
         if(!compiler.compile())throw new AssertionError(compiler.diagnostics());
         var project=compiler.producedProject();
         var facts=new deal.semantic.ir.SemanticIrValidator.ComparisonFacts(project.interfaceIndex().interfaceIndexDigest(),

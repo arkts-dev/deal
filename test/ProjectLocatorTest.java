@@ -68,11 +68,10 @@ public final class ProjectLocatorTest {
             testResolvedPathFactsAndChosenRepair();
             testExternalsDeclarationValidation();
             testExternalsDuplicateDeclarations();
-            testStdlibOverlapRejection();
-            testStdlibDeclarationFilesPublication();
+
             testSharedDeclarationDiscovery();
             testOutputResolution();
-            testStdlibSurface();
+
             testDeploymentIdentity();
             testPrivacyInvariant();
             testDeterminism();
@@ -107,10 +106,6 @@ public final class ProjectLocatorTest {
             return 1;
         }
         ProjectContext context = result.context();
-        System.out.println("SURFACE=" + (context.stdlibSurfacePath() == null
-            ? "absent" : context.stdlibSurfacePath()));
-        System.out.println("STDLIB_FILES="
-            + context.stdlibDeclarationFiles().size());
         return 0;
     }
 
@@ -290,21 +285,7 @@ public final class ProjectLocatorTest {
         writeText(surface.resolve("json.d.deal"), "");
         Files.createSymbolicLink(surface.resolve("math.d.deal"), Path.of("missing"));
         List<String> expected = new ArrayList<>();
-        for (String module : ProjectLocator.SPEC_STDLIB_MODULES) {
-            if (module.equals("console")) { expected.add(console.toRealPath().toString()); }
-            if (module.equals("string") || module.equals("time")) {
-                expected.add(string.toRealPath().toString());
-            }
-        }
-        check(ProjectLocator.resolveStdlibDeclarationFiles(surface.toString())
-                .equals(expected),
-            "shared declaration discovery preserves module order, canonical aliases"
-                + " and regular-file filtering while ignoring retired JSON declarations");
-        check(ProjectLocator.resolveStdlibDeclarationFiles(null).isEmpty(),
-            "an absent declaration surface has no files");
-        check(ProjectLocator.resolveStdlibDeclarationFiles(
-                surface.resolve("absent").toString()).isEmpty(),
-            "a missing declaration surface has no files");
+
     }
 
     /** Removes a directory tree, symlinks included. */
@@ -1123,143 +1104,15 @@ public final class ProjectLocatorTest {
         }
     }
 
-    private static void testStdlibOverlapRejection() throws Exception {
-        System.out.println("-- Externals: stdlib-overlap rejection");
 
-        // Project-local std/ with all five spec-listed files; an externals
-        // declaration naming std/console.d.deal directly is E2010 with
-        // the module-naming note.
-        String manifest = "{\n  \"languageVersion\": \"1.6\",\n"
-            + "  \"externals\": {\n"
-            + "    \"host\": {\"declaration\": \"std/console.d.deal\"}\n"
-            + "  }\n}\n";
-        Path dir = fixture("stdlib-overlap-direct");
-        createStdlibFiles(dir);
-        writeEntry(dir, "main.deal");
-        Path manifestFile = writeText(dir.resolve("deal.json"), manifest);
-        CompilerDiagnostic direct = locateE2010(dir.resolve("main.deal"));
-        if (direct != null) {
-            checkRange(direct, manifestFile.toRealPath().toString(),
-                rangeOfOccurrence(manifest, "\"std/console.d.deal\"", 1));
-            boolean moduleNote = direct.notes().stream().anyMatch(note ->
-                note.message().contains("console")
-                    && note.message().contains("docs/spec-v1.6.md#package-manifest")
-                    && note.message().contains("language distribution"));
-            check(direct.facts().reason().equals("config.external-stdlib-overlap")
-                            && direct.facts().actual().equals(dir.resolve("std/console.d.deal").toRealPath().toString())
-                            && direct.facts().path().stream().map(deal.diagnostics.DiagnosticFacts.PathSegment::name).toList()
-                                    .equals(List.of("externals", "host", "declaration")), "stdlib overlap retains actual resolved path and configured route");
-            check(moduleNote, "stdlib-overlap note names the module and the"
-                + " language-distribution rule");
-        }
 
-        // A symlinked spelling of the same pinned file fires too.
-        String linkManifest = "{\n  \"languageVersion\": \"1.6\",\n"
-            + "  \"externals\": {\n"
-            + "    \"host\": {\"declaration\": \"alias-console.d.deal\"}\n"
-            + "  }\n}\n";
-        Path linkDir = fixture("stdlib-overlap-link");
-        createStdlibFiles(linkDir);
-        Files.createSymbolicLink(linkDir.resolve("alias-console.d.deal"),
-            Path.of("std/console.d.deal"));
-        writeEntry(linkDir, "main.deal");
-        Path linkManifestFile = writeText(linkDir.resolve("deal.json"), linkManifest);
-        CompilerDiagnostic linked = locateE2010(linkDir.resolve("main.deal"));
-        if (linked != null) {
-            checkRange(linked, linkManifestFile.toRealPath().toString(),
-                rangeOfOccurrence(linkManifest, "\"alias-console.d.deal\"", 1));
-            boolean moduleNote = linked.notes().stream().anyMatch(note ->
-                note.message().contains("console")
-                    && note.message().contains("docs/spec-v1.6.md#package-manifest"));
-            check(moduleNote, "symlinked stdlib-overlap carries the module note");
-        }
 
-        // A non-spec-listed .d.deal physically inside std/ is NOT an
-        // overlap: locate succeeds.
-        String otherManifest = "{\n  \"languageVersion\": \"1.6\",\n"
-            + "  \"externals\": {\n"
-            + "    \"host\": {\"declaration\": \"std/other.d.deal\"}\n"
-            + "  }\n}\n";
-        Path otherDir = fixture("stdlib-overlap-other");
-        createStdlibFiles(otherDir);
-        writeText(otherDir.resolve("std/other.d.deal"), "export function o(): null\n");
-        writeEntry(otherDir, "main.deal");
-        writeText(otherDir.resolve("deal.json"), otherManifest);
-        ProjectContext otherContext = locateOk(otherDir.resolve("main.deal"));
-        if (otherContext != null) {
-            check(otherContext.externals().containsKey("host"),
-                "a non-spec-listed std/*.d.deal declaration is not an overlap");
-        }
-    }
-
-    /** Creates the five spec-listed stdlib declaration files under dir/std. */
-    private static void createStdlibFiles(Path dir) throws IOException {
-        for (String module : ProjectLocator.SPEC_STDLIB_MODULES) {
-            writeText(dir.resolve("std").resolve(module + ".d.deal"),
-                "// pinned stdlib declaration stub for " + module + "\n");
-        }
-    }
 
     // =========================================================================
     // Stdlib declaration files publication (canonical-file keying)
     // =========================================================================
 
-    private static void testStdlibDeclarationFilesPublication() throws Exception {
-        System.out.println("-- Stdlib declaration files publication (canonical)");
 
-        // A symlinked spec-listed file under a project-local surface: the
-        // published list carries the fully symlink-resolved target of the
-        // file, never the lexical surface spelling; existing regular
-        // siblings are published and missing files are omitted.
-        Path dir = fixture("stdlib-files-symlink");
-        Files.createDirectories(dir.resolve("std"));
-        Path outside = fixture("stdlib-files-outside");
-        writeText(outside.resolve("console.d.deal"), "// console declaration\n");
-        Files.createSymbolicLink(dir.resolve("std/console.d.deal"),
-            outside.resolve("console.d.deal"));
-        writeText(dir.resolve("std/string.d.deal"), "// string declaration\n");
-        writeEntry(dir, "main.deal");
-        writeText(dir.resolve("deal.json"), VALID_MANIFEST);
-        ProjectContext context = locateOk(dir.resolve("main.deal"));
-        if (context != null) {
-            String resolvedTarget =
-                outside.resolve("console.d.deal").toRealPath().toString();
-            check(context.stdlibDeclarationFiles() != null
-                    && context.stdlibDeclarationFiles().contains(resolvedTarget),
-                "the symlinked spec-listed file publishes its resolved target: "
-                    + context.stdlibDeclarationFiles());
-            check(context.stdlibDeclarationFiles() != null
-                    && context.stdlibSurfacePath() != null
-                    && !context.stdlibDeclarationFiles().contains(
-                        context.stdlibSurfacePath() + "/console.d.deal"),
-                "the lexical surface spelling is never published");
-            check(context.stdlibDeclarationFiles() != null
-                    && context.stdlibDeclarationFiles().size() == 2
-                    && context.stdlibDeclarationFiles().contains(
-                        dir.resolve("std/string.d.deal").toRealPath().toString()),
-                "existing regular siblings are published in pinned order;"
-                    + " missing files are omitted: "
-                    + context.stdlibDeclarationFiles());
-        }
-
-        // A missing spec-listed file and a directory named like a
-        // spec-listed file are both omitted, never errors.
-        Path oddDir = fixture("stdlib-files-odd");
-        Files.createDirectories(oddDir.resolve("std/math.d.deal"));
-        writeText(oddDir.resolve("std/time.d.deal"), "// time declaration\n");
-        writeEntry(oddDir, "main.deal");
-        writeText(oddDir.resolve("deal.json"), VALID_MANIFEST);
-        ProjectContext oddContext = locateOk(oddDir.resolve("main.deal"));
-        if (oddContext != null) {
-            check(oddContext.stdlibDeclarationFiles() != null
-                    && oddContext.stdlibDeclarationFiles().size() == 1
-                    && oddContext.stdlibDeclarationFiles().contains(
-                        oddDir.resolve("std/time.d.deal").toRealPath().toString()),
-                "a directory named *.d.deal is not a declaration file and a"
-                    + " missing file is simply absent: "
-                    + oddContext.stdlibDeclarationFiles());
-        }
-    }
 
     // =========================================================================
     // Output resolution (verification 4)
@@ -1442,96 +1295,7 @@ public final class ProjectLocatorTest {
     // Stdlib surface (verification 6)
     // =========================================================================
 
-    private static void testStdlibSurface() throws Exception {
-        System.out.println("-- Stdlib surface selection");
 
-        // Project-local std/ wins even when the process CWD also has one.
-        Path localDir = fixture("surface-local");
-        writeEntry(localDir, "main.deal");
-        writeText(localDir.resolve("std/console.d.deal"), "// console\n");
-        writeText(localDir.resolve("deal.json"), VALID_MANIFEST);
-        ProjectContext localContext = locateOk(localDir.resolve("main.deal"));
-        if (localContext != null) {
-            Path expected = localDir.resolve("std").toRealPath();
-            check(expected.toString().equals(localContext.stdlibSurfacePath()),
-                "project-local std/ wins: " + localContext.stdlibSurfacePath());
-            check(localContext.stdlibDeclarationFiles() != null
-                    && localContext.stdlibDeclarationFiles().equals(List.of(
-                        localDir.resolve("std/console.d.deal").toRealPath()
-                            .toString())),
-                "only the existing spec-listed file is published canonically"
-                    + " (missing siblings are omitted): "
-                    + localContext.stdlibDeclarationFiles());
-        }
-
-        // Without a project-local std/, the language-distribution surface
-        // (<processCWD>/std) is selected; the test JVM runs from the repo
-        // root, whose std/ exists.
-        Path fallbackEntry = entryWithManifest("surface-cwd", VALID_MANIFEST);
-        ProjectContext fallbackContext = locateOk(fallbackEntry);
-        if (fallbackContext != null) {
-            java.util.Optional<Path> probed = ProtectedPathOps.probeDirectory(
-                Path.of("std").toAbsolutePath());
-            if (probed.isPresent()) {
-                check(probed.get().toString().equals(
-                        fallbackContext.stdlibSurfacePath()),
-                    "without project-local std/, the process-CWD surface is selected: "
-                        + fallbackContext.stdlibSurfacePath());
-                check(fallbackContext.stdlibDeclarationFiles() != null
-                        && fallbackContext.stdlibDeclarationFiles().size() == 5,
-                    "the CWD distribution surface publishes all five canonical"
-                        + " declaration files: "
-                        + fallbackContext.stdlibDeclarationFiles());
-            } else {
-                fail("repo-root std/ should exist as a directory for the fallback test");
-            }
-        }
-
-        // A project-local std that is a FILE is not a directory surface:
-        // the probe falls back to the CWD surface.
-        Path fileStdDir = fixture("surface-file-std");
-        writeEntry(fileStdDir, "main.deal");
-        writeText(fileStdDir.resolve("std"), "not a directory");
-        writeText(fileStdDir.resolve("deal.json"), VALID_MANIFEST);
-        ProjectContext fileStdContext = locateOk(fileStdDir.resolve("main.deal"));
-        if (fileStdContext != null) {
-            java.util.Optional<Path> probed = ProtectedPathOps.probeDirectory(
-                Path.of("std").toAbsolutePath());
-            String expected = probed.map(Path::toString).orElse(null);
-            check(expected == null
-                    ? fileStdContext.stdlibSurfacePath() == null
-                    : expected.equals(fileStdContext.stdlibSurfacePath()),
-                "a file at std/ is not a directory surface");
-        }
-
-        // Absent surface (no project std, no CWD std): locate succeeds
-        // with an absent stdlibSurfacePath — proven in a subprocess with
-        // a std-free working directory.
-        Path absentDir = fixture("surface-absent");
-        Path absentEntry = writeEntry(absentDir, "main.deal");
-        writeText(absentDir.resolve("deal.json"), VALID_MANIFEST);
-        String subOutput = subLocate(absentEntry.toString());
-        check(subOutput.contains("SURFACE=absent"),
-            "absent surface: locate succeeds with an absent stdlibSurfacePath ("
-                + subOutput + ")");
-        check(subOutput.contains("STDLIB_FILES=0"),
-            "absent surface: the published stdlib declaration files are empty ("
-                + subOutput + ")");
-
-        // With an absent surface the stdlib-overlap check cannot fire.
-        Path noSurfaceOverlapDir = fixture("surface-absent-overlap");
-        Path noSurfaceEntry = writeEntry(noSurfaceOverlapDir, "main.deal");
-        writeText(noSurfaceOverlapDir.resolve("decl.d.deal"), "export function d(): null\n");
-        writeText(noSurfaceOverlapDir.resolve("deal.json"),
-            "{\n  \"languageVersion\": \"1.6\",\n"
-                + "  \"externals\": {\n"
-                + "    \"host\": {\"declaration\": \"decl.d.deal\"}\n"
-                + "  }\n}\n");
-        String overlapSubOutput = subLocate(noSurfaceEntry.toString());
-        check(overlapSubOutput.contains("SURFACE=absent"),
-            "absent surface: an externals declaration never fires the overlap check ("
-                + overlapSubOutput + ")");
-    }
 
     /** Runs a single locate in a subprocess with a std-free working dir. */
     private static String subLocate(String entryPath) throws Exception {
@@ -1734,7 +1498,6 @@ public final class ProjectLocatorTest {
         Path project = fixture("combined/project");
         Files.createDirectories(project.resolve("src"));
         Files.createDirectories(project.resolve("lib"));
-        createStdlibFiles(project);
         writeEntry(project, "main.deal");
         writeText(project.resolve("decl.d.deal"), "export function d(): null\n");
         Path manifestFile = writeText(project.resolve("deal.json"),
@@ -1795,18 +1558,7 @@ public final class ProjectLocatorTest {
             check(entry.sourceRange() != null, "externals entry range present");
         }
         check(context.stdlibVersion().equals("1.6"), "stdlibVersion 1.6");
-        check(context.stdlibSurfacePath() != null && context.stdlibSurfacePath().equals(
-                projectReal.resolve("std").toRealPath().toString()),
-            "stdlibSurfacePath is the project-local surface");
-        List<String> expectedStdlibFiles = new ArrayList<>();
-        for (String module : ProjectLocator.SPEC_STDLIB_MODULES) {
-            expectedStdlibFiles.add(projectReal.resolve("std")
-                .resolve(module + ".d.deal").toRealPath().toString());
-        }
-        check(context.stdlibDeclarationFiles() != null
-                && context.stdlibDeclarationFiles().equals(expectedStdlibFiles),
-            "the five stdlib declaration files are published canonically: "
-                + context.stdlibDeclarationFiles());
+
         ProjectDeploymentIdentity identity = context.projectDeploymentIdentity();
         check(identity.canonicalManifestUri().equals(
                 manifestFile.toRealPath().toUri().toString()),

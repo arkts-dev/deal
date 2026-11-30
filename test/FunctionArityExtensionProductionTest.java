@@ -330,7 +330,7 @@ public final class FunctionArityExtensionProductionTest {
      * value before the exact host cell, and an exact value stores directly.
      */
     private static final String HOST_PARAMETER_SOURCE = """
-        import * as output from "std/console";
+
         import * as host from "host/arity_extension_host";
 
         function check(condition: boolean, message: string): null {
@@ -359,28 +359,27 @@ public final class FunctionArityExtensionProductionTest {
           check(host.useTriple(pair) === 5,
             "an adapter-valued source adapts at a host parameter");
 
-          output.log("OK");
+          console.log("OK");
           return ;
         }
         """;
 
     /**
-     * The host-invoked cataloged stdlib callable: the host parameter carries
-     * the arity-extension adapter over {@code strings.length}, and the host
-     * calls the adapter through the declared function shape, so the D15
-     * invocation dispatches the stdlib row on LuaJIT and the JVM.
+     * The host-invoked ordinary function: the host parameter carries an
+     * arity-extension adapter, and the host calls it through the declared
+     * function shape on each backend.
      */
     private static final String HOST_STDLIB_SOURCE = """
-        import * as output from "std/console";
+
         import * as host from "host/arity_extension_host";
-        import * as strings from "std/string";
+
 
         export function main(): void {
-          let length: number = host.useLength(strings.length);
+          let length: number = host.useLength(function(text: string): number { return text.length; });
           if (length !== 2) {
             throw { name: "TEST_FAIL", message: "host stdlib adapter failed" };
           }
-          output.log("OK");
+          console.log("OK");
           return ;
         }
         """;
@@ -745,8 +744,7 @@ public final class FunctionArityExtensionProductionTest {
         }
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(
             project.entry().toAbsolutePath(), project.out(), false, false, false,
-            false, backend, externals, List.of(project.src().toAbsolutePath()),
-            Path.of("").toAbsolutePath(), null, productionInvocation());
+            false, backend, externals, List.of(project.src().toAbsolutePath()), null, productionInvocation());
         orchestrator.compile();
         if (Files.exists(project.src().resolve("bindings/signature_mutation.d.deal"))
                 && Files.isDirectory(project.out()) && backend != Backend.JVM) {
@@ -1618,8 +1616,7 @@ public final class FunctionArityExtensionProductionTest {
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(
             src.resolve(ENTRY_MODULE + ".deal").toAbsolutePath(),
             root.resolve("out"), false, false, false, false, Backend.LUAJIT,
-            Map.of(), List.of(src.toAbsolutePath()),
-            Path.of("").toAbsolutePath(), null, productionInvocation());
+            Map.of(), List.of(src.toAbsolutePath()), null, productionInvocation());
         orchestrator.compile();
         CheckedProjectBuildResult built = orchestrator.checkedProject();
         RequirementManifestResult manifests = orchestrator.requirementManifests();

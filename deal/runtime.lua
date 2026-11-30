@@ -152,14 +152,14 @@ __rt.__UNDEFINED = {}
 -- of one process and this runtime reuse the same objects — so a carrier
 -- built by an emitted chunk is classifiable here and vice versa (a chunk
 -- that binds no runtime creates the set first and later chunks and the
--- runtime adopt it). __rt.__keys publishes the set to the stdlib modules
--- and to the direct runtime drives; DEAL source cannot name a table key.
+-- runtime adopt it). __rt.__keys publishes the set to internal runtime
+-- consumers and direct runtime drives; DEAL source cannot name a table key.
 local __CARRIER_KEYS = rawget(_G, "__dealCarrierKeys")
 if __CARRIER_KEYS == nil then
   __CARRIER_KEYS = {
     kind = {}, classname = {}, c = {}, id = {}, p = {}, f = {}, d = {},
     recordDescriptor = {}, elementDescriptor = {}, a = {}, n = {}, nK = {}, da = {}, t = {}, keys = {}, order = {},
-    fn = {}, csig = {}, sig = {}, fid = {}, it = {}, sid = {}, val = {},
+    fn = {}, csig = {}, sig = {}, fid = {}, it = {}, val = {},
     mode = {}, jn = {}, jo = {}, ja = {}, jkeys = {}, jnum = {}, jseen = {},
     ptr = {},
   }

@@ -149,13 +149,13 @@ public class CheckedProjectBuilderTest {
                                        Map<String, Type> exports, SymbolTable table,
                                        CheckResult checks) {
         return new ModuleFact("src/" + modulePath + ".deal", new ModuleId(modulePath),
-            false, false, ast, exports, table, checks, List.of());
+            false, ast, exports, table, checks, List.of());
     }
 
     private static ModuleFact declFact(String modulePath, ProgramNode ast,
                                        Map<String, Type> exports, ModuleFact.ImportFact... imports) {
         return new ModuleFact("src/" + modulePath + ".d.deal", new ModuleId(modulePath),
-            true, false, ast, exports, null, null, List.of(imports));
+            true, ast, exports, null, null, List.of(imports));
     }
 
     private static void deleteRecursively(Path dir) {
@@ -200,8 +200,7 @@ public class CheckedProjectBuilderTest {
 
             CompilationOrchestrator orchestrator = new CompilationOrchestrator(
                 entry, output, false, false, false, false, Backend.LUAJIT,
-                null, List.of(strippedDir),
-                Path.of("std").toAbsolutePath().normalize(), null,
+                null, List.of(strippedDir), null,
                 CompilerProfileProvider.resolve(ReleaseState.V1_6_ACTIVE,
             CapabilityRegistry.releaseRegistry()));
             boolean ok = orchestrator.compile();
@@ -211,8 +210,7 @@ public class CheckedProjectBuilderTest {
             Path prodOutput = tmp.resolve("prod-build");
             CompilationOrchestrator production = new CompilationOrchestrator(
                 entry, prodOutput, false, false, false, false, Backend.LUAJIT,
-                null, List.of(strippedDir),
-                Path.of("std").toAbsolutePath().normalize(), null,
+                null, List.of(strippedDir), null,
                 CompilerProfileProvider.resolve(
                     ReleaseConfiguration.CURRENT_RELEASE_STATE,
                     ReleaseConfiguration.releaseCapabilityRegistry()));
@@ -311,58 +309,7 @@ public class CheckedProjectBuilderTest {
     // 2. Stdlib fixture: STDLIB index entry
     // =========================================================================
 
-    static void testStdlibIndexEntry() throws Exception {
-        System.out.println("-- Stdlib declaration fixture: STDLIB index entry --");
 
-        Path tmp = Files.createTempDirectory("deal-checked-project-stdlib");
-        try {
-            Path src = tmp.resolve("src");
-            Files.createDirectories(src);
-            Files.writeString(src.resolve("main.deal"),
-                "import * as time from \"std/time\";\n"
-                    + "export function main(): void { return ; }\n");
-            Path entry = src.resolve("main.deal").toAbsolutePath();
-            Path output = tmp.resolve("build");
-
-            CompilationOrchestrator orchestrator = new CompilationOrchestrator(
-                entry, output, false, null, List.of(src.toAbsolutePath()),
-                Path.of("std").toAbsolutePath().normalize());
-            boolean ok = orchestrator.compile();
-            check(ok, "std/time-importing fixture compiles: " + orchestrator.diagnostics());
-            CheckedProjectBuildResult result = orchestrator.checkedProject();
-            check(result != null && !result.hasErrors(),
-                "the builder succeeded on the std/time fixture");
-            if (result == null) {
-                return;
-            }
-
-            Map<ModuleId, ExternalModuleInterface> indexModules = result.index().modules();
-            check(indexModules.containsKey(new ModuleId("std.time")),
-                "the index covers the std/time declaration module");
-            ExternalModuleInterface stdlib = indexModules.get(new ModuleId("std.time"));
-            check(stdlib != null && stdlib.kind() == ExternalModuleKind.STDLIB,
-                "std/time is a STDLIB index entry");
-            check(stdlib.exports().equals(List.of(
-                    new ExportInterface("nowMillis", "() => number"))),
-                "the STDLIB entry carries exports = [nowMillis: () => number]; got "
-                    + stdlib.exports());
-            check(stdlib.imports().isEmpty() && stdlib.classes().isEmpty(),
-                "the STDLIB entry carries imports = [] and classes = []");
-            check(stdlib.initialization() == InitializationMode.ONCE_AFTER_DEPENDENCIES,
-                "the STDLIB entry initialization is ONCE_AFTER_DEPENDENCIES");
-
-            CheckedModuleInput entryModule = result.input().modules().get(0);
-            ResolvedImport stdlibImport = entryModule.imports().get(0);
-            check("time".equals(stdlibImport.alias())
-                    && "std/time".equals(stdlibImport.modulePath())
-                    && stdlibImport.resolvedModuleId().equals(new ModuleId("std.time"))
-                    && stdlibImport.kind() == ExternalModuleKind.STDLIB,
-                "the importing module's ResolvedImport records kind = STDLIB; got "
-                    + stdlibImport);
-        } finally {
-            deleteRecursively(tmp);
-        }
-    }
 
     // =========================================================================
     // 2b. Declaration entries export only explicit AST declarations
@@ -670,7 +617,7 @@ public class CheckedProjectBuilderTest {
         // guard: every input entry is IMPLEMENTATION and typeCheckAll fills
         // its CheckResult).
         ModuleFact missingChecks = new ModuleFact("src/main.deal", new ModuleId("main"),
-            false, false, programOf(),
+            false, programOf(),
             Map.of("main", Types.func(List.of(), Type.Null.INSTANCE)),
             new SymbolTable(), null, List.of());
         assertE6005(missingChecks, new ModuleId("main"), "input entry without a CheckResult");
@@ -678,7 +625,7 @@ public class CheckedProjectBuilderTest {
         // An imported target outside the closure is an inconsistent resolution
         // fact and also raises E6005 (never a silent drop).
         ModuleFact unresolvedImport = new ModuleFact("src/main.deal", new ModuleId("main"),
-            false, false, programOf(),
+            false, programOf(),
             Map.of("main", Types.func(List.of(), Type.Null.INSTANCE)),
             new SymbolTable(), emptyChecks(),
             List.of(new ModuleFact.ImportFact("m", "./missing", "src/missing.deal")));
@@ -780,10 +727,10 @@ public class CheckedProjectBuilderTest {
             "the pre-build IR dumps are non-empty");
 
         ModuleFact declFact = new ModuleFact(declPath.toString(),
-            new ModuleId("declaration_only_lib"), true, false, declProgram, Map.of(),
+            new ModuleId("declaration_only_lib"), true, declProgram, Map.of(),
             null, null, List.of());
         ModuleFact entryFact = new ModuleFact(entryPath.toString(),
-            new ModuleId("declaration-only-import-compile"), false, false, entryProgram,
+            new ModuleId("declaration-only-import-compile"), false, entryProgram,
             correctedExports, symbolTable, checkResult,
             List.of(new ModuleFact.ImportFact("Decl", "./declaration_only_lib",
                 declPath.toString())));
@@ -924,11 +871,11 @@ public class CheckedProjectBuilderTest {
 
     /** The pinned canonical JSON of the combined fixture index (golden). */
     private static final String PINNED_INDEX_JSON =
-        "{\"formatVersion\":\"deal.semantic-interface/1\",\"modules\":[{\"classes\":[],\"exports\":[{\"declaredType\":\"(number, number) => number\",\"name\":\"declaredAdd\"}],\"imports\":[],\"initialization\":\"ONCE_AFTER_DEPENDENCIES\",\"kind\":\"HOST\",\"moduleId\":{\"path\":\"host.lib\",\"type\":\"module\"}},{\"classes\":[],\"exports\":[{\"declaredType\":\"() => number\",\"name\":\"nowMillis\"}],\"imports\":[],\"initialization\":\"ONCE_AFTER_DEPENDENCIES\",\"kind\":\"STDLIB\",\"moduleId\":{\"path\":\"std.time\",\"type\":\"module\"}},{\"classes\":[],\"exports\":[{\"declaredType\":\"() => void\",\"name\":\"main\"}],\"imports\":[{\"alias\":\"lib\",\"kind\":\"HOST\",\"modulePath\":\"host/lib\",\"resolvedModuleId\":{\"path\":\"host.lib\",\"type\":\"module\"}},{\"alias\":\"time\",\"kind\":\"STDLIB\",\"modulePath\":\"std/time\",\"resolvedModuleId\":{\"path\":\"std.time\",\"type\":\"module\"}}],\"initialization\":\"ONCE_AFTER_DEPENDENCIES\",\"kind\":\"IMPLEMENTATION\",\"moduleId\":{\"path\":\"main\",\"type\":\"module\"}}]}";
+        "{\"formatVersion\":\"deal.semantic-interface/1\",\"modules\":[{\"classes\":[],\"exports\":[{\"declaredType\":\"(number, number) => number\",\"name\":\"declaredAdd\"}],\"imports\":[],\"initialization\":\"ONCE_AFTER_DEPENDENCIES\",\"kind\":\"HOST\",\"moduleId\":{\"path\":\"host.lib\",\"type\":\"module\"}},{\"classes\":[],\"exports\":[{\"declaredType\":\"() => void\",\"name\":\"main\"}],\"imports\":[{\"alias\":\"lib\",\"kind\":\"HOST\",\"modulePath\":\"host/lib\",\"resolvedModuleId\":{\"path\":\"host.lib\",\"type\":\"module\"}}],\"initialization\":\"ONCE_AFTER_DEPENDENCIES\",\"kind\":\"IMPLEMENTATION\",\"moduleId\":{\"path\":\"main\",\"type\":\"module\"}}]}";
 
     /** The pinned interface index digest of the combined fixture (golden). */
     private static final String PINNED_INDEX_DIGEST =
-        "2b311bfea070f9a20bd0f50aea9faa8abc87d196a66066475459bbe770b5469d";
+        "3dbdae7ae789d87e64ae787fa79f727fa135cc2e160474cab1a5502de3e338b9";
 
     private static Path writeCombinedFixture(Path dir) throws Exception {
         Path src = dir.resolve("src");
@@ -937,7 +884,7 @@ public class CheckedProjectBuilderTest {
             "export function declaredAdd(a: number, b: number): number;\n");
         Files.writeString(src.resolve("main.deal"),
             "import * as lib from \"host/lib\";\n"
-                + "import * as time from \"std/time\";\n"
+                + "\n"
                 + "export function main(): void { return ; }\n");
         Files.writeString(dir.resolve("deal.json"),
             "{\n  \"languageVersion\": \"1.6\",\n"
@@ -1081,7 +1028,7 @@ public class CheckedProjectBuilderTest {
         List<CompilerDiagnostic> first = null;
         for (int run = 0; run < 2; run++) {
             CompilationOrchestrator orchestrator = new CompilationOrchestrator(
-                entry, output, false, externals, List.of(entry.getParent()), null);
+                entry, output, false, externals, List.of(entry.getParent()));
             check(!compileQuietly(orchestrator), root + ": cyclic graph rejects");
             List<CompilerDiagnostic> diagnostics = orchestrator.diagnostics();
             check(diagnostics.size() == cycles.size(),
@@ -1141,7 +1088,7 @@ public class CheckedProjectBuilderTest {
             Path output = diamond.resolve("out");
             CompilationOrchestrator orchestrator = new CompilationOrchestrator(
                 src.resolve("main.deal").toAbsolutePath(), output, false,
-                null, List.of(src.toAbsolutePath()), null);
+                null, List.of(src.toAbsolutePath()));
             check(compileQuietly(orchestrator),
                 "an acyclic diamond compiles: " + orchestrator.diagnostics());
             check(orchestrator.checkedProject() != null
@@ -1421,7 +1368,7 @@ public class CheckedProjectBuilderTest {
                     {"export function main():void{}", "SUCCESS"}}) {
                 Files.writeString(entry, sample[0]);
                 CompilationOrchestrator compiler = new CompilationOrchestrator(entry, out, false, false, false,
-                        Backend.JS, null, List.of(root), null);
+                        Backend.JS, null, List.of(root));
                 boolean accepted = compileQuietly(compiler);
                 var outcome = compiler.outcome();
                 check(accepted == sample[1].equals("SUCCESS") && outcome.published() == accepted,
@@ -1462,7 +1409,7 @@ public class CheckedProjectBuilderTest {
         System.out.println("=== Checked Project Builder Test (ISSUE-0288) ===\n");
 
         testHostFixtureIndexAndInput();
-        testStdlibIndexEntry();
+
         testJsonableSyntheticExports();
         testCanonicalTypeTextGrammar();
         testRenderingDefects();

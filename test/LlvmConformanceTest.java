@@ -605,7 +605,7 @@ public final class LlvmConformanceTest {
                         project.compiler.hostDeclarationSurface(), identities,
                         deal.checker.BuiltinErrorDeclaration.synthesized(built.input().modules().get(0).ast().span()),
                         Set.of("handler"), deal.codegen.Backend.LLVM, false, project.scratch.toString(),
-                        deal.distribution.DistributionHome.forManifestDirectory(project.scratch.toString()), staging);
+                        deal.distribution.DistributionHome.current(), staging);
                     if (!emitted.emitted()) throw new AssertionError("callback emission rejected: " + emitted.diagnostics());
                     staging.publish();
                 } finally { staging.discard(); }
@@ -667,17 +667,17 @@ public final class LlvmConformanceTest {
         try {
             Files.createDirectories(corpus.resolve("host-fixtures"));
             String success = """
-                import * as math from "std/math";
+
                 function check(value: boolean): void {
                   if (!value) { throw {name: "NUMERIC_TEST", message: "binary64 contract"}; }
                 }
                 export function main(): void {
-                  let negative = math.sqrt(-1);
+                  let negative = Math.sqrt(-1);
                   check(negative !== negative);
                   let nan = 0 / 0;
-                  check(math.sqrt(nan) !== math.sqrt(nan));
-                  check(math.sqrt(1 / 0) === 1 / 0);
-                  check(1 / math.sqrt(-0) === -1 / 0);
+                  check(Math.sqrt(nan) !== Math.sqrt(nan));
+                  check(Math.sqrt(1 / 0) === 1 / 0);
+                  check(1 / Math.sqrt(-0) === -1 / 0);
                   let a: string = "a";
                   let b: string = "b";
                   check(a <= b); check(a <= a); check(!(b <= a));
@@ -687,12 +687,12 @@ public final class LlvmConformanceTest {
                 }
                 """;
             String substring = """
-                import * as strings from "std/string";
+
                 export function main(): void {
-                  if (strings.substring("abc", 0.5, 2) !== "ab"
-                      || strings.substring("abc", 2, 0) !== "ab"
-                      || strings.substring("abc", -1 / 0, 1 / 0) !== "abc"
-                      || strings.substring("abc", 0 / 0, 1) !== "a") {
+                  if (("abc").substring( 0.5, 2) !== "ab"
+                      || ("abc").substring( 2, 0) !== "ab"
+                      || ("abc").substring( -1 / 0, 1 / 0) !== "abc"
+                      || ("abc").substring( 0 / 0, 1) !== "a") {
                     throw {name: "STRING_TEST", message: "substring clamp/truncate/swap"};
                   }
                   return ;

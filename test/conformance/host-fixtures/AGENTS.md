@@ -23,5 +23,5 @@ closed retain/apply statuses and exactly-once await-owned failure. Host relays
 preserve the original Error and complete real operations.
 
 Lua uses internal deal.json.decode with explicit canonical targets and
-deal.json.encode, never std/json wrappers. Preserve generic JSON rules and reject
+deal.json.encode. Preserve generic JSON rules and reject
 unread malformed ingress. Compare JSON numerically, not by text replacement.

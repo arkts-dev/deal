@@ -170,7 +170,7 @@ public class ErrorRethrowTransportProductionTest {
         Path entry = src.resolve("app.deal").toAbsolutePath();
         Path output = root.resolve("out").toAbsolutePath();
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(entry, output,
-            false, null, List.of(src.toAbsolutePath()), null);
+            false, null, List.of(src.toAbsolutePath()));
         boolean compiled = orchestrator.compile();
         CheckedProjectBuildResult built = orchestrator.checkedProject();
         RequirementManifestResult manifests = orchestrator.requirementManifests();

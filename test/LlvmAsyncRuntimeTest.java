@@ -123,56 +123,56 @@ public final class LlvmAsyncRuntimeTest {
     /** The conforming completions of every closed completion arm. */
     private static final String VALUES_APP = """
         import * as probe from "host/async";
-        import * as c from "std/console";
+
 
         export async function run(): Promise<null> {
           let synced: number = await probe.sync(1);
-          if (synced === 2) { c.log("sync:ok"); } else { c.log("sync:bad"); }
+          if (synced === 2) { console.log("sync:ok"); } else { console.log("sync:bad"); }
           await probe.voidOp();
-          c.log("void:ok");
+          console.log("void:ok");
           let truth: boolean = await probe.boolOp();
-          if (truth === true) { c.log("boolean:ok"); } else { c.log("boolean:bad"); }
+          if (truth === true) { console.log("boolean:ok"); } else { console.log("boolean:bad"); }
           let nulled: null = await probe.nullOp();
-          if (nulled === null) { c.log("null:ok"); } else { c.log("null:bad"); }
+          if (nulled === null) { console.log("null:ok"); } else { console.log("null:bad"); }
           let undef: undefined = await probe.undefinedOp();
-          if (undef === undefined) { c.log("undefined:ok"); } else { c.log("undefined:bad"); }
+          if (undef === undefined) { console.log("undefined:ok"); } else { console.log("undefined:bad"); }
           let managed: unknown = await probe.managed();
           let numbers: number[] = managed as number[];
           if (numbers.length === 2 && numbers[0] === 4 && numbers[1] === 5) {
-            c.log("managed:ok");
+            console.log("managed:ok");
           } else {
-            c.log("managed:bad");
+            console.log("managed:bad");
           }
           let rejected: boolean = false;
           try {
             let wrong: string[] = managed as string[];
-            c.log("descriptor:bad");
-            if (wrong.length === 0) { c.log("descriptor:bad"); }
+            console.log("descriptor:bad");
+            if (wrong.length === 0) { console.log("descriptor:bad"); }
           } catch (value) {
             let e: Error = value as Error;
-            if (e.name === "E8001") { c.log("descriptor:ok"); }
+            if (e.name === "E8001") { console.log("descriptor:ok"); }
             rejected = true;
           }
-          if (rejected) { c.log("descriptor:rejected"); }
+          if (rejected) { console.log("descriptor:rejected"); }
           let text: string = await probe.copiedText();
-          if (text === `copied-completion\\0\\uD800😀\\uDC00`) { c.log("copied:ok"); }
-          else { c.log("copied:bad"); }
+          if (text === `copied-completion\\0\\uD800😀\\uDC00`) { console.log("copied:ok"); }
+          else { console.log("copied:bad"); }
           let caught: boolean = false;
           try {
             let ignored: string = await probe.textFailure();
-            c.log("completion-error:bad");
-            if (ignored === "") { c.log("completion-error:bad"); }
+            console.log("completion-error:bad");
+            if (ignored === "") { console.log("completion-error:bad"); }
           } catch (value) {
             let e: Error = value as Error;
             if (e.name === "E_HOST_ASYNC_TEXT"
                 && e.message === "the host async operation failed") {
-              c.log("completion-error:ok");
+              console.log("completion-error:ok");
             } else {
-              c.log("completion-error:bad");
+              console.log("completion-error:bad");
             }
             caught = true;
           }
-          if (caught) { c.log("completion-error:caught"); }
+          if (caught) { console.log("completion-error:caught"); }
           return null;
         }
 
@@ -181,7 +181,7 @@ public final class LlvmAsyncRuntimeTest {
 
     /** The awaited DEAL Error identity and the boundary arms of C7. */
     private static final String IDENTITY_APP = """
-        import * as c from "std/console";
+
 
         async function failWith(failure: Error): Promise<number> {
           throw failure;
@@ -200,20 +200,20 @@ public final class LlvmAsyncRuntimeTest {
           let caught: boolean = false;
           try {
             let ignored: number = await failWith(original);
-            c.log("identity:bad");
-            if (ignored === 0) { c.log("identity:bad"); }
+            console.log("identity:bad");
+            if (ignored === 0) { console.log("identity:bad"); }
           } catch (value) {
             let e: Error = value as Error;
-            if (e === original) { c.log("identity:ok"); } else { c.log("identity:bad"); }
-            if (e.name === "E_DEAL_ASYNC") { c.log("code:ok"); } else { c.log("code:bad"); }
+            if (e === original) { console.log("identity:ok"); } else { console.log("identity:bad"); }
+            if (e.name === "E_DEAL_ASYNC") { console.log("code:ok"); } else { console.log("code:bad"); }
             original.name = "E_DEAL_ASYNC_MUTATED";
-            if (e.name === "E_DEAL_ASYNC_MUTATED") { c.log("mutation:ok"); }
-            else { c.log("mutation:bad"); }
+            if (e.name === "E_DEAL_ASYNC_MUTATED") { console.log("mutation:ok"); }
+            else { console.log("mutation:bad"); }
             caught = true;
           }
-          if (caught) { c.log("identity:caught"); }
+          if (caught) { console.log("identity:caught"); }
           let value: number = await nested(3);
-          if (value === 1) { c.log("nested:ok"); } else { c.log("nested:bad"); }
+          if (value === 1) { console.log("nested:ok"); } else { console.log("nested:bad"); }
           return null;
         }
 
@@ -223,11 +223,11 @@ public final class LlvmAsyncRuntimeTest {
     /** The pending-completion app: the awaited export is completed elsewhere. */
     private static final String PENDING_APP = """
         import * as probe from "host/async";
-        import * as c from "std/console";
+
 
         export async function run(): Promise<null> {
           let value: number = await probe.pending();
-          if (value === 21) { c.log("pending:ok"); } else { c.log("pending:bad"); }
+          if (value === 21) { console.log("pending:ok"); } else { console.log("pending:bad"); }
           return null;
         }
 
@@ -237,11 +237,11 @@ public final class LlvmAsyncRuntimeTest {
     /** The status probe app: every closed completion status was as prescribed. */
     private static final String STATUS_APP = """
         import * as probe from "host/async";
-        import * as c from "std/console";
+
 
         export async function run(): Promise<null> {
           let value: number = await probe.statuses();
-          if (value === 7) { c.log("statuses:ok"); } else { c.log("statuses:bad"); }
+          if (value === 7) { console.log("statuses:ok"); } else { console.log("statuses:bad"); }
           return null;
         }
 
@@ -288,13 +288,13 @@ public final class LlvmAsyncRuntimeTest {
     /** The retired-token case: a second completion for a consumed operation. */
     private static final String LATE_APP = """
         import * as probe from "host/async";
-        import * as c from "std/console";
+
 
         export async function run(): Promise<null> {
           let first: number = await probe.late();
-          if (first === 11) { c.log("late:ok"); } else { c.log("late:bad"); }
+          if (first === 11) { console.log("late:ok"); } else { console.log("late:bad"); }
           let second: number = await probe.pending();
-          if (second === 21) { c.log("pending:ok"); } else { c.log("pending:bad"); }
+          if (second === 21) { console.log("pending:ok"); } else { console.log("pending:bad"); }
           return null;
         }
 
@@ -323,19 +323,19 @@ public final class LlvmAsyncRuntimeTest {
      */
     private static final String PAIRED_APP = """
         import * as probe from "host/async";
-        import * as c from "std/console";
+
 
         async function awaitsSecond(): Promise<number> {
           let value: number = await probe.pairSecond();
-          if (value === 222) { c.log("second:ok"); } else { c.log("second:bad"); }
+          if (value === 222) { console.log("second:ok"); } else { console.log("second:bad"); }
           return value;
         }
 
         export async function run(): Promise<null> {
           let armed: number = probe.applyAsync(awaitsSecond);
-          if (armed === 1) { c.log("paired:armed"); } else { c.log("paired:armed:bad"); }
+          if (armed === 1) { console.log("paired:armed"); } else { console.log("paired:armed:bad"); }
           let first: number = await probe.pairFirst();
-          if (first === 111) { c.log("first:ok"); } else { c.log("first:bad"); }
+          if (first === 111) { console.log("first:ok"); } else { console.log("first:bad"); }
           return null;
         }
 
@@ -355,7 +355,7 @@ public final class LlvmAsyncRuntimeTest {
      */
     private static final String RELAY_APP = """
         import * as probe from "host/async";
-        import * as c from "std/console";
+
 
         export async function run(): Promise<null> {
           let relayed: Error | null = null;
@@ -374,52 +374,52 @@ public final class LlvmAsyncRuntimeTest {
             }
           };
           let armed: number = probe.armFailure(failer);
-          if (armed === 1) { c.log("relay:armed"); } else { c.log("relay:armed:bad"); }
+          if (armed === 1) { console.log("relay:armed"); } else { console.log("relay:armed:bad"); }
           let observed: boolean = false;
           try {
             let value: number = await probe.relay();
-            c.log("relay:completed");
-            if (value === 0) { c.log("relay:completed"); }
+            console.log("relay:completed");
+            if (value === 0) { console.log("relay:completed"); }
           } catch (value) {
             let e: Error = value as Error;
             let original: Error | null = relayed;
             if (original === null) {
-              c.log("relay:identity:bad");
+              console.log("relay:identity:bad");
             } else {
-              if (e === original) { c.log("relay:identity:ok"); }
-              else { c.log("relay:identity:bad"); }
+              if (e === original) { console.log("relay:identity:ok"); }
+              else { console.log("relay:identity:bad"); }
             }
             caughtValue = e;
-            if (e.name === "E_RELAY_MUTATED") { c.log("relay:code:ok"); }
-            else { c.log("relay:code:bad"); }
+            if (e.name === "E_RELAY_MUTATED") { console.log("relay:code:ok"); }
+            else { console.log("relay:code:bad"); }
             if (e.message === "mutated before the relay") {
-              c.log("relay:message:ok");
+              console.log("relay:message:ok");
             } else {
-              c.log("relay:message:bad");
+              console.log("relay:message:bad");
             }
             observed = true;
           }
-          if (observed) { c.log("relay:caught"); }
+          if (observed) { console.log("relay:caught"); }
           let textObserved: boolean = false;
           try {
             let value: number = await probe.textCompletion();
-            c.log("relay:text:completed");
-            if (value === 0) { c.log("relay:text:completed"); }
+            console.log("relay:text:completed");
+            if (value === 0) { console.log("relay:text:completed"); }
           } catch (value) {
             let e: Error = value as Error;
             if (e.name === "E_HOST_ASYNC_COMPLETE") {
-              c.log("relay:text:code:ok");
+              console.log("relay:text:code:ok");
             } else {
-              c.log("relay:text:code:bad");
+              console.log("relay:text:code:bad");
             }
             if (e.message === "the service hook completed with text") {
-              c.log("relay:text:message:ok");
+              console.log("relay:text:message:ok");
             } else {
-              c.log("relay:text:message:bad");
+              console.log("relay:text:message:bad");
             }
             textObserved = true;
           }
-          if (textObserved) { c.log("relay:text:caught"); }
+          if (textObserved) { console.log("relay:text:caught"); }
           let again: Error | null = caughtValue;
           if (again !== null) { throw again; }
           return null;
@@ -435,11 +435,11 @@ public final class LlvmAsyncRuntimeTest {
      */
     private static final String INGRESS_APP = """
         import * as probe from "host/async";
-        import * as c from "std/console";
+
 
         export async function run(): Promise<null> {
           let value: number = await probe.ingress();
-          if (value === 7) { c.log("ingress:ok"); } else { c.log("ingress:bad"); }
+          if (value === 7) { console.log("ingress:ok"); } else { console.log("ingress:bad"); }
           return null;
         }
 
@@ -960,13 +960,13 @@ public final class LlvmAsyncRuntimeTest {
         runExecuted(scratch, output, "ingress", 14, "ingress:ok\n", 0, "");
         Path rejected = compile(scratch, "nested-ingress", """
             import * as probe from "host/async";
-            import * as c from "std/console";
+
             export async function run(): Promise<null> {
               let caught = false;
               try { await probe.ingress(); }
               catch (e) { if (e instanceof Error) { caught = e.name === "E8010"; } }
               if (!caught) { throw {name:"FAIL", message:"lost graph rejection"}; }
-              c.log("nested:rejected");
+              console.log("nested:rejected");
               return null;
             }
             export function main(): void { return ; }
@@ -975,7 +975,7 @@ public final class LlvmAsyncRuntimeTest {
             "nested:rejected\n", 0, "");
         Path raw = compile(scratch, "raw-function-ingress", """
             import * as probe from "host/async";
-            import * as c from "std/console";
+
             export async function run(): Promise<null> {
               let caught = false;
               try { await probe.ingress(); }
@@ -986,7 +986,7 @@ public final class LlvmAsyncRuntimeTest {
                 }
               }
               if (!caught) { throw {name:"FAIL", message:"lost raw callable rejection"}; }
-              c.log("raw:rejected");
+              console.log("raw:rejected");
               return null;
             }
             export function main(): void { return ; }
@@ -995,7 +995,7 @@ public final class LlvmAsyncRuntimeTest {
             "raw:rejected\n", 0, "");
         Path opaque = compile(scratch, "opaque-ingress", """
             import * as probe from "host/async";
-            import * as c from "std/console";
+
             export async function run(): Promise<null> {
               let caught = false;
               try { await probe.ingress(); }
@@ -1005,7 +1005,7 @@ public final class LlvmAsyncRuntimeTest {
                 }
               }
               if (!caught) { throw {name:"FAIL", message:"lost opaque rejection"}; }
-              c.log("opaque:rejected");
+              console.log("opaque:rejected");
               return null;
             }
             export function main(): void { return ; }

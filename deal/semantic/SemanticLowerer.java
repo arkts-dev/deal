@@ -2691,8 +2691,7 @@ public final class SemanticLowerer {
         private final Map<BindingId, FunctionContext> contextsByBindingId =
             new LinkedHashMap<>();
         /**
-         * The module's resolved import facts (the console-stdlib
-         * detection surface), installed by the full-program entry.
+         * The module's resolved import facts, installed by the full-program entry.
          */
         private List<ResolvedImport> moduleImports = List.of();
 
@@ -7959,8 +7958,7 @@ public final class SemanticLowerer {
         }
 
         /**
-         * Installs the module's resolved import facts (the console-stdlib
-         * detection surface of the full-program entry).
+         * Installs the module's resolved import facts.
          */
         public void setModuleImports(List<ResolvedImport> imports) {
             this.moduleImports = List.copyOf(imports);
@@ -8188,7 +8186,6 @@ public final class SemanticLowerer {
         private static deal.semantic.ir.ModuleImportKind moduleImportKindOf(
                 ResolvedImport importFact) {
             return switch (importFact.kind()) {
-                case STDLIB -> deal.semantic.ir.ModuleImportKind.STDLIB;
                 case HOST -> deal.semantic.ir.ModuleImportKind.HOST;
                 default -> deal.semantic.ir.ModuleImportKind.COMPILED;
             };
@@ -8214,18 +8211,7 @@ public final class SemanticLowerer {
                 ? FailurePolicyId.FUNCTION_SIGNATURE : FailurePolicyId.TYPE_DESCRIPTOR;
         }
 
-        /**
-         * The carrier's call-site dispatch: the pinned conversion
-         * intrinsics, the cataloged stdlib calls, and direct user calls —
-         * every other call shape (indirect callees, host/external calls,
-         * async) is E7's and stays rejected. The stdlib branch runs the
-         * closed checked-fact recognition predicate
-         * ({@code StdlibCallRecognition} over the checker's
-         * {@code ModuleSymbol} fact and the {@link
-         * StdlibFunctionCatalog}): every recognized cataloged id lowers
-         * through the single {@code STDLIB_CALL} arm, and no module/name
-         * pair is interpreted as a stdlib algorithm here (D1).
-         */
+        /** Lower an import-free builtin from its checked receiver and arguments. */
         private ValueId lowerCallSite(CallExpr call, ValueId slot) {
             if (call.callee() instanceof MemberAccessExpr member
                     && checkedType(member.object()) instanceof Type.Array && member.field().equals("toSorted"))
@@ -8411,7 +8397,9 @@ public final class SemanticLowerer {
                     StdlibFunctionCatalog.Entry entry = direct != null
                         ? StdlibFunctionCatalog.entries().stream()
                             .filter(row -> row.function() == direct).findFirst().orElseThrow()
-                        : StdlibFunctionCatalog.lookup("std.string", algorithm).orElseThrow();
+                        : StdlibFunctionCatalog.entries().stream()
+                            .filter(row -> row.modulePath().equals("builtin.string")
+                                && row.exportName().equals(algorithm)).findFirst().orElseThrow();
                     List<ValueId> arguments = new ArrayList<>();
                     arguments.add(lowerOperand(member.object()));
                     for (ExpressionNode argument : call.args()) arguments.add(lowerOperand(argument));
@@ -8446,85 +8434,7 @@ public final class SemanticLowerer {
                     List.of(value), List.of(RuntimeDescriptor.Number.INSTANCE), call.span(),
                     RuntimeDescriptor.String.INSTANCE, FailurePolicyId.NO_DEAL_FAILURE, slot);
             }
-            Optional<StdlibFunctionCatalog.Entry> stdlibEntry =
-                StdlibCallRecognition.recognize(call.callee(), currentCheckerScope(),
-                    moduleImports);
-            if (stdlibEntry.isPresent()) {
-                return lowerStdlibCall(call, slot, stdlibEntry.get());
-            }
             return lowerUserCall(call, slot);
-        }
-
-        /**
-         * {@code STDLIB_CALL} — the carrier arm for every cataloged
-         * stdlib id (D2): the checked member access's export read
-         * precedes the call; the argument operands complete
-         * left-to-right before the {@code STDLIB_CALL} START; the
-         * payload carries {@code {function, args, effectCapability}}
-         * with {@code args} in the same left-to-right order and
-         * {@code effectCapability} = {@code STDLIB_SEMANTICS}; the
-         * operand descriptors are the catalog entry's declared
-         * parameter descriptors in order; one {@code STDLIB_PARAMETER}
-         * boundary child per declared parameter in one-based order
-         * (declared descriptor, descriptor-kind rule) and the single
-         * {@code STDLIB_RETURN} boundary (declared return descriptor,
-         * descriptor-kind rule) run by the call op itself after the
-         * algorithm result — all children parented to the
-         * {@code STDLIB_CALL} op. The op's {@code failurePolicy} is
-         * stamped from {@link SemanticIrValidator#stdlibPolicy} — the
-         * single closed algorithm→policy table, never a lowerer-local
-         * copy.
-         */
-        private ValueId lowerStdlibCall(CallExpr call, ValueId slot,
-                                        StdlibFunctionCatalog.Entry entry) {
-            StdlibFunctionId function = entry.function();
-            String field = entry.exportName();
-            ModuleId stdlibModule = new ModuleId(entry.modulePath());
-            // The member access's checked export read (the MEMBER_ACCESS
-            // construct's pinned form for a module member): one
-            // EXPORT_READ of the stdlib export before the STDLIB_CALL.
-            RuntimeDescriptor.Func exportDescriptor =
-                (RuntimeDescriptor.Func) ContainerPayloadDescriptors
-                    .resultDescriptorOf(checkedType(call.callee()));
-            ValueId exportValue = ids.nextValueId(module, nextOrdinal++, 0);
-            AnchorId exportAnchor = ids.nextAnchorId(module, nextOrdinal++, 0);
-            OpId exportOpId = ids.nextOpId(module, nextOrdinal++, 0);
-            SourceOrigin exportOrigin = new SourceOrigin(sourceId,
-                toSourceSpan(call.callee().span()), SourceOriginKind.USER, exportAnchor,
-                currentParent());
-            emit(buildOp(exportOpId, SemanticOpKind.EXPORT_READ,
-                new KindPayload.ExportReadPayload(stdlibModule, field,
-                    exportDescriptor, exportValue),
-                exportValue, exportDescriptor, List.of(), List.of(),
-                FailurePolicyId.NO_DEAL_FAILURE, exportOrigin));
-            // The export value's execution binding (R-FUNCTION-BINDING):
-            // the stdlib module's export host function identity, recorded
-            // through the registry child's host-export seam (B5 — the
-            // same seam every function-typed host export read registers
-            // through). The STDLIB surface is once-only per resolved module
-            // (the closed catalog's callable is one value per module/name),
-            // so no source-occurrence cell is recorded: the occurrence-owned
-            // correlation is a HOST-module fact.
-            registry.registerHostOrExternalImport(
-                new FunctionAllocationIdentity(exportValue.id()),
-                new KindPayload.ExportReadPayload(stdlibModule, field,
-                    exportDescriptor, exportValue),
-                new FunctionBindingRegistry.FunctionValueImportFacts(
-                    stdlibModule, null, field, exportDescriptor));
-            // The argument operands complete left-to-right before the
-            // STDLIB_CALL START (parent D13 step 1); their descriptors
-            // are the catalog entry's declared parameter descriptors in
-            // order — the declared signature is the single authority for
-            // operand and boundary descriptors alike.
-            List<ValueId> args = new ArrayList<>();
-            for (int i = 0; i < call.args().size(); i++) {
-                // A stdlib parameter position is a statically typed
-                // parameter position like any other: an assignable-but-
-                // not-exact function argument takes its arity-extension
-                // adapter before the parameter cell validates it.
-                args.add(lowerParameterArgument(call, i, false));
-            }
-            return emitStdlibAlgorithm(entry, args, call.span(), slot);
         }
 
         private ValueId emitStdlibAlgorithm(StdlibFunctionCatalog.Entry entry,
@@ -10097,8 +10007,8 @@ public final class SemanticLowerer {
 
         /**
          * The one import-member read production (R1): the callee arms
-         * ({@code alias.export(args)} on a host, compiled, or cataloged
-         * stdlib import) and the value-position module-symbol arm of
+         * ({@code alias.export(args)} on a host or compiled import)
+         * and the value-position module-symbol arm of
          * {@link #lowerMemberAccess} both call this method, so one read is
          * produced per source occurrence and no later pass re-produces it.
          *
@@ -10116,22 +10026,12 @@ public final class SemanticLowerer {
          * for a HOST-kind import, where {@code importCell} is the owning
          * source import occurrence's alias cell (the read's
          * {@code MODULE_IMPORT} completion cell), so every call form
-         * selects that occurrence's typed surface; {@code
-         * HostFunction(resolvedModule, exportName, descriptor)} with no
-         * occurrence cell for a declared function export of a STDLIB-kind
-         * import (its surface is once-only per resolved module); and
+         * selects that occurrence's typed surface;
          * {@code ExternalFunction(resolvedModule, exportName, descriptor,
          * owner)} with the route-derived execution owner for an
          * IMPLEMENTATION-kind import — all keyed by the published cell. A
          * non-function descriptor produces the read with no
          * registration.</p>
-         *
-         * <p><b>The STDLIB branch (R2).</b> The closed
-         * {@link StdlibFunctionCatalog} is the STDLIB kind's resolution
-         * authority: {@code lookup(resolvedModulePath, field)}; an absent
-         * row fails closed, and the row's declared descriptor is the
-         * read's own — the checked descriptor must equal it, else the read
-         * fails closed and no registration happens.</p>
          *
          * <p>Fail-closed guards (each E6005
          * {@code CONSTRUCT_UNLOWERED}, no unit): a member base that is not
@@ -10140,8 +10040,7 @@ public final class SemanticLowerer {
          * is the resolved alias's checker {@code Symbol.ModuleSymbol}
          * resolved in the current module's checker scope — the project
          * interface index's declared-export entries are not a session
-         * input), an import kind outside the closed set, a STDLIB member
-         * outside the closed catalog, a STDLIB descriptor mismatch, and a
+         * input), an import kind outside the closed set, and a
          * read whose checked descriptor is a class descriptor (a class
          * used as a value is outside the closed runtime value domain and
          * never emits or registers). A missing callee-route record for an
@@ -10199,32 +10098,12 @@ public final class SemanticLowerer {
             RuntimeDescriptor descriptor;
             switch (importFact.kind()) {
                 case HOST, IMPLEMENTATION -> descriptor = checked;
-                case STDLIB -> {
-                    StdlibFunctionCatalog.Entry row = StdlibFunctionCatalog
-                        .lookup(importFact.resolvedModuleId().path(), access.field())
-                        .orElseThrow(() -> new ConstructUnlowered("stdlib member '"
-                            + alias.name() + "." + access.field() + "' of module '"
-                            + importFact.resolvedModuleId().path()
-                            + "' is outside the closed stdlib catalog (the catalog is "
-                            + "the STDLIB kind's resolution authority; an unrecognized "
-                            + "stdlib member is never a call)", access.span()));
-                    descriptor = row.declaredDescriptor();
-                    if (!descriptor.equals(checked)) {
-                        throw new ConstructUnlowered("stdlib member '" + alias.name()
-                            + "." + access.field() + "' has checked descriptor "
-                            + checked.canonicalSpecText() + " but the closed stdlib "
-                            + "catalog row for '" + importFact.resolvedModuleId().path()
-                            + "' declares " + descriptor.canonicalSpecText()
-                            + " (the row's declared descriptor is the EXPORT_READ's own)",
-                                access.span());
-                    }
-                }
                 default -> throw new ConstructUnlowered("import kind "
                     + importFact.kind() + " of module member '" + alias.name() + "."
                     + access.field() + "' of module '"
                     + importFact.resolvedModuleId().path()
                     + "' has no import-member read arm (the closed produced set is "
-                    + "IMPLEMENTATION/STDLIB/HOST; the parent-pinned DECLARATION "
+                    + "IMPLEMENTATION/HOST; the parent-pinned DECLARATION "
                     + "kind has no producer)", access.span());
             }
             FunctionBindingRegistry.FunctionValueImportFacts facts = null;
@@ -10234,8 +10113,6 @@ public final class SemanticLowerer {
                 // recorded HostFunction binding carries it, so every direct,
                 // stored, namespace, adapter and async call form selects this
                 // occurrence's typed surface and never a module/name fallback.
-                // A STDLIB read's surface is once-only per resolved module, so
-                // it records no occurrence cell.
                 BindingId importCell = importFact.kind() == ExternalModuleKind.HOST
                     ? importAliasCells.get(alias.name()) : null;
                 if (importFact.kind() == ExternalModuleKind.HOST && importCell == null) {
@@ -10248,9 +10125,6 @@ public final class SemanticLowerer {
                     case HOST -> new FunctionBindingRegistry
                         .FunctionValueImportFacts(importFact.resolvedModuleId(), null,
                             access.field(), functionDescriptor, importCell);
-                    case STDLIB -> new FunctionBindingRegistry
-                        .FunctionValueImportFacts(importFact.resolvedModuleId(), null,
-                            access.field(), functionDescriptor);
                     case IMPLEMENTATION -> new FunctionBindingRegistry
                         .FunctionValueImportFacts(null,
                             importFact.resolvedModuleId(), access.field(),
@@ -11478,8 +11352,7 @@ public final class SemanticLowerer {
                     // The alias ALLOC was hoisted to module-init top (B1);
                     // the carrier slice produces the pinned MODULE_IMPORT
                     // op (the load-once initialization record) for the
-                    // resolved import target — the stdlib console module
-                    // needs no further initialization for the tail. The
+                    // resolved import target. The
                     // payload names the import's ordered alias cells:
                     // the completion is the pinned initializing write of
                     // every named cell (an import alias never carries a
@@ -13019,7 +12892,7 @@ public final class SemanticLowerer {
             Type objectType = checkedType(access.object());
             if (objectType instanceof Type.String && "length".equals(access.field())) {
                 ValueId receiver = lowerOperand(access.object());
-                return emitStdlibAlgorithm(StdlibFunctionCatalog.lookup("std.string", "length").orElseThrow(),
+                return emitStdlibAlgorithm(StdlibFunctionCatalog.entry(StdlibFunctionId.STRING_LENGTH),
                     List.of(receiver), access.span(), slot);
             }
             if (objectType instanceof Type.Array && "length".equals(access.field())) {

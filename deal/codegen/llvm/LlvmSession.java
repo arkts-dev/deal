@@ -316,38 +316,6 @@ final class LlvmSession extends EmitterSessionBase {
         return input.displayNameOf(sourceId);
     }
 
-    /** One stdlib function read of a unit and its carrier slot. */
-    record StdlibRead(deal.semantic.ir.StdlibFunctionId function,
-                      RuntimeDescriptor.Func signature, String slot) {
-    }
-
-    /**
-     * The distinct stdlib function values one unit reads, in first-read order:
-     * each {@code EXPORT_READ} of a stdlib declaration module resolves through
-     * the shared catalog, and the unit initializes one carrier per function so
-     * repeated reads share one identity.
-     */
-    List<StdlibRead> stdlibReads(LoweredModuleUnit unit) {
-        Map<deal.semantic.ir.StdlibFunctionId, StdlibRead> reads =
-            new LinkedHashMap<>();
-        for (SemanticOp op : unit.ops()) {
-            if (!(op.payload() instanceof KindPayload.ExportReadPayload read)
-                    || !(read.descriptor() instanceof RuntimeDescriptor.Func signature)) {
-                continue;
-            }
-            java.util.Optional<deal.semantic.StdlibFunctionCatalog.Entry> entry =
-                deal.semantic.StdlibFunctionCatalog.lookup(
-                    read.module().path(), read.name());
-            if (entry.isEmpty()) {
-                continue;
-            }
-            deal.semantic.ir.StdlibFunctionId function = entry.get().function();
-            reads.computeIfAbsent(function, ignored -> new StdlibRead(function,
-                signature, data.stdlibSlot(moduleIndex(unit.moduleId()), function)));
-        }
-        return List.copyOf(reads.values());
-    }
-
     /** The module that owns one function id. */
     ModuleId ownerOf(FunctionId functionId) {
         ModuleId owner = functionOwner.get(functionId.id());

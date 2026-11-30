@@ -1,6 +1,4 @@
 import * as check from "./check";
-import * as math from "std/math";
-import * as strings from "std/string";
 
 function fraction(done: number, total: number): number {
   if (total === 0) {
@@ -19,7 +17,7 @@ function denominatorRejected(): boolean {
 }
 
 function decimal(value: number): string {
-  if (value < 0 || value > 9007199254740991 || math.floor(value) !== value) {
+  if (value < 0 || value > 9007199254740991 || Math.floor(value) !== value) {
     throw { name: "NEGATIVE_VALUE", message: "expected nonnegative integer" };
   }
   if (value === 0) {
@@ -29,9 +27,9 @@ function decimal(value: number): string {
   let result: string = "";
   let remaining: number = value;
   while (remaining > 0) {
-    let quotient: number = math.floor(remaining / 10);
+    let quotient: number = Math.floor(remaining / 10);
     let digit: number = remaining - quotient * 10;
-    result = strings.substring(digits, digit, digit + 1) + result;
+    result = digits.substring(digit, digit + 1) + result;
     remaining = quotient;
   }
   return result;
@@ -40,7 +38,7 @@ function decimal(value: number): string {
 export function exercise(): null {
   check.require(5 / 2 === 2.5, "binary64 division");
   check.require(fraction(1, 4) === 0.25, "numeric fraction");
-  check.require(math.floor(3.9) === 3, "deliberate rounding");
+  check.require(Math.floor(3.9) === 3, "deliberate rounding");
   let input: unknown = 0.75;
   check.require(Number.isFinite(input) && !Number.isNaN(input), "numeric input predicate");
   check.require(!Number.isFinite("0.75"), "noncoercing predicate");

@@ -698,7 +698,6 @@ public final class JvmSemanticEmitter {
                 out.append("    exportSurface(")
                     .append(javaString(moduleUnit.moduleId().path())).append(");\n");
             }
-            emitStdlibSurfacePopulation(2);
             emitProjectWalk(2);
             out.append("  }\n");
 
@@ -3592,40 +3591,7 @@ public final class JvmSemanticEmitter {
             out.append(indent(indent + 2)).append("__an").append(id)
                 .append(" = __na").append(id).append(".arity;\n");
             out.append(indent(indent + 1)).append("}\n");
-            // A cataloged stdlib callable carries the packed row-invoker
-            // calling convention: the adapter dispatches it through the
-            // catalog entry with its leading-M projection, exactly the
-            // dynamic HOST stdlib row, then the call's recorded
-            // HOST_TO_DEAL return cell admits the result. The source is a
-            // statically typed function value (`std.parse`), so the
-            // position's adaptation is the arity extension, never a
-            // permissive runtime signature match.
             out.append(indent(indent + 1)).append("if (__src").append(id)
-                .append(" instanceof JvmRuntime.StdlibFunctionValue) {\n");
-            out.append(indent(indent + 2)).append("try {\n");
-            out.append(indent(indent + 3)).append(result)
-                .append(" = JvmRuntime.invokeStdlibCallable((JvmRuntime."
-                    + "StdlibFunctionValue) __src").append(id).append(", ")
-                .append(javaString(op.kind().name())).append(", ")
-                .append(javaString(opKey(op.opId()))).append(", ")
-                .append(javaString(op.contract().canonicalDigest())).append(", ")
-                .append(javaString(parentKey(op.origin().parentOpId()))).append(", ")
-                .append(javaString(originOf(op))).append(", "
-                    + "java.util.Arrays.copyOfRange(new Object[]{ ")
-                .append(argList).append(" }, 0, __an").append(id)
-                .append("));\n");
-            out.append(indent(indent + 2)).append("} catch (JvmRuntime.DealError __se")
-                .append(id).append(") {\n");
-            emitFailureEvent(op.opId(), op.kind().name(), op,
-                "JvmRuntime.errtext(__se" + id + ")", indent + 3);
-            out.append(indent(indent + 3)).append("throw __se").append(id)
-                .append(";\n");
-            out.append(indent(indent + 2)).append("}\n");
-            String stdlibAdmitted = emitHostCellRun(op, hostCell, result,
-                indent + 2);
-            out.append(indent(indent + 2)).append(result).append(" = ")
-                .append(stdlibAdmitted).append(";\n");
-            out.append(indent(indent + 1)).append("} else if (__src").append(id)
                 .append(" instanceof JvmRuntime.FunctionValue __hf").append(id)
                 .append(" && __hf").append(id).append(".fid == null) {\n");
             // A host-origin function value (the source is a loaded host
@@ -3738,22 +3704,9 @@ public final class JvmSemanticEmitter {
             String hostValue = "__dh" + id;
             out.append(indent(indent)).append("Object ").append(hostValue).append(";\n");
 
-            out.append(indent(indent)).append("if (").append(carrier)
-                .append(" instanceof JvmRuntime.StdlibFunctionValue) {\n");
-            out.append(indent(indent + 1)).append(hostValue)
-                .append(" = JvmRuntime.invokeStdlibCallable((JvmRuntime."
-                    + "StdlibFunctionValue) ")
-                .append(carrier).append(", ").append(javaString(op.kind().name()))
-                .append(", ").append(javaString(opKey(op.opId()))).append(", ")
-                .append(javaString(op.contract().canonicalDigest())).append(", ")
-                .append(javaString(parentKey(op.origin().parentOpId()))).append(", ")
-                .append(javaString(originOf(op))).append(", new Object[]{ ")
-                .append(args).append(" });\n");
-            out.append(indent(indent)).append("} else {\n");
             out.append(indent(indent + 1)).append(hostValue)
                 .append(" = ((JvmRuntime.FunctionValue) ").append(carrier)
                 .append(").fn.invoke(new Object[]{ ").append(args).append(" });\n");
-            out.append(indent(indent)).append("}\n");
             KindPayload.BoundaryPayload boundaryPayload =
                 (KindPayload.BoundaryPayload) returnBoundary.payload();
             String checked = "__dhc" + id;
@@ -3968,9 +3921,7 @@ public final class JvmSemanticEmitter {
             // closed.
             out.append(indent(indent)).append("} else if (").append(carrier)
                 .append(" instanceof JvmRuntime.FunctionValue __hv").append(id)
-                .append(" && __hv").append(id).append(".fid == null")
-                .append(" && !(").append(carrier)
-                .append(" instanceof JvmRuntime.StdlibFunctionValue)) {\n");
+                .append(" && __hv").append(id).append(".fid == null) {\n");
             String hostName = "__hn" + id;
             String hostLabel = "__hl" + id;
             String hostHandle = "__hh" + id;
@@ -4010,12 +3961,6 @@ public final class JvmSemanticEmitter {
         private void emitHostCall(SemanticOp op, KindPayload.CallPayload payload,
                 ModuleId hostModuleId, String exportName, int indent) {
 
-            StdlibFunctionCatalog.Entry catalogRow = StdlibFunctionCatalog
-                .lookup(hostModuleId.path(), exportName).orElse(null);
-            if (catalogRow != null) {
-                emitStdlibCalleeCall(op, payload, catalogRow, indent);
-                return;
-            }
             if (hostAbi == null) {
                 throw rejectedOp(op, "CALL " + op.opId()
                     + " resolves the host export '" + hostModuleId.path() + "."
@@ -4037,90 +3982,7 @@ public final class JvmSemanticEmitter {
                 indent);
         }
 
-        private void emitStdlibCalleeCall(SemanticOp op, KindPayload.CallPayload payload,
-                StdlibFunctionCatalog.Entry row, int indent) {
-            List<String> checked = new ArrayList<>();
-            int index = 1;
-            for (OpId boundaryId : payload.parameterBoundaryOpIds()) {
-                SemanticOp boundary = opsById.get(boundaryId);
-                KindPayload.BoundaryPayload boundaryPayload =
-                    (KindPayload.BoundaryPayload) boundary.payload();
-                RuntimeDescriptor descriptor = boundaryPayload.descriptor();
-                if (descriptor instanceof RuntimeDescriptor.Nullable
-                        || descriptor instanceof RuntimeDescriptor.Class
-                        || descriptor instanceof RuntimeDescriptor.Func) {
-                    throw rejectedOp(op, "the cataloged callable '"
-                        + row.declaredDescriptor().canonicalSpecText() + "' arrives at "
-                        + op.opId() + " with the parameter position "
-                        + descriptor.canonicalSpecText() + ", whose host-facing "
-                        + "projection is not the identity — a producer defect");
-                }
-                String input = slot(boundaryPayload.input());
-                emitBoundaryStart(boundary, input, descriptor, indent);
-                String name = "__sp_" + boundary.opId().id();
-                out.append(indent(indent)).append("Object ").append(name).append(";\n");
-                out.append(indent(indent)).append("try {\n");
-                out.append(indent(indent + 1)).append(name)
-                    .append(" = __hostParamCheck(").append(index).append(", ")
-                    .append(javaString(descriptorText(descriptor))).append(", ")
-                    .append(input).append(", ").append(originArgs(op)).append(");\n");
-                out.append(indent(indent)).append("} catch (JvmRuntime.DealError __be) {\n");
-                emitFailureEvent(boundary.opId(), "BOUNDARY", boundary,
-                    "JvmRuntime.errtext(__be)", indent + 1);
-                emitFailureEvent(op.opId(), op.kind().name(), op,
-                    "JvmRuntime.errtext(__be)", indent + 1);
-                out.append(indent(indent + 1)).append("throw __be;\n");
-                out.append(indent(indent)).append("}\n");
-                emitBoundarySuccess(boundary, name, descriptor, indent);
-                checked.add(name);
-                index++;
-            }
-            String result = "__sc_" + op.opId().id();
-            out.append(indent(indent)).append("Object ").append(result)
-                .append(" = JvmRuntime.invokeStdlibCallable(JvmRuntime.stdlibCallable(")
-                .append(stdlibRowArgs(row)).append("), ")
-                .append(javaString(op.kind().name())).append(", ")
-                .append(javaString(opKey(op.opId()))).append(", ")
-                .append(javaString(op.contract().canonicalDigest())).append(", ")
-                .append(javaString(parentKey(op.origin().parentOpId()))).append(", ")
-                .append(javaString(originOf(op))).append(", new Object[]{ ")
-                .append(String.join(", ", checked)).append(" });\n");
-            SemanticOp returnBoundary = payload.returnBoundaryOpId() == null ? null
-                : opsById.get(payload.returnBoundaryOpId());
-            if (returnBoundary != null) {
-                // The cataloged result's terminal is the descriptor-kind
-                // projection of the direct STDLIB_RETURN boundary (the int
-                // ladder's pinned E8004 included), never the recorded host
-                // cell's HOST_SYNC_RETURN row.
-                String admitted = "__sr_" + op.opId().id();
-                emitBoundaryAdmission(op, returnBoundary, result, admitted,
-                    "__be", "__bre", indent);
-                result = admitted;
-            }
-            out.append(indent(indent)).append(slot((ValueId) op.result())).append(" = ")
-                .append(result).append(";\n");
-            emitResultSuccess(op, slot((ValueId) op.result()),
-                (RuntimeDescriptor) op.resultType(), indent);
-        }
 
-
-/** The emitted helper of one intrinsic kind's invocation ladder. */
-
-
-        /**
-         * The trailing argument list of one intrinsic invocation: the
-         * invoking op's kind label, the declared parameter's static kind
-         * for a conversion, and the op key, the contract digest, the
-         * parent key, and the origin. The invocation's declared signature
-         * is the only descriptor source (never a call site's or an adapter
-         * target's).
-         */
-
-
-/**
-         * The recorded host return cell's check expression, retaining the
-         * cell's declared descriptor and policy.
-         */
         private String hostCellCheck(RuntimeDescriptor descriptor, String valueExpr,
                                      SemanticOp op) {
             return "__hostCheck(" + javaString(descriptorText(descriptor)) + ", "
@@ -4698,7 +4560,7 @@ public final class JvmSemanticEmitter {
         }
 
 
-/**
+        /**
          * One checked boundary admission assigning into an existing
          * expression under the caller's enclosing block (the stdlib
          * parameter and return shapes): the value is checked into
@@ -4786,10 +4648,7 @@ public final class JvmSemanticEmitter {
             }
             SemanticOp returnBoundary = stdlibReturnBoundary(op);
             String target = slot((ValueId) op.result());
-            // Every row runs the one row invoker the cataloged callable also
-            // runs (M4: the two console rows' single-effect write included),
-            // so the direct arm and the callable share one realization and
-            // the direct arm's observable is unchanged.
+            // Invoke the internal builtin algorithm with its recorded context.
             out.append(indent(indent)).append(target)
                 .append(" = JvmRuntime.stdlibInvoke(")
                 .append(javaString(op.kind().name())).append(", ")
@@ -6608,84 +6467,6 @@ public final class JvmSemanticEmitter {
             }
         }
 
-        /**
-         * The cataloged callable surfaces of the session's STDLIB imports
-         * (M4/K15 item 1): one surface entry per catalog row of every
-         * imported STDLIB module, in catalog order, created through the one
-         * memoized accessor ({@code JvmRuntime.stdlibCallable}) — the
-         * whole-surface population and the read resolve the identical
-         * carrier per row, and the surface is written only by this
-         * session-scoped catalog memoization (never re-derived per read).
-         */
-        private void emitStdlibSurfacePopulation(int indent) {
-            for (Map.Entry<ModuleId, ModuleImportKind> imported : importKinds.entrySet()) {
-                if (imported.getValue() != ModuleImportKind.STDLIB) {
-                    continue;
-                }
-                String modulePath = imported.getKey().path();
-                List<StdlibFunctionCatalog.Entry> rows = stdlibRowsOf(modulePath);
-                if (rows.isEmpty()) {
-                    String message = "the STDLIB import of module '"
-                        + modulePath + "' resolves no closed catalog row (the catalog"
-                        + " is the resolution authority — a producer defect)";
-                    SemanticOp importOp = importOps.get(imported.getKey());
-                    throw importOp == null
-                        ? new IllegalStateException(message)
-                        : rejectedOp(importOp, message);
-                }
-                for (StdlibFunctionCatalog.Entry row : rows) {
-                    out.append(indent(indent)).append("exportSurface(")
-                        .append(javaString(modulePath)).append(").write(")
-                        .append(javaString(row.exportName()))
-                        .append(", JvmRuntime.stdlibCallable(")
-                        .append(stdlibRowArgs(row)).append("));\n");
-                }
-            }
-        }
-
-        /**
-         * The closed catalog rows of one imported stdlib module, in catalog
-         * order (the pinned declaration order of the one catalog authority);
-         * an unimported or unknown module has none.
-         */
-        private static List<StdlibFunctionCatalog.Entry> stdlibRowsOf(String modulePath) {
-            List<StdlibFunctionCatalog.Entry> rows = new java.util.ArrayList<>();
-            for (StdlibFunctionCatalog.Entry row : StdlibFunctionCatalog.callableEntries()) {
-                if (row.modulePath().equals(modulePath)) {
-                    rows.add(row);
-                }
-            }
-            return rows;
-        }
-
-        /**
-         * The one catalog row of one {@code (module path, export name)} pair,
-         * or a producer defect: the lowering's STDLIB guard already rejects an
-         * out-of-catalog member, so an emitted read always names a row.
-         */
-        private static StdlibFunctionCatalog.Entry stdlibRowOf(SemanticOp op,
-                                                              String modulePath,
-                                                              String exportName) {
-            return StdlibFunctionCatalog.lookup(modulePath, exportName)
-                .orElseThrow(() -> rejectedOp(op, "the STDLIB export read '"
-                    + modulePath + "#" + exportName + "' resolves no closed catalog row"
-                    + " (the catalog is the STDLIB kind's resolution authority — a"
-                    + " producer defect)"));
-        }
-
-        /**
-         * The interning argument list of one cataloged callable
-         * ({@code JvmRuntime.stdlibCallable(module, name, rowTag, signature,
-         * spec)}): the row's declared descriptor text and its canonical spec
-         * text — the row's declared signature, never the reading site's.
-         */
-        private static String stdlibRowArgs(StdlibFunctionCatalog.Entry row) {
-            return javaString(row.modulePath()) + ", " + javaString(row.exportName())
-                + ", " + javaString(row.function().name()) + ", "
-                + javaString(descriptorText(row.declaredDescriptor())) + ", "
-                + javaString(row.declaredDescriptor().canonicalSpecText());
-        }
-
         private void emitExportRead(SemanticOp op, int indent) {
             KindPayload.ExportReadPayload payload =
                 (KindPayload.ExportReadPayload) op.payload();
@@ -6709,15 +6490,6 @@ public final class JvmSemanticEmitter {
                 out.append(" = exportSurface(")
                     .append(javaString(payload.module().path())).append(").read(")
                     .append(javaString(payload.name())).append(");\n");
-            } else if (kind == ModuleImportKind.STDLIB) {
-                // The read publishes the catalog row's callable carrier
-                // itself (M4): the memoized accessor the whole-surface
-                // population uses, so the read and the surface hold the
-                // identical object and the read never builds a per-read
-                // value.
-                out.append(" = JvmRuntime.stdlibCallable(")
-                    .append(stdlibRowArgs(stdlibRowOf(op, payload.module().path(),
-                        payload.name()))).append(");\n");
             } else {
 
                 throw rejectedOp(op, "EXPORT_READ has no resolved import");

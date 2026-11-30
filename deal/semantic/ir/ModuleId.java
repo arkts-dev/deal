@@ -6,7 +6,7 @@ import java.util.Objects;
  * A stable module identity: the dotted module path (parent D4).
  *
  * <p>Immutable value record. The path is the compiler-resolved dotted
- * module path (e.g. {@code "a.b"}, {@code "std/time"}), never a file
+ * module path (e.g. {@code "a.b"}, {@code "host/time"}), never a file
  * location or an AST node. Identity is the path string; two
  * {@code ModuleId}s are equal iff their paths are equal.</p>
  *

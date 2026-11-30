@@ -1,5 +1,5 @@
-import * as c from "std/console";
-import * as str from "std/string";
+
+
 
 export class Message {
   text: string;
@@ -34,6 +34,6 @@ export function main(): void {
   if (wide !== 2147483648.5) {
     throw { name: "SMOKE_NUMBER", message: "binary64 arithmetic changed" };
   }
-  c.log(str.trim(` smoke ${supplied.text} `));
+  console.log((` smoke ${supplied.text} `).trim());
   return ;
 }

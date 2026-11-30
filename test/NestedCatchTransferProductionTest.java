@@ -10,7 +10,7 @@ public final class NestedCatchTransferProductionTest {
     public static void main(String[] args) throws Exception {
         Path root = Files.createTempDirectory("deal-nested-catch-transfer-");
         try {
-            StringBuilder source = new StringBuilder("import * as c from \"std/console\";\n");
+            StringBuilder source = new StringBuilder("\n");
             StringBuilder calls = new StringBuilder();
             int cases = 0;
             for (int shape = 0; shape < 8; shape++) {
@@ -64,7 +64,7 @@ public final class NestedCatchTransferProductionTest {
             }
             if (cases != 48) throw new AssertionError("combination enumeration changed: " + cases);
             source.append("export function main():void{").append(calls)
-                .append("c.log(\"COMBINATIONS_OK\");return ;}\n");
+                .append("console.log(\"COMBINATIONS_OK\");return ;}\n");
             CompositionProductionTest.execute(source.toString(), "COMBINATIONS_OK\n", root.resolve("run"), null);
             System.out.println("Nested catch/transfer: 48 combinations x 3 executed backends passed");
         } finally {

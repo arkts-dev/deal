@@ -7,9 +7,9 @@ Use active version constants in discovery and isolated constructors.
 
 ## Resolution
 
-- Stdlib precedence: project-local, packaged resources/home, checkout fallback.
-  Runtime resources never use project overrides. Callable modules are console,
-  string, table, math and time; stray std/json declarations grant no builtin identity.
+- Resolve source modules through ordinary roots, relative paths and authoritative
+  externals. No prefix has a supplied module surface or special whitelist.
+  Runtime resources use distribution tiers, never project overrides.
 - Carry exact providers through imports, annotations, literals, calls and inferred
   carriers, including under namespace/parameter shadowing. Nominal identities name
   defining files; never retag across providers. Project path spellings must not
@@ -33,7 +33,7 @@ JS stages per-unit CommonJS artifacts/maps; LuaJIT/JVM/LLVM stage one project ar
 LLVM adds the closed runtime set without sidecars/tools. No retry, purpose flag or
 AST fallback selects another renderer; returned paths belong to that invocation.
 
-Stage artifacts/maps/dumps/runtime/stdlib in one publication transaction. Missing
+Stage artifacts/maps/dumps/runtime in one publication transaction. Missing
 resources publish nothing. Lua includes internal deal/json.lua. Source maps/comments
 are default; --source-map selects no alternate behavior.
 

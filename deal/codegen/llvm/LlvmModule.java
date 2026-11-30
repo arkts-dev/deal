@@ -154,18 +154,6 @@ final class LlvmModule {
         functions.put("deal_class_plans_init",
             session.classPlans().initFunction());
         functions.putAll(session.classPlans().functions());
-        java.util.Set<deal.semantic.ir.StdlibFunctionId> stdlib =
-            new java.util.LinkedHashSet<>();
-        for (ModuleId module : session.modules()) {
-            for (LlvmSession.StdlibRead read : session.stdlibReads(
-                    session.unitOf(module))) {
-                stdlib.add(read.function());
-            }
-        }
-        for (deal.semantic.ir.StdlibFunctionId function : stdlib) {
-            functions.put(LlvmFunctionEmitter.stdlibThunkName(function),
-                entryEmitter.emitStdlibThunk(function));
-        }
         return functions;
     }
 

@@ -3,10 +3,6 @@
 // production backend and run its exported main:
 //   deal compile src/main.deal --backend luajit|jvm|js --output <dir>
 
-import * as math from "std/math";
-import * as strings from "std/string";
-import * as tables from "std/table";
-import * as time from "std/time";
 
 class Address {
   city: string;
@@ -89,17 +85,17 @@ function useArrays(): number {
 }
 
 function useStrings(): string {
-  let parts: string[] = strings.split("deal,v1,luajit", ",");
+  let parts: string[] = ("deal,v1,luajit").split(",");
   let joined: string = `${parts[0]}-${parts[1]}-${parts[2]}`;
-  let trimmed: string = strings.trim("  ready  ");
-  let replaced: string = strings.replace(joined, "luajit", trimmed);
-  if (!strings.startsWith(replaced, "deal")) {
+  let trimmed: string = ("  ready  ").trim();
+  let replaced: string = joined.replace("luajit", trimmed);
+  if (!replaced.startsWith("deal")) {
     fail("startsWith failed");
   }
-  if (!strings.endsWith(replaced, "ready")) {
+  if (!replaced.endsWith("ready")) {
     fail("endsWith failed");
   }
-  if (!strings.contains(replaced, "v1")) {
+  if (!replaced.includes("v1")) {
     fail("contains failed");
   }
   return replaced;
@@ -110,7 +106,7 @@ function useTables(): number {
   data.extra = true;
   data.note = null;
   let score: number = data.score as number;
-  let keys: string[] = tables.keys(data);
+  let keys: string[] = Object.keys(data);
   delete data.note;
   return score + keys.length;
 }
@@ -129,10 +125,10 @@ function useJson(): string {
 }
 
 function useMath(): number {
-  let floor: number = math.floor(3.9);
-  let ceil: number = math.ceil(3.1);
-  let root: number = math.sqrt(9.0);
-  let abs: number = math.absNumber(-5);
+  let floor: number = Math.floor(3.9);
+  let ceil: number = Math.ceil(3.1);
+  let root: number = Math.sqrt(9.0);
+  let abs: number = Math.abs(-5);
   let min: number = 2;
   let max: number = 8;
   return floor + ceil + root + abs + min + max;

@@ -29,10 +29,8 @@ import java.util.Optional;
  * units — are never part of this set, and neither is this Java file (the closed
  * constant, not the directory listing, is the authority).</p>
  *
- * <p>The five spec-listed stdlib modules are realized by the runtime's closed
- * {@code std} operation surface, not by per-module artifacts; the spec-listed
- * {@code std/} declaration modules remain the compile-time type authority.</p>
- *
+ * <p>Builtin algorithms use the runtime's closed internal operation surface.</p>
+
  * <p><b>Package spelling.</b> The native contract pages name this authority
  * {@code deal.native.NativeRuntime}, but {@code native} is a reserved Java
  * keyword, so no Java package can carry it. The toolchain seam therefore lives

@@ -444,7 +444,7 @@ public class JsonableHelperProductionDriveTest {
                 BuiltinErrorDeclaration.synthesized(
                     built.input().modules().get(0).ast().span()),
                 java.util.Set.of(), target == Target.JVM ? Backend.JVM : Backend.LUAJIT, false,
-                DistributionHome.forManifestDirectory(project.root().toString()), stager);
+                DistributionHome.current(), stager);
             if (result.emitted()) {
                 stager.publish();
             }
@@ -1053,7 +1053,7 @@ public class JsonableHelperProductionDriveTest {
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(
             entryFile.toAbsolutePath(), project.root().resolve("out-oracle"),
             false, false, false, false, Backend.LUAJIT, Map.of(),
-            List.of(project.srcRoot()), Path.of("std").toAbsolutePath().normalize(),
+            List.of(project.srcRoot()),
             null, productionInvocation());
         boolean compiled = orchestrator.compile();
         return lower(new Compilation(compiled, List.of(), orchestrator.checkedProject(),
@@ -1757,8 +1757,7 @@ public class JsonableHelperProductionDriveTest {
                         Map.of(), BuiltinErrorDeclaration.synthesized(
                             built.input().modules().get(0).ast().span()),
                         java.util.Set.of(), target == Target.JVM ? Backend.JVM : Backend.LUAJIT, false,
-                        DistributionHome.forManifestDirectory(
-                            project.root().toString()), stager);
+                        DistributionHome.current(), stager);
                     staged = new ArrayList<>(stager.stagedSet().relativePaths());
                 } finally {
                     stager.discard();

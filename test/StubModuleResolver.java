@@ -7,7 +7,6 @@ import deal.ast.StatementNode;
 import deal.checker.ModuleResolver;
 import deal.checker.Symbol;
 import deal.identity.CanonicalModuleIdentity;
-import deal.module.StdlibModuleResolver;
 import deal.types.Type;
 
 import java.io.IOException;
@@ -28,8 +27,7 @@ final class StubModuleResolver implements ModuleResolver {
     private final Map<String, Symbol.ClassSymbol> classSymbols = new HashMap<>();
 
     StubModuleResolver() {
-        modules.putAll(StdlibModuleResolver.stdlibExports(
-            Path.of("std").toAbsolutePath().normalize().toString()));
+
     }
 
     /**
@@ -118,15 +116,7 @@ final class StubModuleResolver implements ModuleResolver {
         Path runtimeDir = dir.resolve("deal");
         Files.createDirectories(runtimeDir);
         Files.copy(Path.of("deal/runtime.js"), runtimeDir.resolve("runtime.js"));
-        Path stdDir = dir.resolve("std");
-        Files.createDirectories(stdDir);
-        for (String stdlibModule : StdlibModuleResolver.SPEC_STDLIB_MODULES) {
-            Path source = Path.of(stdlibModule + ".js");
-            if (Files.exists(source)) {
-                Files.copy(source, stdDir.resolve(
-                    stdlibModule.substring(4) + ".js"));
-            }
-        }
+
     }
 
     static String buildJsRunner(ProgramNode program) {

@@ -1,15 +1,15 @@
 // @spec: Runtime execution model
-// @description: Corner-case subject unicode-combining-length — Combining sequence is two scalars (not grapheme), no normalization to precomposed character. (basis: String is sequence of Unicode scalar values; std/string scalar positions; for-of)
+// @description: Corner-case subject unicode-combining-length — Combining sequence is two scalars (not grapheme), no normalization to precomposed character. (basis: String is sequence of Unicode scalar values; string UTF-16 positions; for-of)
 // @expected: runtime-ok
 // @features: v1.2, runtime, corner-case
 
-import * as c from "std/console";
-import * as s from "std/string";
+
+
 export function main(): void {
  let decomposed: string = "é"; let composed: string = "é";
- if(s.length(decomposed) !== 2 || s.length(composed) !== 1 || decomposed === composed) {throw {name:"SCALAR_LENGTH",message:"normalization or code-unit length"};}
+ if((decomposed).length !== 2 || (composed).length !== 1 || decomposed === composed) {throw {name:"SCALAR_LENGTH",message:"normalization or code-unit length"};}
  let pieces: string = ""; let count: number = 0;
  for(let x of decomposed) {pieces = pieces + x; count = count + 1;}
- if(count !== 2 || pieces !== decomposed || s.substring(decomposed,1,2) !== "́") {throw {name:"COMBINING_ITERATION_SLICE",message:"combining mark iteration"};}
- c.log("unicode-combining-length"); return ;
+ if(count !== 2 || pieces !== decomposed || (decomposed).substring(1,2) !== "́") {throw {name:"COMBINING_ITERATION_SLICE",message:"combining mark iteration"};}
+ console.log("unicode-combining-length"); return ;
 }

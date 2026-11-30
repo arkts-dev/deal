@@ -196,8 +196,7 @@ public final class NativeCompiler {
      * @return the number of deployment files written
      */
     public static int deployDeploymentSet(Path root) throws IOException {
-        DistributionHome home = DistributionHome.forManifestDirectory(
-            root.toAbsolutePath().normalize().toString());
+        DistributionHome home = DistributionHome.current();
         List<NativeRuntime.DeploymentFile> files = NativeRuntime.resolve(home);
         int written = 0;
         for (NativeRuntime.DeploymentFile file : files) {

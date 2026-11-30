@@ -91,19 +91,15 @@ public final class CompilationOrchestrator {
      * production constructor consumes the context published by
      * {@link ProjectLocator}; the test-only isolated-phase constructors
      * synthesize one from their legacy inputs. The context is the single
-     * authority for module roots, externals declarations, the stdlib
-     * surface, the output path, and the private deployment identity —
-     * the legacy {@code moduleRoots}/{@code stdlibDir} fields and the
-     * {@code externalsDeclarations}/{@code externalsModulePaths} maps
-     * are gone.
+     * authority for module roots, externals declarations, output and deployment
+     * identity.
      */
     private final ProjectContext context;
     /**
      * The T6 source resolver over {@link #context}: every import — and
      * the entry file via {@link SourceModuleResolver#resolveEntryFile} —
      * resolves through its pinned rules (importer-relative first,
-     * externals declaration authority, configured roots then the pinned
-     * stdlib surface, the five-module filter, file-keyed E2009; no CWD
+     * externals declaration authority, configured roots, file-keyed E2009; no CWD
      * module fallback), and every successfully resolved source receives
      * one private {@link SourceModuleLocation}.
      */
@@ -197,7 +193,7 @@ public final class CompilationOrchestrator {
      * The transactional whole-project publication stager of the running
      * {@link #compile()} call (design source
      * {@code whole-project-artifact-publication} D1-D6): every output
-     * byte — phase-4 module artifacts, the runtime/stdlib deployment
+     * byte — phase-4 module artifacts, the runtime deployment
      * copies, the IR dumps, and the source-map sidecars — is staged
      * into its per-invocation staging tree and atomically swapped into
      * the live output root by the publish step; nothing writes the live
@@ -266,8 +262,7 @@ public final class CompilationOrchestrator {
         this.verbose = verbose;
         this.dumpIr = dumpIr;
         this.diagnosticsJsonPath = diagnosticsJsonPath;
-        this.distributionHome = DistributionHome.forManifestDirectory(
-            context.manifestDirectory());
+        this.distributionHome = DistributionHome.current();
         this.sourceResolver = new SourceModuleResolver(context);
         this.identityAssembly = new ModuleIdentityAssembly(context);
     }
@@ -276,7 +271,7 @@ public final class CompilationOrchestrator {
      * Test-only isolated-phase constructor (parent D10: isolated phase
      * APIs may omit {@link ProjectContext}; CLI, the production
      * orchestrator path, and project-level conformance may not). The
-     * legacy inputs — explicit module roots, a stdlib-directory hint,
+     * isolated inputs — explicit module roots,
      * an externals declarations map (raw import specifier → declaration
      * path text), the backend, and the output root — are synthesized
      * into an internal {@link ProjectContext} so every compilation still
@@ -286,27 +281,27 @@ public final class CompilationOrchestrator {
      */
     public CompilationOrchestrator(Path entryFile, Path outputRoot, boolean verbose,
                                     Map<String, String> externalsDeclarations,
-                                    List<Path> moduleRoots, Path stdlibDir) {
+                                    List<Path> moduleRoots) {
         this(entryFile, outputRoot, verbose, false, false, Backend.LUAJIT,
-            externalsDeclarations, moduleRoots, stdlibDir);
+            externalsDeclarations, moduleRoots);
     }
 
     /** Test-only isolated-phase overload; see the 6-argument form. */
     public CompilationOrchestrator(Path entryFile, Path outputRoot, boolean verbose,
                                     boolean dumpIr,
                                     Map<String, String> externalsDeclarations,
-                                    List<Path> moduleRoots, Path stdlibDir) {
+                                    List<Path> moduleRoots) {
         this(entryFile, outputRoot, verbose, dumpIr, false, Backend.LUAJIT,
-            externalsDeclarations, moduleRoots, stdlibDir);
+            externalsDeclarations, moduleRoots);
     }
 
     /** Test-only isolated-phase overload; see the 6-argument form. */
     public CompilationOrchestrator(Path entryFile, Path outputRoot, boolean verbose,
                                     boolean dumpIr, boolean sourceMap,
                                     Map<String, String> externalsDeclarations,
-                                    List<Path> moduleRoots, Path stdlibDir) {
+                                    List<Path> moduleRoots) {
         this(entryFile, outputRoot, verbose, dumpIr, sourceMap, Backend.LUAJIT,
-            externalsDeclarations, moduleRoots, stdlibDir);
+            externalsDeclarations, moduleRoots);
     }
 
     /**
@@ -319,9 +314,9 @@ public final class CompilationOrchestrator {
     public CompilationOrchestrator(Path entryFile, Path outputRoot, boolean verbose,
                                     boolean dumpIr, boolean sourceMap, Backend backend,
                                     Map<String, String> externalsDeclarations,
-                                    List<Path> moduleRoots, Path stdlibDir) {
+                                    List<Path> moduleRoots) {
         this(entryFile, outputRoot, verbose, dumpIr, sourceMap, sourceMap,
-            backend, externalsDeclarations, moduleRoots, stdlibDir);
+            backend, externalsDeclarations, moduleRoots);
     }
 
     /**
@@ -335,10 +330,10 @@ public final class CompilationOrchestrator {
                                     boolean dumpIr, boolean sourceMap,
                                     boolean sourceMapExplicit, Backend backend,
                                     Map<String, String> externalsDeclarations,
-                                    List<Path> moduleRoots, Path stdlibDir) {
+                                    List<Path> moduleRoots) {
         this(entryFile, outputRoot, verbose, dumpIr, sourceMap,
             sourceMapExplicit, backend, externalsDeclarations, moduleRoots,
-            stdlibDir, null, defaultInvocation());
+            null, defaultInvocation());
     }
 
     /**
@@ -356,21 +351,20 @@ public final class CompilationOrchestrator {
                                     boolean dumpIr, boolean sourceMap,
                                     boolean sourceMapExplicit, Backend backend,
                                     Map<String, String> externalsDeclarations,
-                                    List<Path> moduleRoots, Path stdlibDir,
+                                    List<Path> moduleRoots,
                                     Path diagnosticsJsonPath,
                                     CompilerInvocation invocation) {
         this.invocation = java.util.Objects.requireNonNull(invocation,
             "invocation must not be null");
         this.context = synthesizeContext(entryFile, outputRoot, backend,
-            externalsDeclarations, moduleRoots, stdlibDir);
+            externalsDeclarations, moduleRoots);
         this.backend = backend;
         this.entryFile = entryFile.toAbsolutePath().normalize();
         this.outputRoot = outputRoot.toAbsolutePath().normalize();
         this.verbose = verbose;
         this.dumpIr = dumpIr;
         this.diagnosticsJsonPath = diagnosticsJsonPath;
-        this.distributionHome = DistributionHome.forManifestDirectory(
-            context.manifestDirectory());
+        this.distributionHome = DistributionHome.current();
         this.sourceResolver = new SourceModuleResolver(context);
         this.identityAssembly = new ModuleIdentityAssembly(context);
     }
@@ -404,17 +398,14 @@ public final class CompilationOrchestrator {
      * root's absolute path components (test setups have no manifest
      * spelling); the externals declarations map becomes
      * {@link ExternalEntry} records with normalized declaration paths;
-     * the stdlib surface is probed (stdlib-directory hint first, then the
-     * entry directory, then the process CWD) and the five spec-listed
-     * declaration files under the surface are canonicalized; the output
-     * is classified from the given output root; and the private
+     * output is classified from the given output root; and the private
      * deployment identity is a deterministic synthetic value over the
      * entry directory (test-only compilations carry no manifest bytes).
      * Deterministic for unchanged inputs.
      */
     private static ProjectContext synthesizeContext(Path entryFile, Path outputRoot,
             Backend backend, Map<String, String> externalsDeclarations,
-            List<Path> moduleRoots, Path stdlibDir) {
+            List<Path> moduleRoots) {
         Path entryDir = entryFile.toAbsolutePath().normalize().getParent();
         String entryDirText = entryDir.toString();
 
@@ -429,10 +420,6 @@ public final class CompilationOrchestrator {
             roots.add(new ConfiguredModuleRoot(
                 configuredRootTextOf(Path.of(absolute)), absolute, null));
         }
-
-        String surface = probeLegacySurface(stdlibDir, entryDir);
-        List<String> stdlibDeclarationFiles =
-            ProjectLocator.resolveStdlibDeclarationFiles(surface);
 
         Map<String, ExternalEntry> externals = new LinkedHashMap<>();
         if (externalsDeclarations != null) {
@@ -466,8 +453,6 @@ public final class CompilationOrchestrator {
             backend.cliName(),
             externals,
             ProjectLocator.LANGUAGE_VERSION,
-            surface,
-            stdlibDeclarationFiles,
             syntheticDeploymentIdentity(entryDir));
     }
 
@@ -475,30 +460,6 @@ public final class CompilationOrchestrator {
         Path fileName = absoluteRoot.getFileName();
         return fileName == null || fileName.toString().isEmpty()
             ? "project" : fileName.toString();
-    }
-
-    /**
-     * The legacy stdlib-surface probe of a synthesized context: the
-     * stdlib-directory hint (the legacy "parent of std/" value) first,
-     * then {@code <entryDirectory>/std}, then the process-CWD
-     * {@code std} directory; absence is a value (null), never an error.
-     * The returned path is fully symlink-resolved when present.
-     */
-    private static String probeLegacySurface(Path stdlibDir, Path entryDir) {
-        Optional<Path> hinted = ProtectedPathOps.probeDirectory(
-            stdlibDir == null ? entryDir.resolve("std")
-                : stdlibDir.resolve("std"));
-        if (hinted.isPresent()) {
-            return hinted.get().toString();
-        }
-        Optional<Path> local = ProtectedPathOps.probeDirectory(
-            entryDir.resolve("std"));
-        if (local.isPresent()) {
-            return local.get().toString();
-        }
-        Optional<Path> distribution = ProtectedPathOps.probeDirectory(
-            Path.of("").toAbsolutePath().resolve("std"));
-        return distribution.map(Path::toString).orElse(null);
     }
 
     /**
@@ -932,7 +893,7 @@ public final class CompilationOrchestrator {
             // The internal module name derives from the T5/T6
             // classification: the dotted root-relative path for a
             // ProjectModule, the externals raw specifier with '/' → '.',
-            // the pinned stdlib module name, and the private
+            // and the private
             // deploymentModuleId for an unclassified source (the lossy
             // computeModulePath dotted fallbacks are retired).
             ModuleInfo info = new ModuleInfo(sourcePath,
@@ -943,8 +904,7 @@ public final class CompilationOrchestrator {
 
             // T7 class-declaration gate (rule (d)): a class in a source
             // with no public module identity — an out-of-root relative
-            // source, a rooted non-externals .d.deal, or a non-spec
-            // .d.deal inside the std directory — is E2010 at the class
+            // source or a rooted non-externals .d.deal — is E2010 at the class
             // name span unconditionally at the declaration, before any
             // class/export/default metadata or artifact is
             // published. Run only for a cleanly parsed module so partial
@@ -970,8 +930,7 @@ public final class CompilationOrchestrator {
 
             // Process imports for discovery through the T6 resolver's
             // pinned rules (importer-relative first, externals authority,
-            // configured roots then the pinned stdlib surface, the
-            // five-module filter, file-keyed E2009; no CWD fallback). A
+            // configured roots, file-keyed E2009; no CWD fallback). A
             // failed resolution merges its E2003/E2009 at the import
             // span and fails the compile; a resolved source queues its
             // lexical path and publishes its location once.
@@ -1014,9 +973,8 @@ public final class CompilationOrchestrator {
     /**
      * The internal module name of a published source location, derived
      * from its T5/T6 classification (never the lossy
-     * {@code computeModulePath} dotted path): {@code std.<module>} for a
-     * {@code BuiltinModule} source (pinned module order), the externals
-     * raw import specifier with {@code /} → {@code .} for an
+     * {@code computeModulePath} dotted path): the externals raw import
+     * specifier with {@code /} → {@code .} for an
      * {@code ExternalModule} source (the legacy externalsModulePaths
      * behavior), the dotted root-relative path (suffix stripped) for a
      * {@code ProjectModule} source, and the private
@@ -1024,12 +982,7 @@ public final class CompilationOrchestrator {
      */
     private String modulePathFor(SourceModuleLocation location) {
         CanonicalModuleIdentity classification = location.moduleClassification();
-        if (classification instanceof CanonicalModuleIdentity.BuiltinModule) {
-            String stem = stdlibModuleStemOf(location);
-            if (stem != null) {
-                return "std." + stem;
-            }
-        } else if (classification instanceof CanonicalModuleIdentity.ExternalModule external) {
+        if (classification instanceof CanonicalModuleIdentity.ExternalModule external) {
             return external.rawImportSpecifier().replace('/', '.');
         } else if (classification instanceof CanonicalModuleIdentity.ProjectModule project) {
             Path rootPath = Path.of(
@@ -1040,42 +993,6 @@ public final class CompilationOrchestrator {
                 .replace('\\', '.');
         }
         return location.deploymentModuleId();
-    }
-
-    /**
-     * The stdlib module stem ({@code console}...{@code time}) of a
-     * {@code BuiltinModule} source: derived from the canonical resolved
-     * file's stem, restricted to the five pinned names (a partial
-     * surface — e.g. a test-only surface holding a subset of the five
-     * files — keeps the stem-to-name mapping exact; a positional list
-     * index would misname partial surfaces).
-     */
-    private String stdlibModuleStemOf(SourceModuleLocation location) {
-        Path canonicalPath = canonicalPathOf(location);
-        if (canonicalPath == null || canonicalPath.getFileName() == null) {
-            return null;
-        }
-        String name = canonicalPath.getFileName().toString();
-        if (!name.endsWith(".d.deal")) {
-            return null;
-        }
-        String stem = name.substring(0, name.length() - ".d.deal".length());
-        return ModuleIdentityResolver.SPEC_STDLIB_MODULE_NAMES.contains(stem)
-            ? stem : null;
-    }
-
-    /**
-     * The lexical absolute path of a canonical resolved-source URI
-     * (no filesystem access), or null for a non-{@code file:} URI.
-     */
-    private static Path canonicalPathOf(SourceModuleLocation location) {
-        try {
-            Path path = Path.of(URI.create(
-                location.semanticModuleIdentity().canonicalResolvedSourceUri()));
-            return path.normalize();
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
     }
 
     /**
@@ -1376,7 +1293,7 @@ public final class CompilationOrchestrator {
      * Runs the checked-project foundation after phase 3: packages the
      * orchestrator's module facts in {@code buildCheckOrder} (source
      * paths, dotted module paths, ASTs, Phase-3-corrected export maps,
-     * checked facts, the spec-stdlib classification, and the resolved
+     * checked facts and the resolved
      * imports) and hands them to {@link CheckedProjectBuilder}. Builder
      * E6005 diagnostics merge into {@link #diagnostics()} and fail the
      * compile; a failed build leaves {@link #checkedProject()} null.
@@ -1788,7 +1705,7 @@ public final class CompilationOrchestrator {
             }
         }
         return new ModuleFact(info.sourcePath, new ModuleId(info.modulePath),
-            info.isDeclarationFile, isSpecStdlibModuleInfo(info), info.rawAst,
+            info.isDeclarationFile, info.rawAst,
             info.exports != null ? info.exports : Map.of(),
             info.symbolTable, info.checkResult, imports,
             classLiteralProvidersByModulePath.getOrDefault(info.modulePath, Map.of()));
@@ -1956,7 +1873,7 @@ public final class CompilationOrchestrator {
      * the one production emission (with the project's source comments and
      * {@code .deal.map.json} sidecars, the default), and the one
      * staged production artifact set plus the target's complete
-     * runtime/stdlib deployment copies (LuaJIT and JVM stage one project
+     * runtime deployment copies (LuaJIT and JVM stage one project
      * artifact; JavaScript stages one CommonJS artifact per implementation
      * unit) — then the one project emission record
      * ({@link #semanticEmissionCount}) and the one read-only
@@ -2125,8 +2042,7 @@ public final class CompilationOrchestrator {
         List<HostDeclarationSurface.DeclarationFacts> facts =
             new ArrayList<>();
         for (ModuleInfo info : modules.values()) {
-            if (!info.isDeclarationFile || info.rawAst == null
-                    || isSpecStdlibModuleInfo(info)) {
+            if (!info.isDeclarationFile || info.rawAst == null) {
                 continue;
             }
             facts.add(declarationFactsOf(info));
@@ -2190,10 +2106,7 @@ public final class CompilationOrchestrator {
             classes);
     }
 
-    private boolean isSpecStdlibModuleInfo(ModuleInfo info) {
-        return info.location.moduleClassification()
-            instanceof CanonicalModuleIdentity.BuiltinModule;
-    }
+
 
     // =========================================================================
     // IR dump helper

@@ -3,7 +3,7 @@
 // @expected: runtime-ok
 // @features: v1.2, runtime, corner-case
 
-import * as c from "std/console";
+
 export function main(): void {
  let trace:string="";
  try {
@@ -13,5 +13,5 @@ export function main(): void {
   trace=trace+"X";
  } catch(value) {let e: Error = value as Error; if(e.name!=="SECOND" || e.message!=="two") {throw {name:"TEST_FAIL",message:"wrong outer"};} trace=trace+"C";}
  if(trace!=="ABC") {throw {name:"TEST_FAIL",message:"catch recursively handled own throw"};}
- c.log("catch-inner-throw-nearest"); return ;
+ console.log("catch-inner-throw-nearest"); return ;
 }

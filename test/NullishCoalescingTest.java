@@ -23,7 +23,7 @@ public final class NullishCoalescingTest {
             var invocation = CompilerProfileProvider.resolve(ReleaseConfiguration.CURRENT_RELEASE_STATE,
                 ReleaseConfiguration.releaseCapabilityRegistry());
             var compiler = new deal.module.CompilationOrchestrator(input, root.resolve("oracle/out"),
-                false, false, false, false, Backend.JS, Map.of(), List.of(input.getParent()), null, null, invocation);
+                false, false, false, false, Backend.JS, Map.of(), List.of(input.getParent()), null, invocation);
             if (!compiler.compile()) throw new AssertionError(compiler.diagnostics());
             var project = Objects.requireNonNull(compiler.producedProject());
             var facts = new SemanticIrValidator.ComparisonFacts(project.interfaceIndex().interfaceIndexDigest(),
@@ -112,7 +112,7 @@ public final class NullishCoalescingTest {
         Path entry = Files.createDirectories(root.resolve("oracle")).resolve("main.deal").toAbsolutePath();
         Files.writeString(entry, source.replace("export function main():void{run();}", "export function main():void{}"));
         var compiler = new deal.module.CompilationOrchestrator(entry, entry.getParent().resolve("out"),
-            false,false,false,false,Backend.JS,null,List.of(entry.getParent()),null,null,invocation);
+            false,false,false,false,Backend.JS,null,List.of(entry.getParent()),null,invocation);
         if (!compiler.compile()) throw new AssertionError(compiler.diagnostics());
         var project = compiler.producedProject();
         var facts = new SemanticIrValidator.ComparisonFacts(project.interfaceIndex().interfaceIndexDigest(),
@@ -309,7 +309,7 @@ public final class NullishCoalescingTest {
         for(var backend:List.of(Backend.JS,Backend.LUAJIT,Backend.JVM)) {
             Path out=root.resolve(backend.name());
             var compiler=new deal.module.CompilationOrchestrator(input,out,false,false,false,false,backend,Map.of(),
-                List.of(input.getParent()),null,null,invocation);
+                List.of(input.getParent()),null,invocation);
             if(!compiler.compile())throw new AssertionError(compiler.diagnostics());
             if(backend==Backend.JS) {
                 var result=BoundedProcess.runCaptured(List.of("node","-e",

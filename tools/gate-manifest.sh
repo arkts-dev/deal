@@ -86,8 +86,6 @@ TEST_MAINS=(
 luajit test_runtime_number.lua'
   'luajit|=== Running Jsonable Runtime Tests ===|luajit test_runtime_jsonable.lua'
   'node|=== Running Jsonable Runtime JS Tests ===|node test_jsonable_js.js'
-  'luajit|=== Running Standard Library Tests ===|luajit test_stdlib.lua'
-  'node|=== Running Standard Library JS Tests ===|node test_stdlib_js.js'
   'fg|=== Running Distribution Home Tier-Selection Tests (ISSUE-0457) ===|java -ea -cp build deal.test.DistributionHomeTest'
   'fg|=== Running Publication Stager Tests (ISSUE-0458) ===|java -ea -cp build deal.test.PublicationStagerTest'
   'fg|=== Running Stdlib STDLIB_CALL Lowering Tests (ISSUE-0494) ===|java -ea -cp build deal.test.StdlibCallLoweringTest'

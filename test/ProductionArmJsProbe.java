@@ -53,8 +53,7 @@ public final class ProductionArmJsProbe {
         CompilationOrchestrator fixture = new CompilationOrchestrator(
             sourceDir.resolve("app.deal"), fixtureOut, false, false, false,
             false, Backend.LUAJIT, Map.of(),
-            List.of(sourceDir.toAbsolutePath()),
-            Path.of(".").toAbsolutePath().normalize(), null,
+            List.of(sourceDir.toAbsolutePath()), null,
             productionInvocation());
         fixture.compile();
         CheckedProjectBuildResult built = fixture.checkedProject();
@@ -76,7 +75,7 @@ public final class ProductionArmJsProbe {
                     fixture.hostDeclarationSurface(), Map.of(), BuiltinErrorDeclaration.synthesized(
                         built.input().modules().get(0).ast().span()),
                     java.util.Set.of(), Backend.JS, false,
-                    DistributionHome.forManifestDirectory(projectRoot.toString()),
+                    DistributionHome.current(),
                     stager);
             System.out.println("RESULT "
                 + (result.emitted() ? "emitted" : "failed"));

@@ -1,3 +1,0 @@
-// DEAL Standard Library: std/console (declaration)
-export function log(x: string): void;
-export function error(x: string): void;

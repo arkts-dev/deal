@@ -183,7 +183,7 @@ public class UnreachableTailProductionTest {
         CheckedModuleInput input = new CheckedModuleInput(MODULE, SOURCE_ID,
             Path.of(SOURCE_ID), slice.program(), slice.checks(), List.of(), List.of(),
             CheckedModuleKind.IMPLEMENTATION);
-        ModuleFact fact = new ModuleFact(SOURCE_ID, MODULE, false, false,
+        ModuleFact fact = new ModuleFact(SOURCE_ID, MODULE, false,
             slice.program(), Map.of(), slice.symbols(), slice.checks(), List.of());
         CheckedProjectBuildResult built = CheckedProjectBuilder.build(invocation,
             MODULE, List.of(fact));

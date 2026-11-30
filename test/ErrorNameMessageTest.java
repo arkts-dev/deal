@@ -195,7 +195,7 @@ public final class ErrorNameMessageTest {
             Path entry = src.resolve("main.deal");
             Files.writeString(entry, source);
             var compiler = new deal.module.CompilationOrchestrator(entry, out, false, false, false,
-                    backend, null, List.of(src), null);
+                    backend, null, List.of(src));
             if (!compiler.compile()) throw new AssertionError(compiler.diagnostics());
             List<List<String>> launches = new ArrayList<>();
             if (backend == Backend.LLVM) {
@@ -276,7 +276,7 @@ public final class ErrorNameMessageTest {
                 Path entry = src.resolve("main.deal");
                 Files.writeString(entry, source);
                 var compiler = new deal.module.CompilationOrchestrator(entry, out, false, false, false,
-                        backend, null, List.of(src), null);
+                        backend, null, List.of(src));
                 if (!compiler.compile()) throw new AssertionError(compiler.diagnostics());
                 List<List<String>> launches = new ArrayList<>();
                 if (backend == Backend.LLVM) {
@@ -340,7 +340,7 @@ public final class ErrorNameMessageTest {
                     + "let repaired:Document=JSON.parse(\"{\\\"items\\\":[{\\\"name\\\":\\\"chosen\\\"}]}\");"
                     + "console.log(repaired.items[0].name);caught.message=\"chosen message\";throw caught;}}}");
                 var compiler = new deal.module.CompilationOrchestrator(entry, out, false, false, false,
-                    backend, null, List.of(src), null);
+                    backend, null, List.of(src));
                 if (!compiler.compile()) throw new AssertionError(compiler.diagnostics());
                 List<List<String>> launches = new ArrayList<>();
                 if (backend == Backend.LLVM) {
@@ -482,7 +482,7 @@ public final class ErrorNameMessageTest {
             var invocation=CompilerProfileProvider.resolve(ReleaseConfiguration.CURRENT_RELEASE_STATE,
                 ReleaseConfiguration.releaseCapabilityRegistry());
             var compiler=new deal.module.CompilationOrchestrator(input,root.resolve("oracle/out"),
-                false,false,false,false,Backend.JS,Map.of(),List.of(input.getParent()),null,null,invocation);
+                false,false,false,false,Backend.JS,Map.of(),List.of(input.getParent()),null,invocation);
             if(!compiler.compile()) throw new AssertionError(compiler.diagnostics());
             var project=Objects.requireNonNull(compiler.producedProject());
             var facts=new SemanticIrValidator.ComparisonFacts(project.interfaceIndex().interfaceIndexDigest(),

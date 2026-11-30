@@ -126,14 +126,14 @@ public final class LlvmCallClosureEmissionTest {
 
     /** Stdlib operations over numbers (the staged scalar surface). */
     private static final String STDLIB_SOURCE = """
-        import * as math from "std/math";
-        import * as time from "std/time";
+
+
         export function main(): void {
-          let a: number = math.floor(2.9);
-          let b: number = math.ceil(1.1);
-          let c: number = math.absNumber(0 - 4);
-          let d: number = math.sqrt(9);
-          let now: number = time.nowMillis();
+          let a: number = Math.floor(2.9);
+          let b: number = Math.ceil(1.1);
+          let c: number = Math.abs(0 - 4);
+          let d: number = Math.sqrt(9);
+          let now: number = Date.now();
           if (a === 2 && b === 2 && c === 4 && d === 3 && now > 0) {
             let observed: string = (a as unknown) as string;
             return ;
@@ -143,15 +143,15 @@ public final class LlvmCallClosureEmissionTest {
         """;
 
     /**
-     * The pinned IEEE {@code std/math.sqrt} semantics: a negative input yields
+     * The pinned IEEE {@code Math.sqrt} semantics: a negative input yields
      * NaN (the specification's v1.6 rule), so the executed {@code !==} test is
      * true and the fixture reaches its E8001 arm.
      */
     private static final String SQRT_SOURCE = """
-        import * as math from "std/math";
+
         export function main(): void {
-          let value: number = math.sqrt(0 - 1);
-          let root: number = math.sqrt(4);
+          let value: number = Math.sqrt(0 - 1);
+          let root: number = Math.sqrt(4);
           if (value !== value && root === 2) {
             let observed: string = (value as unknown) as string;
             return ;
@@ -823,13 +823,13 @@ public final class LlvmCallClosureEmissionTest {
      * with its persistent element descriptor intact (R2, R7).
      */
     private static final String STDLIB_CONTAINER_SOURCE = """
-        import * as strings from "std/string";
-        import * as table from "std/table";
+
+
 
         export function main(): void {
-          let parts: string[] = strings.split("a,b,c", ",");
+          let parts: string[] = ("a,b,c").split( ",");
           let record: Record<string, unknown> = JSON.parse("{\\"x\\":1,\\"y\\":2}");
-          let names: string[] = table.keys(record);
+          let names: string[] = Object.keys(record);
           if (parts.length === 3 && names.length === 2) {
             let observed: string = (parts.length as unknown) as string;
             return ;
@@ -873,16 +873,16 @@ public final class LlvmCallClosureEmissionTest {
     /**
      * The result-only {@code void} surface (C3, R7): a sync void body allows a
      * bare return, a dynamically dispatched call of a void function, and the
-     * {@code std/console} operations whose results are void. None of them
+     * {@code console} operations whose results are void. None of them
      * produces a data slot or exposes a void result as source data.
      */
     private static final String VOID_SOURCE = """
-        import * as c from "std/console";
+
         function tick(): void { return; }
         function counter(n: number): void { let v: number = n + 1; }
         export function main(): void {
-          c.log("void-log");
-          c.error("void-error");
+          console.log("void-log");
+          console.error("void-error");
           let f: () => void = tick;
           f();
           let g: (n: number) => void = counter;
@@ -1323,7 +1323,7 @@ public final class LlvmCallClosureEmissionTest {
             runProduct(scratch, identity, level, "adapter-counter");
         }
         Path snapshots = compileProject(scratch, "adapter-value-capture", """
-            import * as output from "std/console";
+
             class State { calls: number; }
             function one(): number { return 1; }
             function two(): number { return 2; }
@@ -1332,7 +1332,7 @@ public final class LlvmCallClosureEmissionTest {
             }
             function make(state: State): () => number {
                 state.calls = state.calls + 1;
-                output.log("factory");
+                console.log("factory");
                 return one;
             }
             export function main(): void {
@@ -1348,7 +1348,7 @@ public final class LlvmCallClosureEmissionTest {
                 check(take(source) === 1);
                 let state: State = {calls: 0};
                 let made: (ignored: number) => number = make(state);
-                output.log("after");
+                console.log("after");
                 check(state.calls === 1);
                 check(made(0) === 1);
                 check(made(0) === 1);
@@ -1359,7 +1359,7 @@ public final class LlvmCallClosureEmissionTest {
                 closure = two;
                 live = 4;
                 check(adapted(0) === 4);
-                output.log("OK");
+                console.log("OK");
                 return ;
             }
             """);
@@ -1382,7 +1382,7 @@ public final class LlvmCallClosureEmissionTest {
      * and keeps the extracted value's identity (C6/R4).
      */
     private static final String ASSERTION_SOURCE = """
-        import * as strings from "std/string";
+
         function one(n: number): number { return n + 1; }
         export function main(): void {
           let a: (n: number) => number = one;
@@ -1392,7 +1392,7 @@ public final class LlvmCallClosureEmissionTest {
           let text: unknown = "hello";
           let nullish: string | null = text as string | null;
           if (nullish !== null) {
-            let length: number = strings.length(nullish);
+            let length: number = (nullish).length;
             if (applied === 3 && length === 5) {
               let observed: string = (applied as unknown) as string;
             }

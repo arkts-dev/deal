@@ -1,4 +1,4 @@
-import * as math from "std/math";
+
 // @spec: Control flow — Runtime errors in loops
 // @description: Runtime error inside while loop propagates with its error code
 // @expected: runtime-error E8002

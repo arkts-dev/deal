@@ -4,7 +4,7 @@
 // @features: stdlib, json, number
 
 
-import * as str from "std/string";
+
 
 function value(text: string): number {
   let parsed: Record<string, unknown> = JSON.parse(text);
@@ -34,7 +34,7 @@ export function main(): void {
   let z: number = t.z as number;
   if (1 / z !== -1 / 0) { throw {name: "TEST_FAIL", message: "parse lost negative zero"}; }
   let s: string = JSON.stringify(t) as string;
-  if (!str.contains(s, "\"z\":0") || str.contains(s, "-0")) {
+  if (!(s).includes( "\"z\":0") || (s).includes( "-0")) {
     throw {name: "TEST_FAIL", message: "stringify must normalize negative zero"};
   }
   roundtrip("{\"v\":-2147483649}", -2147483649);

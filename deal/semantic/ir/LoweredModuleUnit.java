@@ -33,7 +33,7 @@ import java.util.Set;
  * {@link ExecutableLoweredProject} (validator-checked). The
  * {@code constructCoverage} fact is recorded at lowering start by the unit
  * producer from the module's manifest reachable-construct rows and is
- * consumed by R-COVERAGE; the {@code std/time.nowMillis} row is an
+ * consumed by R-COVERAGE; the {@code Date.now} row is an
  * ordinary key since K7 (its produced {@code STDLIB_CALL}/boundary ops
  * evidence it).</p>
  *

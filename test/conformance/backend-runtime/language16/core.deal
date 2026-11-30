@@ -4,8 +4,8 @@
 // @features: unknown, nullish, assertions, async, json
 
 
-import * as strings from "std/string";
-import * as tables from "std/table";
+
+
 class Box { value?: string; }
 class CallbackBox { callback: (n: number, unused: number) => number; }
 class JsonNode { first: boolean; next?: unknown; tail: string | null; }
@@ -19,6 +19,14 @@ function lengthAdapted(f: (text: string, extra: number) => number): number {
 function tick(): void { return; }
 function fall(): void {}
 function hide(value:unknown):unknown{return value;}
+function persistentStrings(values: string[]): void {
+  let raw: unknown = hide(values);
+  if ((raw as string[]) !== values) { throw {name: "FAIL", message: "string array assertion identity"}; }
+  let rejected: boolean = false;
+  try { let widened = raw as unknown[]; }
+  catch (e) { if (e instanceof Error) { rejected = e.name === "E8001"; } }
+  if (!rejected) { throw {name: "FAIL", message: "persistent string array descriptor"}; }
+}
 async function asyncTick(): Promise<void> { return; }
 async function asyncCheck(): Promise<void> { await asyncTick(); }
 async function arrayTick(): Promise<unknown> {
@@ -47,6 +55,13 @@ export function exportedNode(): unknown {
 }
 
 export function main(): void {
+  persistentStrings("a,b".split(","));
+  persistentStrings("".split(","));
+  persistentStrings("ab".split(""));
+  persistentStrings(Object.keys({a: true}));
+  persistentStrings(Object.keys({}));
+  let callable: unknown = hide(textLength);
+  if ((callable as (text: string) => number) !== textLength) { throw {name: "FAIL", message: "function assertion identity"}; }
   tick();
   fall();
   let node: JsonNode = {tail: null, first: true};
@@ -66,7 +81,7 @@ export function main(): void {
     deepNode = {tail: null, first: true, next: deepNode};
     depth = depth + 1;
   }
-  if (strings.split(JSON.stringify(deepNode) as string, "\"first\":true").length !== 602) { throw {name: "FAIL", message: "deep class JSON frames"}; }
+  if ((JSON.stringify(deepNode) as string).split( "\"first\":true").length !== 602) { throw {name: "FAIL", message: "deep class JSON frames"}; }
   let error: Error = {message: "m", name: "C"};
   try { throw error; } catch (e) {
     if ((JSON.stringify(e) as string) !== "{\"name\":\"C\",\"message\":\"m\"}") { throw {name: "FAIL", message: "Error JSON declared fields"}; }
@@ -105,10 +120,10 @@ export function main(): void {
   if (recordOriginal(27) !== 27) { throw {name: "FAIL", message: "record member assignment RHS type"}; }
   let recordIndexOriginal = (record["callback"] = narrow);
   if (recordIndexOriginal(28) !== 28) { throw {name: "FAIL", message: "record index assignment RHS type"}; }
-  let adaptedLength = lengthAdapted(strings.length);
-  if (adaptedLength !== 8) { throw {name: "FAIL", message: "stdlib adapter return"}; }
-  let lengthWide: (text: string, extra: number) => number = strings.length;
-  if (lengthWide("{\"n\":43}", 99) !== 8) { throw {name: "FAIL", message: "stdlib adapter callee"}; }
+  let adaptedLength = lengthAdapted(textLength);
+  if (adaptedLength !== 8) { throw {name: "FAIL", message: "declared function adapter return"}; }
+  let lengthWide: (text: string, extra: number) => number = textLength;
+  if (lengthWide("{\"n\":43}", 99) !== 8) { throw {name: "FAIL", message: "declared function adapter callee"}; }
   let recordBox: RecordBox = { data: record };
   if (recordBox.data !== record) { throw {name: "FAIL", message: "Record field identity"}; }
   let decodedRecord: RecordBox = JSON.parse("{\"data\":{\"n\":42}}");
@@ -232,12 +247,12 @@ export function main(): void {
   try { let invalidNested = decodedStrings as number[]; }
   catch (e) { if (e instanceof Error) { decodedStringsRejected = e.name === "E8001"; } }
   if (!decodedStringsRejected) { throw {name: "FAIL", message: "decoded nested array descriptor"}; }
-  let splitValues: string[] = strings.split("a,b", ",");
+  let splitValues: string[] = ("a,b").split( ",");
   let splitOpaque: unknown = hide(splitValues);
   let splitRejected: boolean = false;
   try { let widenedSplit = splitOpaque as unknown[]; } catch (e) { if (e instanceof Error) { splitRejected = true; } }
   if (!splitRejected) { throw {name: "FAIL", message: "split persistent descriptor"}; }
-  let keyValues: string[] = tables.keys({a: true});
+  let keyValues: string[] = Object.keys({a: true});
   let keyOpaque: unknown = hide(keyValues);
   let keysRejected: boolean = false;
   try { let widenedKeys = keyOpaque as unknown[]; } catch (e) { if (e instanceof Error) { keysRejected = true; } }
@@ -289,3 +304,5 @@ export function main(): void {
   if (callbackBox.callback(25, 26) !== 25) { throw {name: "FAIL", message: "field stored adapter retains RHS"}; }
   return ;
 }
+
+function textLength(text: string): number { return text.length; }

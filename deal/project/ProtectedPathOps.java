@@ -338,42 +338,6 @@ public final class ProtectedPathOps {
     }
 
     // =========================================================================
-    // Probe: stdlib surface directory (absence is a value)
-    // =========================================================================
-
-    /**
-     * Probes the stdlib-surface directory class: the directory is resolved
-     * through symlinks when present, and absence is a plain value —
-     * {@link Optional#empty()} — never a failure.
-     *
-     * <p>The probe has no failure mode by design: its input is constructed
-     * from already-protected paths ({@code <manifestDirectory>/std} or
-     * {@code <processCWD>/std}), a {@link Path} cannot carry a NUL
-     * component, and every condition that is not a resolvable directory
-     * (absent path, regular file, dangling symlink, unreadable probe) is
-     * the single {@link Optional#empty()} result. This method never
-     * throws.</p>
-     *
-     */
-    public static Optional<Path> probeDirectory(Path directory) {
-        if (directory == null) {
-            return Optional.empty();
-        }
-        Path absolute = directory.isAbsolute()
-            ? directory.normalize()
-            : directory.toAbsolutePath().normalize();
-        if (!isExistingDirectory(absolute)) {
-            return Optional.empty();
-        }
-        try {
-            Path real = absolute.toRealPath();
-            return isExistingDirectory(real) ? Optional.of(real) : Optional.empty();
-        } catch (IOException | SecurityException e) {
-            return Optional.empty();
-        }
-    }
-
-    // =========================================================================
     // URI derivation
     // =========================================================================
 

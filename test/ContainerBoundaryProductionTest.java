@@ -274,8 +274,7 @@ public class ContainerBoundaryProductionTest {
         Map<String, String> externals = null;
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(
             entry.toAbsolutePath(), root.resolve("out"), false, false, false, false,
-            Backend.LUAJIT, externals, List.of(root.toAbsolutePath()),
-            Path.of("std").toAbsolutePath().normalize(), null, productionInvocation());
+            Backend.LUAJIT, externals, List.of(root.toAbsolutePath()), null, productionInvocation());
         boolean compiled = orchestrator.compile();
         check(compiled, fixture.what() + ": the production orchestrator compiles "
             + "the project: " + orchestrator.diagnostics());
@@ -450,16 +449,16 @@ public class ContainerBoundaryProductionTest {
         """;
 
     /**
-     * The {@code STRING_SPLIT} control: the array {@code std/string.split}
+     * The {@code STRING_SPLIT} control: the array {@code string.split}
      * returns is not a decode result, so its nested element keeps the landed
      * unmarked {@code array} token (B3: the {@code STRING_SPLIT} result is
      * unmarked).
      */
     private static final String SPLIT_NESTED_SOURCE = """
-        import * as strings from "std/string";
+
 
         export function main(): void {
-          let parts: string[] = strings.split("a,b", ",");
+          let parts: string[] = ("a,b").split( ",");
           let slots: Record<string, unknown>[][] = [[]];
           mutation.replaceFirst({slots: slots}, {value: [parts]});
           let xs: Record<string, unknown>[][] = [slots[0]];
@@ -468,17 +467,17 @@ public class ContainerBoundaryProductionTest {
         """;
 
     /**
-     * The {@code TABLE_KEYS} control: the array {@code std/table.keys}
+     * The {@code TABLE_KEYS} control: the array {@code Object.keys}
      * returns is not a decode result, so its nested element keeps the landed
      * unmarked {@code array} token (B3: the {@code TABLE_KEYS} result is
      * unmarked).
      */
     private static final String KEYS_NESTED_SOURCE = """
-        import * as tables from "std/table";
+
 
         export function main(): void {
           let t: Record<string, unknown> = { a: 1 };
-          let ks: string[] = tables.keys(t);
+          let ks: string[] = Object.keys(t);
           let slots: Record<string, unknown>[][] = [[]];
           mutation.replaceFirst({slots: slots}, {value: [ks]});
           let xs: Record<string, unknown>[][] = [slots[0]];
@@ -548,11 +547,11 @@ public class ContainerBoundaryProductionTest {
      */
     private static final String DECODED_ADMISSION_SOURCE = """
 
-        import * as tables from "std/table";
+
 
         export function main(): void {
           let t: Record<string, unknown> = JSON.parse("{\\"values\\":[[1.0,2.0]]}");
-          let ks: string[] = tables.keys(t.values as Record<string, unknown>);
+          let ks: string[] = Object.keys(t.values as Record<string, unknown>);
           return ;
         }
         """;
@@ -1177,7 +1176,7 @@ public class ContainerBoundaryProductionTest {
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(
             src.resolve("main.deal").toAbsolutePath(), root.resolve("out"), false,
             false, false, false, Backend.LUAJIT, externals,
-            List.of(src.toAbsolutePath()), Path.of("std").toAbsolutePath().normalize(),
+            List.of(src.toAbsolutePath()),
             null, productionInvocation());
         boolean compiled = orchestrator.compile();
         check(compiled, "the focused program compiles through the release-owned "
@@ -1288,8 +1287,7 @@ public class ContainerBoundaryProductionTest {
             String artifact) throws Exception {
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(
             src.resolve("main.deal").toAbsolutePath(), root.resolve("out"), false,
-            false, false, false, backend, null, List.of(src.toAbsolutePath()),
-            Path.of("std").toAbsolutePath().normalize(), null, productionInvocation());
+            false, false, false, backend, null, List.of(src.toAbsolutePath()), null, productionInvocation());
         boolean compiled = orchestrator.compile();
         check(compiled, "the determinism compile (" + backend + ") succeeds: "
             + orchestrator.diagnostics());
@@ -1321,8 +1319,7 @@ public class ContainerBoundaryProductionTest {
                     StandardCharsets.UTF_8);
                 CompilationOrchestrator orchestrator = new CompilationOrchestrator(
                     src.resolve("main.deal").toAbsolutePath(), out, false, false,
-                    false, false, backend, null, List.of(src.toAbsolutePath()),
-                    Path.of("std").toAbsolutePath().normalize(), null,
+                    false, false, backend, null, List.of(src.toAbsolutePath()), null,
                     productionInvocation());
                 boolean compiled = orchestrator.compile();
                 check(!compiled, "the unrealized-construct seed fails closed on "
@@ -1523,15 +1520,6 @@ public class ContainerBoundaryProductionTest {
         Files.createDirectories(runtimeTarget.getParent());
         Files.copy(Path.of("deal", "runtime.lua"), runtimeTarget);
         Files.copy(Path.of("deal", "json.lua"), runtimeTarget.resolveSibling("json.lua"));
-        Path stdTarget = workspace.resolve("std");
-        Files.createDirectories(stdTarget);
-        try (var listing = Files.list(Path.of("std"))) {
-            for (Path file : listing.sorted().toList()) {
-                if (file.getFileName().toString().endsWith(".lua")) {
-                    Files.copy(file, stdTarget.resolve(file.getFileName()));
-                }
-            }
-        }
     }
 
     private record PreparedJvm(Path classes, String probeName, String className) {
@@ -1720,20 +1708,20 @@ public class ContainerBoundaryProductionTest {
 
     /** A runtime-ok program that prints one unexpected stdout line. */
     private static final String EXTRA_STDOUT_SOURCE = """
-        import * as output from "std/console";
+
 
         export function main(): void {
-          output.log("UNEXPECTED_STDOUT");
+          console.log("UNEXPECTED_STDOUT");
           return ;
         }
         """;
 
     /** A runtime-ok program that prints one unexpected stderr line. */
     private static final String EXTRA_STDERR_SOURCE = """
-        import * as output from "std/console";
+
 
         export function main(): void {
-          output.error("UNEXPECTED_STDERR");
+          console.error("UNEXPECTED_STDERR");
           return ;
         }
         """;

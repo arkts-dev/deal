@@ -3,7 +3,7 @@
 // @expected: runtime-ok
 // @features: runtime, construction, aliasing, closures, host-abi
 
-import * as c from "std/console";
+
 import * as state from "host/retained_default";
 
 function shared(xs: number[]): () => number[] {
@@ -65,6 +65,6 @@ export function main(): void {
   if (!failed || state.calls() !== 5 || target !== originalTarget || target.xs !== supplied) {
     throw { name: "DEFAULT_FAILURE", message: "the failing producer retried, lost effects or published a partial target" };
   }
-  c.log("default-call-shared-reference");
+  console.log("default-call-shared-reference");
   return ;
 }

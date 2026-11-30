@@ -81,13 +81,9 @@ import java.util.stream.Stream;
  * publish start</b>; otherwise it removes the stale trees. The current
  * invocation's own stage tree is excluded by name.</p>
  *
- * <p><b>Distribution copies (D6).</b> The runtime and stdlib deployment
- * copies resolve through {@link DistributionHome} in the pinned
- * three-tier order — project-local surface first, then the language
- * distribution (classpath resources, then the {@code DEAL_HOME}
- * filesystem layout), then the checkout CWD dev fallback — so the
- * transactional set is content-correct outside the checkout and a
- * project-local {@code std/} override always stages its own bytes.</p>
+ * <p>Runtime copies resolve through {@link DistributionHome}: classpath
+ * resources, distribution home, then checkout fallback. They stage in the
+ * same transaction as generated artifacts.</p>
  */
 public final class PublicationStager implements AutoCloseable {
 
@@ -342,33 +338,6 @@ public final class PublicationStager implements AutoCloseable {
         }
         try (InputStream in = source.get().open()) {
             stage(runtimeFileName, in.readAllBytes());
-        }
-        return source;
-    }
-
-    /**
-     * Stages one spec-listed stdlib implementation copy
-     * ({@code std/<moduleName>.<extension>}) resolved through
-     * {@link DistributionHome} in the pinned order — project-local
-     * surface first, then the language distribution, then the checkout
-     * CWD dev fallback (D6) — so a project-local {@code std/} override
-     * always stages its own bytes.
-     *
-     */
-    public Optional<DistributionHome.ResolvedSource> stageStdlibCopy(
-            String moduleName, String extension, DistributionHome home)
-            throws IOException {
-        Objects.requireNonNull(moduleName, "moduleName");
-        Objects.requireNonNull(extension, "extension");
-        Objects.requireNonNull(home, "home");
-        Optional<DistributionHome.ResolvedSource> source =
-            home.resolveStdlibImplementation(moduleName, extension);
-        if (source.isEmpty()) {
-            return Optional.empty();
-        }
-        String relativePath = "std/" + moduleName + "." + extension;
-        try (InputStream in = source.get().open()) {
-            stage(relativePath, in.readAllBytes());
         }
         return source;
     }

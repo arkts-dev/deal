@@ -3,14 +3,14 @@
 // @expected: runtime-error E8001
 // @features: source-location, stdlib, runtime-errors
 
-import * as str from "std/string";
+
 
 export function test_source_stdlib_error(): number {
   let text: string | null = "ok";
   let clear: () => void = function(): void { text = null; };
   if (text !== null) {
     clear();
-    return str.length(text);
+    return (text).length;
   }
   throw { name: "TEST_FAIL", message: "refined stdlib branch skipped" };
 }

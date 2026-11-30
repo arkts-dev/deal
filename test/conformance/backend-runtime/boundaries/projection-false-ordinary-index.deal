@@ -2,7 +2,7 @@
 // @description: projection-False-ordinary-index
 // @expected: runtime-ok
 // @features: boundary-validation
-import * as printer from "std/console";
+
 import * as host from "host/probe";
 
-export function main():void{let a:unknown[]=[1,2];host.f(a);let n=a[0] as number;if(n===9){printer.log("LIVE");}else{printer.log("STALE");}return ;}
+export function main():void{let a:unknown[]=[1,2];host.f(a);let n=a[0] as number;if(n===9){console.log("LIVE");}else{console.log("STALE");}return ;}

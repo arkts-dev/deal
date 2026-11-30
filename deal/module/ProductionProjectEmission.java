@@ -282,8 +282,7 @@ public final class ProductionProjectEmission {
 
         // (5) The complete LuaJIT deployment copies, staged from the
         // resolved distribution surface after the one project artifact. A
-        // missing runtime or a missing spec-listed stdlib implementation
-        // is missing required deployment content: the pinned E6000 with
+        // missing runtime is missing required deployment content: E6000 with
         // nothing published. The JVM target stages no deployment copy.
         if (backend == Backend.LUAJIT) {
             Optional<CompilerDiagnostic> deployment =
@@ -308,7 +307,7 @@ public final class ProductionProjectEmission {
      * in the existing exclusive-root transaction — one artifact per
      * implementation unit at its own {@code moduleId.path().replace('.',
      * '/') + ".js"} path, that module's own version-1 {@code .deal.map.json}
-     * sidecar, and the complete JavaScript runtime and stdlib deployment
+     * sidecar, and the JavaScript runtime deployment
      * copies.
      *
      * <p>{@code Result.artifactRelativePath} names the entry module's own
@@ -362,9 +361,8 @@ public final class ProductionProjectEmission {
             }
         }
 
-        // The complete JavaScript deployment copies: the runtime and every
-        // spec-listed stdlib implementation are required deployment content,
-        // so an unresolved copy is the pinned E6000 with nothing published.
+        // The JavaScript runtime is required deployment content; an unresolved
+        // copy is E6000 with nothing published.
         Optional<CompilerDiagnostic> deployment =
             stageDeploymentCopies(RUNTIME_JS, "js", distributionHome, stager);
         if (deployment.isPresent()) {
@@ -568,12 +566,9 @@ public final class ProductionProjectEmission {
 
     /**
      * Stages the complete deployment copies of one deployed-runtime target in
-     * the existing transaction: the runtime library and every spec-listed
-     * stdlib implementation, resolved through the one
-     * {@link DistributionHome} precedence (project-local surface, then the
-     * language distribution, then the checkout development fallback). A
-     * missing required copy yields the pinned E6000 and stages nothing
-     * further; an unused optional resource gains no requirement.
+     * the existing transaction, resolved through {@link DistributionHome}'s
+     * classpath, distribution-home and checkout-fallback tiers. Missing
+     * runtime content yields E6000 without publishing.
      *
      */
     private static Optional<CompilerDiagnostic> stageDeploymentCopies(
@@ -588,14 +583,6 @@ public final class ProductionProjectEmission {
         if (extension.equals("lua")
                 && stager.stageRuntimeCopy("deal/json.lua", distributionHome).isEmpty()) {
             return Optional.of(runtimeLibraryMissing("deal/json.lua"));
-        }
-        for (String stdlibModule : StdlibModuleResolver.SPEC_STDLIB_MODULES) {
-            String implementation = stdlibModule.substring("std/".length());
-            if (stager.stageStdlibCopy(implementation, extension,
-                    distributionHome).isEmpty()) {
-                return Optional.of(
-                    stdlibLibraryMissing(implementation, extension));
-            }
         }
         return Optional.empty();
     }
@@ -724,21 +711,7 @@ public final class ProductionProjectEmission {
                 + gap.getMessage() + ")"), carried);
     }
 
-    /**
-     * The pinned missing-stdlib E6000 of the deployment copies (the same
-     * synthetic error shape as the missing-runtime diagnostic): a
-     * spec-listed stdlib implementation the resolved distribution surface
-     * does not provide is missing required deployment content, never a
-     * silent omission. Shared with the JavaScript deployment copies, so
-     * every backend reports one spelling.
-     */
-    public static CompilerDiagnostic stdlibLibraryMissing(
-            String moduleName, String extension) {
-        String path = "std/" + moduleName + "." + extension;
-        return CompilerDiagnostic.syntheticError(DiagnosticCode.E6000,
-            "Stdlib module not found: " + path, "",
-            "missing anchor: stdlib module path '" + path + "'");
-    }
+
 
     /**
      * The pinned missing-runtime E6000 of the deployment copies of one

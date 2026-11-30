@@ -3,7 +3,7 @@
 // @expected: runtime-ok
 // @features: error-handling, try-catch, nullable, narrowing, shadowing, blocks, parameters
 
-import * as printer from "std/console";
+
 
 function expectTrue(what: string, condition: boolean): void {
   if (!condition) { throw { name: "CHECK_FAIL", message: what }; }
@@ -167,6 +167,6 @@ export function main(): void {
   checkCatchAssignment();
   checkNestedTryCatchAssignment();
   checkParameterBinding(17);
-  printer.log("OK");
+  console.log("OK");
   return ;
 }

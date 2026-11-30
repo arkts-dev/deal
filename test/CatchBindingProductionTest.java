@@ -216,8 +216,7 @@ public final class CatchBindingProductionTest {
             Backend backend) throws Exception {
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(
             project.entry().toAbsolutePath(), project.out(), false, false, false,
-            false, backend, null, List.of(project.src().toAbsolutePath()),
-            Path.of("").toAbsolutePath(), null, productionInvocation());
+            false, backend, null, List.of(project.src().toAbsolutePath()), null, productionInvocation());
         orchestrator.compile();
         return orchestrator;
     }

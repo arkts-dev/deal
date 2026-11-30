@@ -294,7 +294,7 @@ public final class LlvmStageClassifier {
             // origin-carrying load call in the unit's initialization and the
             // import's own module record built from the returned binding
             // (H1/H7, `LoadHostModule`).
-            case COMPILED, STDLIB, HOST -> STAGED;
+            case COMPILED, HOST -> STAGED;
         };
     }
 

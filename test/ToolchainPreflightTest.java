@@ -135,16 +135,16 @@ public final class ToolchainPreflightTest {
         check(loaded.stdout().contains("manifest-sourced"),
             "the real manifest selection loads: " + loaded.stdout());
 
-        String nodeRecord = "  'node|=== Running Standard Library JS Tests ==="
-            + "|node test_stdlib_js.js'";
+        String nodeRecord = "  'node|=== Running Jsonable Runtime JS Tests ==="
+            + "|node test_jsonable_js.js'";
         String source = Files.readString(real);
         check(source.contains(nodeRecord),
-            "the manifest declares the Node stdlib runtime record");
+            "the manifest declares the Node JSON runtime record");
         Path injected = Files.createDirectories(scratch.resolve("manifest-skip"))
             .resolve("gate-manifest.sh");
         Files.writeString(injected, source.replace(nodeRecord,
             nodeRecord.substring(0, nodeRecord.length() - 1)
-                + "\nWARNING: node not found, skipping standard library JS"
+                + "\nWARNING: node not found, skipping JSON runtime JS"
                 + " tests'"));
         var refused = BoundedProcess.runCaptured(
             List.of(shell(), "-c",

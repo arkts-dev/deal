@@ -36,8 +36,8 @@ do
   assert(__rt.check_type('[Error]',nested.items)==nested.items)
 end
 
--- The private carrier keys (ISSUE-0830): the runtime, the emitted chunks and
--- the stdlib share one process-wide key set.
+-- The private carrier keys (ISSUE-0830): the runtime and emitted chunks
+-- share one process-wide key set.
 local __K = __rt.__keys
 
 local passed = 0

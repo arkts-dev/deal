@@ -8,7 +8,6 @@ import deal.lexer.*;
 import deal.module.CompilationOrchestrator;
 import deal.module.ExportExtractor;
 import deal.module.ModuleShapeValidator;
-import deal.module.StdlibModuleResolver;
 import deal.parser.*;
 import deal.semantic.CompilerInvocation;
 import deal.semantic.CompilerProfileProvider;
@@ -768,10 +767,8 @@ public class CorpusConformanceTest {
 
     /**
      * The shared frontend pipeline — lexer → parser → name resolver →
-     * type checker — with the same stdlib/relative-import resolution the
-     * LuaJIT conformance harness uses (stdlib exports from the
-     * spec-listed .d.deal declarations, relative imports via
-     * {@link ExportExtractor}). A bypassed parser or checker yields no
+     * type checker — with relative imports resolved via
+     * {@link ExportExtractor}. A bypassed parser or checker yields no
      * diagnostics and the compile-error tests fail.
      */
     @SuppressWarnings("deprecation")
@@ -821,35 +818,25 @@ public class CorpusConformanceTest {
         }
     }
 
-    /** Module resolver for the frontend gate: spec-listed stdlib exports
-     * and relative {@code ./} / {@code ../} imports resolved through
+    /** Module resolver for the frontend gate: relative
+     * {@code ./} / {@code ../} imports resolved through
      * {@link ExportExtractor} with synthesized class symbols — the same
      * resolution surface the LuaJIT conformance harness uses for
      * compile-stage tests. */
     private static final class FrontendModuleResolver
             implements ModuleResolver {
         private final Path testFileDir;
-        private final Map<String, Map<String, Type>> stdlibExports;
 
         FrontendModuleResolver(Path testFile) {
             this.testFileDir = testFile.toAbsolutePath().getParent();
-            this.stdlibExports = StdlibModuleResolver.stdlibExports(
-                Path.of("std").toAbsolutePath().normalize().toString());
         }
 
         @Override
         public Map<String, Type> resolveModule(String modulePath,
                 String importingModule, Set<String> modulesInProgress)
                 throws ModuleNotFoundException {
-            if (stdlibExports.containsKey(modulePath)) {
-                return stdlibExports.get(modulePath);
-            }
-            if (modulePath.startsWith("std/") && !modulePath.startsWith("./")
-                    && !modulePath.startsWith("../")) {
-                throw new ModuleNotFoundException(
-                    "Module not found: '" + modulePath
-                    + "' is not a spec-listed stdlib module");
-            }
+
+
 
 
             Path resolved = resolveRelativePath(modulePath);
@@ -1352,13 +1339,12 @@ public class CorpusConformanceTest {
      * {@link Backend#JS} over the temp project: module discovery,
      * signature extraction, dependency ordering, name resolution, type
      * checking, and per-module public production compilation into
-     * {@code outputRoot}, with the repository root as the stdlib
-     * directory (the JsE2eTest production-pipeline pattern). The
+     * {@code outputRoot}. The
      * explicit {@link #LANE_INVOCATION} (the sole
      * {@code DEAL_V1_6_BINARY64} release invocation) drives the
      * compilation, so the emitted artifacts run the signed-32 gate from
      * runtime load and the shared stdlib-edge time fixture crosses the
-     * declared number return of {@code nowMillis} unchanged (a
+     * declared number return of {@code Date.now} unchanged (a
      * contemporary epoch-millisecond reading above the signed-32 range).
      * Stdout/stderr is
      * captured so per-test output stays clean.
@@ -1379,7 +1365,7 @@ public class CorpusConformanceTest {
 
                     orchestrator = new CompilationOrchestrator(entryFile.toAbsolutePath().normalize(),
                         outputRoot.toAbsolutePath().normalize(), false, false, false, false, TARGET.get(),
-                        externalsDeclarations, List.of(projectRoot.toAbsolutePath().normalize()), REPO_ROOT, null, LANE_INVOCATION);
+                        externalsDeclarations, List.of(projectRoot.toAbsolutePath().normalize()), null, LANE_INVOCATION);
 
                 boolean success = orchestrator.compile();
                 return new OrchestratorRun(success,
@@ -1474,9 +1460,8 @@ public class CorpusConformanceTest {
      * Copies the entry file and its transitive companion closure into
      * the flat temp project root. Relative imports resolve against each
      * file's own corpus directory (the same resolution the LuaJIT
-     * conformance harness uses); stdlib and bare host imports stop the
-     * walk (stdlib resolves through the production resolver, host
-     * modules through deal.json externals). Every copied corpus file is
+     * conformance harness uses); bare host imports stop the walk and
+     * resolve through deal.json externals. Every copied corpus file is
      * recorded so the companion-participation gate can verify that each
      * companion materialized into at least one importing fixture's temp
      * project.

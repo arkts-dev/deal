@@ -31,7 +31,7 @@ facts into validated semantic IR; backends never fall back to ASTs.
   identity and field presence/order, and retains E8003 leaf causes/origins.
   Records use generic omission/substitution/numeric-key rules; Error exposes only
   name/message. Finite numbers share ECMAScript spelling.
-- Lua deploys internal deal/json.lua algorithms with runtime resources, never
-  callable std/json wrappers. Scanner/reconstruction paths share grammar, failure
+- Lua deploys internal deal/json.lua algorithms with runtime resources.
+  Scanner/reconstruction paths share grammar, failure
   offsets and explicit canonical targets. Preserve class plans/host identities
   across emitted/deployed runtime load orders.

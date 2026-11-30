@@ -52,11 +52,11 @@ public final class ModuleIdentityResolverTest {
             testContainmentSelection();
             testContainmentSymlinkTargetOutsideLexicalRoot();
             testEqualRootTie();
-            testClassificationStdlib();
+
             testClassificationExternals();
             testClassificationProjectAndNone();
             testSpellingIndependence();
-            testBothMatchInvariant();
+
             testPurity();
             testRepresentabilityComponents();
             testRepresentabilityRootText();
@@ -64,7 +64,7 @@ public final class ModuleIdentityResolverTest {
             testIdentifierShapedClassNames();
             testEncodedProjectPaths();
             if (environmentClean) {
-                testSymlinkedStdlibSpecListedFile();
+
                 testCombinedRealDeployment();
             }
         } finally {
@@ -110,22 +110,9 @@ public final class ModuleIdentityResolverTest {
     // Fabricated-context fixtures (pure, no filesystem state required)
     // =========================================================================
 
-    /** A fabricated validated context over arbitrary (possibly non-existent)
-     * paths — the classifier must derive its result purely lexically. The
-     * published stdlib declaration files are the lexically pinned
-     * {@code <surface>/<module>.d.deal} paths (what a real locate
-     * publishes when every spec-listed file is a regular non-symlinked
-     * file); with an absent surface the list is empty. */
+    /** Fabricated validated context; classification remains purely lexical. */
     private static ProjectContext fabricatedContext(List<ConfiguredModuleRoot> roots,
-                                                    Map<String, ExternalEntry> externals,
-                                                    String stdlibSurfacePath) {
-        List<String> stdlibDeclarationFiles = new ArrayList<>();
-        if (stdlibSurfacePath != null) {
-            for (String module : ModuleIdentityResolver.SPEC_STDLIB_MODULE_NAMES) {
-                stdlibDeclarationFiles.add(Path.of(stdlibSurfacePath)
-                    .resolve(module + ".d.deal").normalize().toString());
-            }
-        }
+                                                    Map<String, ExternalEntry> externals) {
         return new ProjectContext(
             "/proj/deal.json",
             "/proj",
@@ -138,8 +125,6 @@ public final class ModuleIdentityResolverTest {
             "luajit",
             externals,
             "1.4",
-            stdlibSurfacePath,
-            stdlibDeclarationFiles,
             new ProjectDeploymentIdentity("file:///proj/deal.json",
                 "0".repeat(64)));
     }
@@ -306,7 +291,7 @@ public final class ModuleIdentityResolverTest {
                 root("src", "/p/src"),
                 root("lib", "/p/lib"),
                 root("lib/utils", "/p/lib/utils")),
-            Map.of(), null);
+            Map.of());
 
         checkProject(classify(context, uriOf("/p/src/x.deal")),
             "src", "/p/src", List.of("x.deal"),
@@ -342,7 +327,7 @@ public final class ModuleIdentityResolverTest {
         ProjectContext nested = fabricatedContext(List.of(
                 root("src", "/p/src"),
                 root("src/lib", "/p/src/lib")),
-            Map.of(), null);
+            Map.of());
         checkProject(classify(nested, uriOf("/p/src/lib/x.deal")),
             "src/lib", "/p/src/lib", List.of("x.deal"),
             "src/lib/x.deal selects the most-specific nested root src/lib");
@@ -361,7 +346,7 @@ public final class ModuleIdentityResolverTest {
         // carries the .deal suffix.
         ProjectContext equality = fabricatedContext(List.of(
                 root("x.deal", "/p/x.deal")),
-            Map.of(), null);
+            Map.of());
         checkProject(classify(equality, uriOf("/p/x.deal")),
             "x.deal", "/p/x.deal", List.of("x.deal"),
             "equality with the root path is containment (defensive)");
@@ -372,7 +357,7 @@ public final class ModuleIdentityResolverTest {
 
         ProjectContext context = fabricatedContext(List.of(
                 root("src", "/p/src")),
-            Map.of(), null);
+            Map.of());
         // The canonical URI is the symlink-resolved target, which lies
         // outside the root prefix: not contained, no project identity.
         checkNone(classify(context, uriOf("/p/elsewhere/x.deal")),
@@ -390,7 +375,7 @@ public final class ModuleIdentityResolverTest {
         ProjectContext context = fabricatedContext(List.of(
                 root("src", "/p/src"),
                 root("src-alias", "/p/src")),
-            Map.of(), null);
+            Map.of());
         ModuleIdentityResolver.ModuleClassification result =
             classify(context, uriOf("/p/src/x.deal"));
         check(result.moduleIdentity() == null && result.projectIdentity() == null,
@@ -404,7 +389,7 @@ public final class ModuleIdentityResolverTest {
             fabricatedContext(List.of(
                 root("src", "/p/src"),
                 root("src/lib", "/p/src/lib")),
-                Map.of(), null),
+                Map.of()),
             uriOf("/p/src/lib/x.deal"));
         check(specific.issue() == ModuleIdentityResolver.Issue.NONE
                 && specific.moduleIdentity() != null,
@@ -415,40 +400,7 @@ public final class ModuleIdentityResolverTest {
     // Classification precedence (fabricated paths)
     // =========================================================================
 
-    private static void testClassificationStdlib() {
-        System.out.println("-- Classification: stdlib predicate");
 
-        ProjectContext context = fabricatedContext(List.of(),
-            Map.of(), "/p/proj/std");
-
-        checkBuiltin(classify(context, uriOf("/p/proj/std/console.d.deal")),
-            "the pinned std/console.d.deal under the surface is BuiltinModule");
-        for (String module : List.of("string", "table", "math", "time")) {
-            checkBuiltin(classify(context, uriOf("/p/proj/std/" + module + ".d.deal")),
-                "the pinned std/" + module + ".d.deal is BuiltinModule");
-        }
-        checkNone(classify(context, uriOf("/p/proj/std/json.d.deal")),
-            "a retired JSON declaration grants no builtin module identity");
-        checkNone(classify(context, uriOf("/p/proj/std/io.d.deal")),
-            "a non-spec-listed .d.deal inside the std directory selects none");
-        checkNone(classify(context, uriOf("/p/other/console.d.deal")),
-            "a same-named .d.deal in any other directory is not builtin");
-        checkNone(classify(context, uriOf("/p/langdist/std/console.d.deal")),
-            "a language-distribution file outside the pinned surface is not"
-                + " builtin");
-
-        // Absent surface: no source carries BuiltinModule.
-        ProjectContext absent = fabricatedContext(List.of(), Map.of(), null);
-        checkNone(classify(absent, uriOf("/p/proj/std/console.d.deal")),
-            "an absent stdlib surface carries no BuiltinModule");
-
-        // A pinned stdlib file whose directory is the pinned surface of a
-        // different context is not builtin for that context.
-        ProjectContext otherSurface = fabricatedContext(List.of(),
-            Map.of(), "/p/otherstd");
-        checkNone(classify(otherSurface, uriOf("/p/proj/std/console.d.deal")),
-            "the stdlib predicate is fixed by the pinned surface");
-    }
 
     private static void testClassificationExternals() {
         System.out.println("-- Classification: externals predicate");
@@ -456,7 +408,7 @@ public final class ModuleIdentityResolverTest {
         Map<String, ExternalEntry> externals = new LinkedHashMap<>();
         externals.put("host/extra", externalEntry("host/extra", "/p/decl/extra.d.deal"));
         externals.put("solo", externalEntry("solo", "/p/decl/solo.d.deal"));
-        ProjectContext context = fabricatedContext(List.of(), externals, null);
+        ProjectContext context = fabricatedContext(List.of(), externals);
 
         checkExternal(classify(context, uriOf("/p/decl/extra.d.deal")),
             "host/extra", "an externals declaration URI carries that entry's key");
@@ -472,8 +424,7 @@ public final class ModuleIdentityResolverTest {
         // ExternalModule (D6 (2) before (3)).
         ProjectContext rooted = fabricatedContext(List.of(
                 root("src", "/p/src")),
-            Map.of("host/under", externalEntry("host/under", "/p/src/under.d.deal")),
-            null);
+            Map.of("host/under", externalEntry("host/under", "/p/src/under.d.deal")));
         checkExternal(classify(rooted, uriOf("/p/src/under.d.deal")),
             "host/under",
             "an externals declaration under a configured root carries"
@@ -485,7 +436,7 @@ public final class ModuleIdentityResolverTest {
 
         ProjectContext context = fabricatedContext(List.of(
                 root("src", "/p/src")),
-            Map.of(), null);
+            Map.of());
 
         checkProject(classify(context, uriOf("/p/src/a/x.deal")),
             "src", "/p/src", List.of("a", "x.deal"),
@@ -519,8 +470,7 @@ public final class ModuleIdentityResolverTest {
         // classify identically. Two different lexically-spelled URIs of
         // distinct files classify independently.
         ProjectContext context = fabricatedContext(List.of(),
-            Map.of("host/extra", externalEntry("host/extra", "/p/decl/extra.d.deal")),
-            "/p/proj/std");
+            Map.of("host/extra", externalEntry("host/extra", "/p/decl/extra.d.deal")));
 
         ModuleIdentityResolver.ModuleClassification first =
             classify(context, uriOf("/p/decl/extra.d.deal"));
@@ -532,38 +482,10 @@ public final class ModuleIdentityResolverTest {
                     instanceof CanonicalModuleIdentity.ExternalModule,
             "equal canonical URIs yield equal classifications");
 
-        ModuleIdentityResolver.ModuleClassification stdlib =
-            classify(context, uriOf("/p/proj/std/console.d.deal"));
-        check(stdlib.moduleIdentity() instanceof CanonicalModuleIdentity.BuiltinModule,
-            "the stdlib spelling classifies BuiltinModule");
-        ModuleIdentityResolver.ModuleClassification sameUriAgain =
-            classify(context, uriOf("/p/proj/std/console.d.deal"));
-        check(stdlib.equals(sameUriAgain),
-            "the same canonical stdlib file classifies identically again"
-                + " (spelling-independence)");
+
     }
 
-    private static void testBothMatchInvariant() {
-        System.out.println("-- Both-match invariant violation (unreachable for valid"
-            + " contexts)");
 
-        // A fabricated context violating T4's stdlib-overlap rejection:
-        // an externals declaration naming a pinned stdlib file. The
-        // classifier implements the fixed order and reports the state as
-        // an internal invariant violation — never silently picks a form.
-        Map<String, ExternalEntry> externals = new LinkedHashMap<>();
-        externals.put("bad/console",
-            externalEntry("bad/console", "/p/proj/std/console.d.deal"));
-        ProjectContext context = fabricatedContext(List.of(), externals,
-            "/p/proj/std");
-        ModuleIdentityResolver.ModuleClassification result =
-            classify(context, uriOf("/p/proj/std/console.d.deal"));
-        check(result.issue() == ModuleIdentityResolver.Issue.STDLIB_EXTERNAL_OVERLAP,
-            "the both-match state reports STDLIB_EXTERNAL_OVERLAP, got "
-                + result.issue());
-        check(result.moduleIdentity() == null && result.projectIdentity() == null,
-            "the both-match state publishes no module identity");
-    }
 
     private static void testPurity() {
         System.out.println("-- Purity (no filesystem access; fabricated URIs over"
@@ -576,8 +498,7 @@ public final class ModuleIdentityResolverTest {
                 root("src", "/no-such-deal-dir/proj/src"),
                 root("lib", "/no-such-deal-dir/proj/lib")),
             Map.of("host/x",
-                externalEntry("host/x", "/no-such-deal-dir/proj/decl/x.d.deal")),
-            "/no-such-deal-dir/proj/std");
+                externalEntry("host/x", "/no-such-deal-dir/proj/decl/x.d.deal")));
 
         ModuleIdentityResolver.ModuleClassification rooted = classify(context,
             uriOf("/no-such-deal-dir/proj/src/a/b.deal"));
@@ -593,20 +514,13 @@ public final class ModuleIdentityResolverTest {
                 instanceof CanonicalModuleIdentity.ExternalModule,
             "classification over non-existent paths derives the externals form"
                 + " lexically");
-        ModuleIdentityResolver.ModuleClassification builtin = classify(context,
-            uriOf("/no-such-deal-dir/proj/std/console.d.deal"));
-        check(builtin.moduleIdentity() instanceof CanonicalModuleIdentity.BuiltinModule,
-            "classification over non-existent paths derives the stdlib form"
-                + " lexically");
-
         // Equal inputs → equal results (record equality), and two equal
         // but distinct context instances yield equal results too.
         ProjectContext equalContext = fabricatedContext(List.of(
                 root("src", "/no-such-deal-dir/proj/src"),
                 root("lib", "/no-such-deal-dir/proj/lib")),
             Map.of("host/x",
-                externalEntry("host/x", "/no-such-deal-dir/proj/decl/x.d.deal")),
-            "/no-such-deal-dir/proj/std");
+                externalEntry("host/x", "/no-such-deal-dir/proj/decl/x.d.deal")));
         check(context.equals(equalContext),
             "fixture: two fabricated contexts with equal inputs are equal");
         check(classify(context, uriOf("/no-such-deal-dir/proj/src/a/b.deal"))
@@ -629,7 +543,7 @@ public final class ModuleIdentityResolverTest {
         // root path or a null declaration path is skipped, never a crash.
         ProjectContext nullRootPath = fabricatedContext(List.of(
                 new ConfiguredModuleRoot("src", null, null)),
-            Map.of(), null);
+            Map.of());
         checkNone(classify(nullRootPath, uriOf("/p/src/x.deal")),
             "a root with a null normalized path is skipped, never a crash");
         Map<String, ExternalEntry> nullDeclaration = new LinkedHashMap<>();
@@ -637,7 +551,7 @@ public final class ModuleIdentityResolverTest {
             new ExternalEntry("host/x",
                 new NormalizedDeclarationPath(null, null), null));
         checkNone(classify(
-                fabricatedContext(List.of(), nullDeclaration, null),
+                fabricatedContext(List.of(), nullDeclaration),
                 uriOf("/p/x.d.deal")),
             "an externals entry with a null declaration path is skipped,"
                 + " never a crash");
@@ -848,106 +762,7 @@ public final class ModuleIdentityResolverTest {
         check(index.identityForDescriptorText(text).equals(identity), "encoded text reverses only through index");
     }
 
-    private static void testSymlinkedStdlibSpecListedFile() throws Exception {
-        System.out.println("-- Classification: symlinked spec-listed stdlib file"
-            + " (canonical-file keying)");
 
-        // A project-local surface whose console.d.deal is a symlink
-        // pointing outside the surface: the canonical URI of the stdlib
-        // file is the resolved target. T4 publishes the five files fully
-        // symlink-resolved, and the classifier keys its BuiltinModule
-        // predicate on those canonical paths — so the symlinked file
-        // keeps its pinned classification (the bare std/... spelling and
-        // any relative spelling both resolve to the one canonical URI:
-        // spelling-independence), while the lexical surface spelling is
-        // never a canonical input.
-        Path dir = Files.createDirectories(tmpDir.resolve("symlinked-stdlib"));
-        Path outside = Files.createDirectories(tmpDir.resolve("symlinked-stdlib-out"));
-        Path other = Files.createDirectories(tmpDir.resolve("symlinked-stdlib-other"));
-        Files.createDirectories(dir.resolve("std"));
-        writeText(dir.resolve("main.deal"), "export function main(): void { }\n");
-        writeText(outside.resolve("console.d.deal"),
-            "export function log(s: string): null;\n");
-        writeText(other.resolve("console.d.deal"),
-            "export function otherLog(s: string): null;\n");
-        Files.createSymbolicLink(dir.resolve("std/console.d.deal"),
-            outside.resolve("console.d.deal"));
-        for (String module : List.of("string", "table", "math", "time")) {
-            writeText(dir.resolve("std").resolve(module + ".d.deal"),
-                "export function pinned(): null;\n");
-        }
-        writeText(dir.resolve("std/io.d.deal"), "export function read(): string;\n");
-        writeText(dir.resolve("deal.json"),
-            "{\n  \"languageVersion\": \"1.6\"\n}\n");
-
-        ProjectLocator.LocateResult located =
-            ProjectLocator.locate(dir.resolve("main.deal").toString(), null);
-        if (located.context() == null) {
-            fail("symlinked-stdlib locate should succeed: " + describeFailure(located));
-            return;
-        }
-        ProjectContext context = located.context();
-
-        String resolvedTarget =
-            outside.resolve("console.d.deal").toRealPath().toString();
-        check(context.stdlibDeclarationFiles() != null
-                && context.stdlibDeclarationFiles().contains(resolvedTarget),
-            "the published stdlib declaration files carry the canonical"
-                + " resolved target of the symlinked spec-listed file");
-        check(context.stdlibDeclarationFiles() != null
-                && context.stdlibSurfacePath() != null
-                && !context.stdlibDeclarationFiles().contains(
-                    context.stdlibSurfacePath() + "/console.d.deal"),
-            "the lexical surface spelling is never published (only the"
-                + " canonical file is)");
-
-        // The canonical URI of the stdlib file — the one URI the bare
-        // std/... spelling and any relative spelling both resolve to —
-        // is BuiltinModule.
-        String throughSymlink = canonicalUriOf(dir.resolve("std/console.d.deal"));
-        String direct = canonicalUriOf(outside.resolve("console.d.deal"));
-        check(throughSymlink.equals(direct),
-            "the symlinked spelling and the direct spelling share one"
-                + " canonical URI");
-        checkBuiltin(classify(context, throughSymlink),
-            "the resolved target of the symlinked spec-listed file is"
-                + " BuiltinModule (bare std/... spelling)");
-        checkBuiltin(classify(context, direct),
-            "the same canonical file is BuiltinModule under the relative"
-                + " spelling (spelling-independence)");
-
-        // The regular pinned siblings and the pinned exclusions stay
-        // intact under the symlinked surface.
-        checkBuiltin(classify(context,
-                canonicalUriOf(dir.resolve("std/string.d.deal"))),
-            "a regular pinned sibling is still BuiltinModule");
-        checkNone(classify(context, canonicalUriOf(dir.resolve("std/io.d.deal"))),
-            "a non-spec-listed .d.deal inside the symlinked surface selects none");
-        checkNone(classify(context, canonicalUriOf(other.resolve("console.d.deal"))),
-            "a same-named .d.deal in any other directory is not builtin");
-
-        // Continued disjointness with a symlinked surface: an externals
-        // declaration naming the resolved target is rejected at locate
-        // (E2010 at the declaration value range), so the classifier can
-        // never see the both-match state.
-        Path overlapDir = Files.createDirectories(tmpDir.resolve("symlinked-overlap"));
-        Files.createDirectories(overlapDir.resolve("std"));
-        writeText(overlapDir.resolve("main.deal"),
-            "export function main(): void { }\n");
-        Files.createSymbolicLink(overlapDir.resolve("std/console.d.deal"),
-            outside.resolve("console.d.deal"));
-        writeText(overlapDir.resolve("deal.json"),
-            "{\n  \"languageVersion\": \"1.6\",\n"
-                + "  \"externals\": {\n"
-                + "    \"bad/console\": {\"declaration\": \"" + resolvedTarget
-                + "\"}\n"
-                + "  }\n}\n");
-        ProjectLocator.LocateResult overlap = ProjectLocator.locate(
-            overlapDir.resolve("main.deal").toString(), null);
-        check(overlap.e2010() != null && overlap.context() == null,
-            "an externals declaration naming the symlinked stdlib file's"
-                + " resolved target is rejected at locate (E2010, disjointness)");
-    }
 
     // =========================================================================
     // Combined T1+T4 gate: a real located deployment
@@ -961,7 +776,6 @@ public final class ModuleIdentityResolverTest {
         Files.createDirectories(dir.resolve("lib"));
         Files.createDirectories(dir.resolve("lib/utils/deep"));
         Files.createDirectories(dir.resolve("decl"));
-        Files.createDirectories(dir.resolve("std"));
         Path outside = Files.createDirectories(tmpDir.resolve("combined-outside"));
 
         writeText(dir.resolve("main.deal"), "export function main(): void { }\n");
@@ -975,19 +789,6 @@ public final class ModuleIdentityResolverTest {
             "export function hostFn(x: number): number;\n");
         writeText(dir.resolve("decl/extra.d.deal"),
             "export function extra(x: number): number;\n");
-        writeText(dir.resolve("std/console.d.deal"),
-            "export function log(s: string): null;\n");
-        writeText(dir.resolve("std/string.d.deal"),
-            "export function len(s: string): number;\n");
-        writeText(dir.resolve("std/table.d.deal"),
-            "export function size(t: unknown): number;\n");
-        writeText(dir.resolve("std/json.d.deal"),
-            "export function parse(s: string): unknown;\n");
-        writeText(dir.resolve("std/math.d.deal"),
-            "export function abs(x: number): number;\n");
-        writeText(dir.resolve("std/time.d.deal"),
-            "export function now(): number;\n");
-        writeText(dir.resolve("std/io.d.deal"), "export function read(): string;\n");
         writeText(outside.resolve("shared.deal"), "export function k(): null { }\n");
         writeText(outside.resolve("shared.d.deal"),
             "export function relDecl(x: number): number;\n");
@@ -1012,20 +813,6 @@ public final class ModuleIdentityResolverTest {
         ProjectContext context = located.context();
         check(context.configuredModuleRoots().size() == 3,
             "combined context publishes three configured roots");
-        check(context.stdlibSurfacePath() != null
-                && context.stdlibSurfacePath().equals(
-                    dir.resolve("std").toRealPath().toString()),
-            "combined context pins the project-local std surface");
-        check(context.stdlibDeclarationFiles() != null
-                && context.stdlibDeclarationFiles().size() == 5
-                && context.stdlibDeclarationFiles().contains(
-                    dir.resolve("std/console.d.deal").toRealPath().toString()),
-            "combined context publishes the five canonical stdlib declaration"
-                + " files");
-        check(!context.stdlibDeclarationFiles().contains(
-                dir.resolve("std/json.d.deal").toRealPath().toString()),
-            "a retired JSON declaration on the local surface grants no stdlib identity");
-
         // Real resolved files: canonical URIs via the T1 protected
         // boundary (full symlink resolution), classified by rule.
         ModuleIdentityResolver.ModuleClassification rootedMain =
@@ -1053,11 +840,7 @@ public final class ModuleIdentityResolverTest {
         checkExternal(classify(context,
                 canonicalUriOf(dir.resolve("decl/extra.d.deal"))),
             "host/extra", "real externals declaration carries its key");
-        checkBuiltin(classify(context,
-                canonicalUriOf(dir.resolve("std/console.d.deal"))),
-            "real pinned stdlib file is BuiltinModule");
-        checkNone(classify(context, canonicalUriOf(dir.resolve("std/io.d.deal"))),
-            "real non-spec-listed .d.deal inside std selects none");
+
         checkNone(classify(context,
                 canonicalUriOf(dir.resolve("lib/hostonly.d.deal"))),
             "real rooted non-externals .d.deal selects none");
@@ -1085,54 +868,7 @@ public final class ModuleIdentityResolverTest {
             "an alternate spelling of the externals declaration carries the"
                 + " same ExternalModule");
 
-        // Disjointness across the published context: no externals
-        // declaration equals a pinned stdlib file, and no classified real
-        // file satisfies both predicates.
-        List<String> realFiles = List.of(
-            canonicalUriOf(dir.resolve("src/rooted.deal")),
-            canonicalUriOf(dir.resolve("src/sub/thing.deal")),
-            canonicalUriOf(dir.resolve("src/lib/nested.deal")),
-            canonicalUriOf(dir.resolve("lib/other.deal")),
-            canonicalUriOf(dir.resolve("lib/utils/deep/util.deal")),
-            canonicalUriOf(dir.resolve("decl/extra.d.deal")),
-            canonicalUriOf(dir.resolve("std/console.d.deal")),
-            canonicalUriOf(dir.resolve("std/io.d.deal")),
-            canonicalUriOf(dir.resolve("lib/hostonly.d.deal")),
-            canonicalUriOf(outside.resolve("shared.deal")),
-            canonicalUriOf(outside.resolve("shared.d.deal")),
-            throughLink);
-        for (String uri : realFiles) {
-            ModuleIdentityResolver.ModuleClassification result =
-                classify(context, uri);
-            check(result.issue() != ModuleIdentityResolver.Issue.STDLIB_EXTERNAL_OVERLAP,
-                "no real source hits the both-match invariant: " + uri);
-        }
-        for (ExternalEntry entry : context.externals().values()) {
-            Path declarationReal = Path.of(
-                entry.declarationPath().absoluteNormalizedPath()).toRealPath();
-            for (String pinnedFile : context.stdlibDeclarationFiles()) {
-                check(!declarationReal.equals(Path.of(pinnedFile)),
-                    "externals entry '" + entry.rawImportSpecifier()
-                        + "' is disjoint from the published stdlib declaration"
-                        + " file '" + pinnedFile + "'");
-            }
-        }
 
-        // A broken T4: the overlap fixture is rejected at locate (E2010
-        // at the declaration value range) before the classifier can ever
-        // see the both-match state.
-        Path overlapDir = Files.createDirectories(tmpDir.resolve("combined-overlap"));
-        writeText(overlapDir.resolve("main.deal"),
-            "export function main(): void { }\n");
-        writeText(overlapDir.resolve("deal.json"),
-            "{\n  \"languageVersion\": \"1.6\",\n"
-                + "  \"externals\": {\n"
-                + "    \"bad/console\": { \"declaration\": \"std/console.d.deal\" }\n"
-                + "  }\n}\n");
-        ProjectLocator.LocateResult overlap = ProjectLocator.locate(
-            overlapDir.resolve("main.deal").toString(), null);
-        check(overlap.e2010() != null && overlap.context() == null,
-            "the stdlib-overlap externals entry is rejected at locate (E2010)");
     }
 
     /** The fully symlink-resolved canonical file: URI text of a real file. */

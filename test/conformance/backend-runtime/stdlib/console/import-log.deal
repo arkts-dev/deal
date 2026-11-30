@@ -1,12 +1,12 @@
-// @spec: Standard library declarations — std/console
-// @description: std/console can be imported and used
+// @spec: Standard library builtins
+// @description: console.log prints a string
 // @expected: runtime-ok
 // @features: stdlib, console
 
-import * as printer from "std/console";
+
 
 function log(): void {
-  printer.log("hello");
+  console.log("hello");
 }
 
 export function test_console_log(): null {

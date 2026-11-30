@@ -215,7 +215,7 @@ public class ProjectLoweringTest {
      * attempt's counter read ({@code 1 * 1000 + 1100}) and throws.
      */
     private static final String DEFAULT_REENTRANCY_APP_SOURCE = """
-        import * as output from "std/console";
+
         import * as state from "host/retained_default";
 
         class A {
@@ -240,7 +240,7 @@ public class ProjectLoweringTest {
           if (a.x !== 1100) {
             throw { name: "OPERAND_OVERWRITE", message: "a nested attempt overwrote the enclosing operands" };
           }
-          output.log("ok");
+          console.log("ok");
           return ;
         }
         """;
@@ -262,7 +262,7 @@ public class ProjectLoweringTest {
      * enclosing construction and fails the first tripwire.
      */
     private static final String DEFAULT_TWO_DEFAULTS_APP_SOURCE = """
-        import * as output from "std/console";
+
         import * as state from "host/retained_default";
 
         class A {
@@ -287,7 +287,7 @@ public class ProjectLoweringTest {
           if (a.y !== 7) {
             throw { name: "ATTEMPT_VALUE_LOST", message: "the enclosing attempt's second default value is wrong" };
           }
-          output.log("ok");
+          console.log("ok");
           return ;
         }
         """;
@@ -337,7 +337,7 @@ public class ProjectLoweringTest {
 
     /** The consumer of the imported two-required-default class. */
     private static final String IMPORTED_DEFAULT_TWO_DEFAULTS_APP_SOURCE = """
-        import * as output from "std/console";
+
         import * as lib from "lib";
         import * as state from "host/retained_default";
 
@@ -349,7 +349,7 @@ public class ProjectLoweringTest {
           if (a.y !== 7) {
             throw { name: "ATTEMPT_VALUE_LOST", message: "the transferred second default value is wrong" };
           }
-          output.log("ok");
+          console.log("ok");
           return ;
         }
         """;
@@ -1127,8 +1127,7 @@ public class ProjectLoweringTest {
 
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(
             entry, output, false, false, false, false, Backend.LUAJIT, externals,
-            List.of(proj.resolve("src").toAbsolutePath()),
-            Path.of(".").toAbsolutePath().normalize(), null,
+            List.of(proj.resolve("src").toAbsolutePath()), null,
             ConformanceHarnessMetadata.invocation());
         boolean compiled = orchestrator.compile();
         check(compiled, "the fixture project compiles through the production "
@@ -2846,8 +2845,7 @@ public class ProjectLoweringTest {
         Path output = proj.resolve("out").toAbsolutePath();
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(
             entry, output, false, false, false, false, Backend.LUAJIT,
-            Map.of(), List.of(proj.resolve("src").toAbsolutePath()),
-            Path.of(".").toAbsolutePath().normalize(), null,
+            Map.of(), List.of(proj.resolve("src").toAbsolutePath()), null,
             ConformanceHarnessMetadata.invocation());
         check(!orchestrator.compile(),
             label + " is refused, never published: "
@@ -2872,8 +2870,7 @@ public class ProjectLoweringTest {
             .toAbsolutePath();
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(
             entry, output, false, false, false, false, backend,
-            Map.of(), List.of(proj.resolve("src").toAbsolutePath()),
-            Path.of(".").toAbsolutePath().normalize(), null,
+            Map.of(), List.of(proj.resolve("src").toAbsolutePath()), null,
             ConformanceHarnessMetadata.invocation());
         check(orchestrator.compile(),
             "the defining-file name is admitted on " + backend + ": " + orchestrator.diagnostics());

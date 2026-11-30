@@ -69,7 +69,7 @@ mark/sweep slices. Native tests also use explicit `deal_gc_collect_full`.
 ./tools/verify-release.sh [dist]
 ```
 
-The package includes matched runtimes and stdlib. Verification runs the committed
+The package includes the compiler and matched runtime resources. Verification runs the committed
 smoke project outside the checkout on every backend, including native O0/O2,
 and rejects version/resource mismatches and failed executions. Neither script
 is part of the development gate.

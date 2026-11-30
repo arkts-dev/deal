@@ -2903,8 +2903,7 @@ public final class LlvmHostAbiTest {
             new deal.module.CompilationOrchestrator(
                 root.resolve("src/main.deal").toAbsolutePath(), out,
                 false, false, false, false, deal.codegen.Backend.LLVM,
-                externals, List.of(root.resolve("src").toAbsolutePath()),
-                null, null, invocation);
+                externals, List.of(root.resolve("src").toAbsolutePath()), null, invocation);
         boolean compiled = orchestrator.compile();
         check(compiled, "the callback fixture compiles: "
             + orchestrator.diagnostics());
@@ -2941,8 +2940,7 @@ public final class LlvmHostAbiTest {
                     built.input().modules().get(0).ast().span()),
                 callbacks, deal.codegen.Backend.LLVM, false,
                 root.toString(),
-                deal.distribution.DistributionHome.forManifestDirectory(
-                    root.resolve("src").toString()), stager);
+                deal.distribution.DistributionHome.current(), stager);
             check(emitted.emitted(), "the callback-aware emission publishes: "
                 + emitted.diagnostics());
             if (!emitted.emitted()) {

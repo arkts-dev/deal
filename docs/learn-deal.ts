@@ -2,8 +2,6 @@
 // The sections below are independent examples, not one source module.
 // Imports precede declarations. Executable statements belong in functions.
 
-import * as math from "std/math";
-import * as strings from "std/string";
 
 // Values and control flow: strict types; boolean conditions; semicolons.
 function values(): number {
@@ -16,7 +14,7 @@ function values(): number {
   // Arithmetic rounds nearest/ties-even and does not trap on overflow
   // or division by zero. NaN, infinities, and signed zero are numbers.
   let wide: number = 2147483648;
-  let rounded: number = math.floor(fraction);
+  let rounded: number = Math.floor(fraction);
   while (count > 0) {
     count = count - 1;
   }
@@ -187,10 +185,10 @@ function encode(value: unknown): string | undefined {
 }
 
 function text(): string {
-  let size: number = strings.length("a😀b"); // 4
-  let part: string = strings.substring("a😀b", 1, 3); // 😀
-  let pieces: string[] = strings.split("a,b", ",");
-  return strings.trim(part);
+  let size: number = ("a😀b").length; // 4
+  let part: string = ("a😀b").substring(1, 3); // 😀
+  let pieces: string[] = ("a,b").split(",");
+  return part.trim();
 }
 
 // Imports use namespaces: import * as models from "./models";

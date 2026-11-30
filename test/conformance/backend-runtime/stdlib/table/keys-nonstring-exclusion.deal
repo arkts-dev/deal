@@ -1,9 +1,9 @@
-// @spec: Standard library declarations — std/table.d.deal
-// @description: std/table.keys returns the table's string keys: a key spelled with decimal digits is an ordinary string key (never an array index), so it appears in keys() and a string-key delete removes it
+// @spec: Standard library builtins
+// @description: Object.keys returns the table's string keys: a key spelled with decimal digits is an ordinary string key (never an array index), so it appears in keys() and a string-key delete removes it
 // @expected: runtime-ok
 // @features: stdlib, table, v1.4
 
-import * as tables from "std/table";
+
 
 export function test_table_keys_decimal_string_names(): null {
   let t: Record<string, unknown> = {};
@@ -14,7 +14,7 @@ export function test_table_keys_decimal_string_names(): null {
   delete t["1"];
   delete t["2"];
   delete t["3"];
-  let ks: string[] = tables.keys(t);
+  let ks: string[] = Object.keys(t);
   if (ks.length !== 1) {
     throw { name: "TEST_FAIL", message: "the decimal-digit keys were not ordinary deletable string keys" };
   }

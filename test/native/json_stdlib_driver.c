@@ -563,7 +563,7 @@ static void observe_encode_rules(void) {
     observe_encode("shared-children", deal_data_of_reference(DEAL_DATA_ARRAY, holder));
     deal_root_scope_pop();
 
-    /* This deliberately unplanned test-owned class reaches the closed std/json
+    /* This deliberately unplanned test-owned class reaches the closed JSON
      * rejection arm. Ordinary emitted classes use their installed field plans. */
     deal_root_scope_push();
     deal_table *stand_in = deal_container_table_new();
@@ -791,7 +791,7 @@ static void observe_stdlib(void) {
     deal_platform_flush_stdout();
     printf("AFTER\tconsole-error\n");
 
-    /* std/string length over BMP, astral and empty strings. */
+    /* String length over BMP, astral and empty strings. */
     for (unsigned index = 0; index < 4u; index += 1u) {
         static const char *const cases[4] = {"", "abc", "\xc3\xa9", ("\xf0\x9d\x84\x9e" "ab")};
         static const char *const labels[4] = {"length-empty", "length-ascii",
@@ -800,7 +800,7 @@ static void observe_stdlib(void) {
                                  cases[index], NULL, NULL);
     }
 
-    /* std/string substring: clamps, reversed ranges, scalar slicing and the
+    /* String substring: clamps, reversed ranges, UTF-16 slicing and the
      * two bound failures. */
     observe_substring("substring-basic", "hello", 1.0, 3.0);
     observe_substring("substring-negative-start", "hello", -5.0, 3.0);
@@ -846,7 +846,7 @@ static void observe_stdlib(void) {
     observe_search("starts-wide-unit", DEAL_STDLIB_STRING_STARTS_WITH_POSITION, "a\xc3\xa9", "\xe0\xa0\x80", 1.0);
     observe_search("last-wide-unit", DEAL_STDLIB_STRING_LAST_INDEX_OF, "a\xc3\xa9", "\xe0\xa0\x80", 2.0);
 
-    /* std/string contains / startsWith / endsWith. */
+    /* String includes / startsWith / endsWith. */
     observe_string_operation("contains-hit", DEAL_STDLIB_STRING_CONTAINS,
                              "hello", "ell", NULL);
     observe_string_operation("contains-miss", DEAL_STDLIB_STRING_CONTAINS,
@@ -868,7 +868,7 @@ static void observe_stdlib(void) {
     observe_string_operation("endswith-empty", DEAL_STDLIB_STRING_ENDS_WITH,
                              "hello", "", NULL);
 
-    /* std/string replace: non-overlapping, literal, empty search returns the
+    /* String replace: non-overlapping, literal, empty search returns the
      * input and an empty replacement deletes. */
     observe_string_operation("replace-all", DEAL_STDLIB_STRING_REPLACE,
                              "aaaa", "aa", "b");
@@ -879,7 +879,7 @@ static void observe_stdlib(void) {
     observe_string_operation("replace-literal", DEAL_STDLIB_STRING_REPLACE,
                              "a.b.c", ".", "-");
 
-    /* std/string split: empty input, empty separator, preserved empty parts and
+    /* String split: empty input, empty separator, preserved empty parts and
      * a scalar split. */
     observe_string_operation("split-empty-input", DEAL_STDLIB_STRING_SPLIT,
                              "", ",", NULL);
@@ -892,7 +892,7 @@ static void observe_stdlib(void) {
     observe_string_operation("split-astral", DEAL_STDLIB_STRING_SPLIT,
                              "\xf0\x9d\x84\x9e" "a", "", NULL);
 
-    /* std/string trim: the closed set only. */
+    /* String trim: the closed set only. */
     observe_string_operation("trim-closed-set", DEAL_STDLIB_STRING_TRIM,
                              " \t\n\r\v\f x \t", NULL, NULL);
     observe_string_operation("trim-nbsp", DEAL_STDLIB_STRING_TRIM,
@@ -900,7 +900,7 @@ static void observe_stdlib(void) {
     observe_string_operation("trim-all", DEAL_STDLIB_STRING_TRIM,
                              "   ", NULL, NULL);
 
-    /* std/table keys: present keys in the recorded first-insertion order (R2),
+    /* Object.keys: present keys in the recorded first-insertion order (R2),
      * null- and undefined-valued keys included and a deleted key absent. */
     {
         deal_root_scope_push();
@@ -959,7 +959,7 @@ static void observe_stdlib(void) {
             deal_data_of_number(1.5), &call_origin));
     }
 
-    /* std/math. */
+    /* Math algorithms. */
     {
         deal_check_input pair[2] = {number_argument(-0.0), number_argument(0.0)};
         observe_std("min-signed-zero", DEAL_STDLIB_MATH_MIN, pair, 2u);
@@ -998,7 +998,7 @@ static void observe_stdlib(void) {
     observe_number_operation("abs-nan", DEAL_STDLIB_MATH_ABS_NUMBER, 0.0 / 0.0);
     observe_number_operation("abs-infinite", DEAL_STDLIB_MATH_ABS_NUMBER, -1.0 / 0.0);
 
-    /* std/time.nowMillis: a positive binary64 epoch reading. */
+    /* Date.now: a positive binary64 epoch reading. */
     {
         deal_outcome_data outcome = deal_std_call(DEAL_STDLIB_TIME_NOW_MILLIS,
                                                   NULL, 0u, &call_origin);

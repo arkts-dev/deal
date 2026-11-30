@@ -91,7 +91,7 @@ import java.util.stream.Stream;
  *   <li><b>The arm families through the production pipeline.</b> A closed
  *       fixture list covers the reachable typed-boundary, class,
  *       array-element, signature, int-ladder, signed32-range, conversion,
- *       {@code std/json}, host parameter/return/nothing/string-carrier,
+ *       {@code JSON}, host parameter/return/nothing/string-carrier,
  *       async-shape, completion, class-construction, and host-load
  *       families; each drive asserts the sidecar pins per consumer and the
  *       three-consumer tuple identity. The oracle's host seam retains the
@@ -869,7 +869,7 @@ public class CanonicalProjectionParityTest {
         CompilerInvocation invocation = productionInvocation();
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(entry,
             root.resolve("out"), false, false, false, false, Backend.LUAJIT,
-            externals, List.of(mirror.toAbsolutePath()), null, null, invocation);
+            externals, List.of(mirror.toAbsolutePath()), null, invocation);
         boolean compiled = orchestrator.compile();
         CheckedProjectBuildResult built = orchestrator.checkedProject();
         RequirementManifestResult manifests = orchestrator.requirementManifests();
@@ -6163,7 +6163,7 @@ public class CanonicalProjectionParityTest {
             MATRIX_MODULE, MATRIX_SOURCE_ID, Path.of(MATRIX_SOURCE_ID), program,
             checks, List.of(), List.of(), deal.semantic.CheckedModuleKind.IMPLEMENTATION);
         deal.semantic.ModuleFact fact = new deal.semantic.ModuleFact(MATRIX_SOURCE_ID,
-            MATRIX_MODULE, false, false, program, Map.of(), symbols, checks, List.of());
+            MATRIX_MODULE, false, program, Map.of(), symbols, checks, List.of());
         CheckedProjectBuildResult built = deal.semantic.CheckedProjectBuilder.build(
             invocation, MATRIX_MODULE, List.of(fact));
         if (built == null || built.hasErrors() || built.input() == null) {
@@ -7033,8 +7033,7 @@ public class CanonicalProjectionParityTest {
                             .equals(compiled.checkedProject().entryModule()))
                         .findFirst().orElseThrow().ast().span()),
                 java.util.Set.of(), backend, false,
-                deal.distribution.DistributionHome.forManifestDirectory(
-                    compiled.mirror().toString()), stager);
+                deal.distribution.DistributionHome.current(), stager);
             if (result.emitted()) {
                 stager.publish();
             }
@@ -8310,7 +8309,7 @@ public class CanonicalProjectionParityTest {
             parsed.program(), checks, List.of(), List.of(),
             deal.semantic.CheckedModuleKind.IMPLEMENTATION);
         deal.semantic.ModuleFact fact = new deal.semantic.ModuleFact(MATRIX_SOURCE_ID,
-            MATRIX_MODULE, false, false, parsed.program(), exports, symbols, checks,
+            MATRIX_MODULE, false, parsed.program(), exports, symbols, checks,
             List.of());
         CheckedProjectBuildResult built = deal.semantic.CheckedProjectBuilder.build(
             invocation, MATRIX_MODULE, List.of(fact));
@@ -9172,7 +9171,7 @@ public class CanonicalProjectionParityTest {
         CompilerInvocation invocation = productionInvocation();
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(entry,
             root.resolve("out"), false, false, false, false, Backend.LUAJIT, Map.of(),
-            List.of(moduleRoot.toAbsolutePath()), null, null, invocation);
+            List.of(moduleRoot.toAbsolutePath()), null, invocation);
         boolean compiled = orchestrator.compile();
         CheckedProjectBuildResult built = orchestrator.checkedProject();
         RequirementManifestResult manifests = orchestrator.requirementManifests();

@@ -4,34 +4,9 @@
 # Invocation: tools/verify-release.sh [dist]
 #   dist defaults to <checkout>/dist, the output of tools/build-release.sh.
 #
-# Every project the script compiles is a private copy under a mktemp
-# scratch directory, and every compile runs through the distribution
-# launcher with the scratch project as cwd: stdlib declarations, runtime
-# libraries and stdlib implementations resolve from the distribution, and
-# no checkout path can repair a deployment omission. Fault legs run
-# against private distribution copies carrying the fault under test.
-#
-# Legs:
-#   1. resource set        the matched v1.6 resource set is present
-#   2. backend execution   compile, inspect the published set, and execute
-#                          the smoke project on luajit, jvm and js
-#   3. runtime failure     a thrown Error exits nonzero with its code
-#   4. version admission   an old manifest rejects; version-shaped declaration
-#                          comments are inert; dollar declarations reject
-#   5. missing declaration a missing spec-listed declaration is rejected
-#   6. missing implementation  a missing spec-listed implementation is rejected
-#   7. missing runtime     a missing runtime library is rejected
-#   8. mismatched resource a declaration mismatched with its use is rejected
-#   9. bad deployment      a broken stdlib implementation fails at execution
-#  10. native package      the packaged smoke project compiles with
-#                          Backend.LLVM, the published runtime files are
-#                          byte-equal to the distribution copies, the product
-#                          is built outside the publication root and runs at
-#                          -O0 and -O2 with the pinned stdout, and the packaged
-#                          debug information names the smoke source file and line
-#
-# A failing leg prints an "ERROR:" line naming the leg and the observed
-# value on stderr and exits 1. All legs green prints "verify-release: PASS".
+# Run packaged compiler/runtime resources outside the checkout, including
+# all backend smoke executions, manifest admission, transactional missing-runtime
+# failures, broken-runtime execution, and native O0/O2 products/debug information.
 set -eu
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -41,8 +16,6 @@ case "$DIST" in
   *) DIST="$PWD/$DIST" ;;
 esac
 
-# The five spec-listed stdlib modules, in spec declaration order.
-STDLIB_MODULES="console string table math time"
 # The packaged smoke entry's exact stdout.
 SMOKE_STDOUT="smoke deal"
 
@@ -67,7 +40,7 @@ trap 'rm -rf "$SCRATCH"' EXIT HUP INT TERM
 # 1. The matched resource set.
 # =========================================================================
 
-leg "leg 1/10 distribution resource set"
+leg "leg 1/7 distribution resource set"
 
 if [ ! -x "$DIST/bin/deal" ]; then
   fail "distribution launcher not found: $DIST/bin/deal"
@@ -78,20 +51,6 @@ for asset in deal/Main.class deal/runtime.lua deal/json.lua deal/runtime.js \
     fail "distribution resource missing: $asset"
   fi
 done
-for module in $STDLIB_MODULES; do
-  for extension in d.deal lua js; do
-    if [ ! -f "$DIST/std/$module.$extension" ]; then
-      fail "distribution resource missing: std/$module.$extension"
-    fi
-  done
-done
-
-for extension in d.deal lua js; do
-  if [ -e "$DIST/std/json.$extension" ]; then
-    fail "distribution carries retired resource: std/json.$extension"
-  fi
-done
-
 # =========================================================================
 # Shared helpers.
 # =========================================================================
@@ -204,7 +163,7 @@ rejected_compile() {
 
 verify_backend() {
   backend=$1
-  leg "leg 2/10 the packaged smoke project on $backend"
+  leg "leg 2/7 the packaged smoke project on $backend"
 
   project="$SCRATCH/$backend/smoke"
   out="$SCRATCH/$backend/out"
@@ -223,37 +182,19 @@ verify_backend() {
       artifact=$(single_artifact "$out" lua)
       require_copy "$out/deal/runtime.lua" "$DIST/deal/runtime.lua"
       require_copy "$out/deal/json.lua" "$DIST/deal/json.lua"
-      for module in $STDLIB_MODULES; do
-        require_copy "$out/std/$module.lua" "$DIST/std/$module.lua"
-      done
-      # The deployed runtime and every deployed Lua stdlib implementation
-      # load through the published set's own module path.
       if ! ( cd "$out" && luajit -e "local j=require('deal.json');
             assert(type(j.encode)=='function' and type(j.decode)=='function');
-            assert(j.encode(j.decode('[1,null]', 'unknown'))=='[1,null]');
-            for _, m in ipairs({'console',
-            'string', 'table', 'math', 'time'}) do
-            assert(type(require('std.' .. m)) == 'table', m) end" ) \
+            assert(j.encode(j.decode('[1,null]', 'unknown'))=='[1,null]')" ) \
           >"$SCRATCH/$backend/deployment-load.log" 2>&1; then
-        cat "$SCRATCH/$backend/deployment-load.log" >&2
-        fail "the deployed LuaJIT runtime or stdlib implementation does not load"
+        fail "the deployed LuaJIT JSON runtime does not load"
       fi
       ;;
     js)
       artifact=$(single_artifact "$out" js)
       require_copy "$out/deal/runtime.js" "$DIST/deal/runtime.js"
-      for module in $STDLIB_MODULES; do
-        require_copy "$out/std/$module.js" "$DIST/std/$module.js"
-      done
-      # The deployed runtime and every deployed JS stdlib implementation
-      # load through the published set's own module path.
-      if ! ( cd "$out" && node -e "for (const m of ['console', 'string',
-            'table', 'math', 'time']) {
-            const mod = require('./std/' + m);
-            if (typeof mod !== 'object' || mod === null) throw new Error(m);
-            }" ) >"$SCRATCH/$backend/deployment-load.log" 2>&1; then
-        cat "$SCRATCH/$backend/deployment-load.log" >&2
-        fail "the deployed JavaScript runtime or stdlib implementation does not load"
+      if ! ( cd "$out" && node -e "require('./deal/runtime')" ) \
+          >"$SCRATCH/$backend/deployment-load.log" 2>&1; then
+        fail "the deployed JavaScript runtime does not load"
       fi
       ;;
     jvm)
@@ -295,7 +236,7 @@ done
 # 3. A thrown Error is a rejected runtime outcome on every backend.
 # =========================================================================
 
-leg "leg 3/10 runtime failures are rejected"
+leg "leg 3/7 runtime failures are rejected"
 
 FAILURE_PROJECT="$SCRATCH/runtime-failure"
 mkdir -p "$FAILURE_PROJECT/src"
@@ -338,7 +279,7 @@ done
 # 4. Manifest versions govern admission; declaration comments are whitespace.
 # =========================================================================
 
-leg "leg 4/10 manifest versions, inert comments and declaration identifiers"
+leg "leg 4/7 manifest versions"
 
 OLD_PROJECT="$SCRATCH/old-version"
 mkdir -p "$OLD_PROJECT"
@@ -361,61 +302,7 @@ if [ -d "$OLD_OUT" ] && [ -n "$(ls -A "$OLD_OUT" 2>/dev/null)" ]; then
   fail "the rejected 1.3 manifest published artifacts"
 fi
 
-old_declaration=$(private_dist old-declaration-version)
-printf '%s\n' '// @deal-version 1.2' \
-  | cat - "$old_declaration/std/string.d.deal" \
-  >"$old_declaration/std/string.d.deal.tmp"
-mv "$old_declaration/std/string.d.deal.tmp" \
-  "$old_declaration/std/string.d.deal"
-for backend in luajit jvm js; do
-  project="$SCRATCH/commented-declaration-$backend"
-  out="$SCRATCH/commented-declaration-out-$backend"
-  log="$SCRATCH/commented-declaration-$backend.log"
-  copy_smoke "$project"
-  if ! compile "$old_declaration" "$project" "$project/src/main.deal" "$backend" "$out" "$log"; then
-    cat "$log" >&2
-    fail "$backend interpreted a version-shaped comment as a declaration directive"
-  fi
-  case "$backend" in
-    luajit) artifact=$(single_artifact "$out" lua) ;;
-    jvm) artifact=$(single_artifact "$out" java) ;;
-    js) artifact=$(single_artifact "$out" js) ;;
-  esac
-  stdout="$SCRATCH/commented-declaration-$backend.stdout"
-  stderr="$SCRATCH/commented-declaration-$backend.stderr"
-  if ! execute_artifact "$backend" "$old_declaration" "$out" "$artifact" "$stdout" "$stderr"; then
-    cat "$stderr" >&2
-    fail "$backend version-comment positive did not execute"
-  fi
-  printf '%s\n' "$SMOKE_STDOUT" >"$SCRATCH/commented-declaration.expected"
-  if ! cmp -s "$stdout" "$SCRATCH/commented-declaration.expected" || [ -s "$stderr" ]; then
-    fail "$backend version-comment positive changed the smoke transcript"
-  fi
-done
-
-bad_identifier=$(private_dist dollar-declaration)
-printf '%s\n' 'export function retired$probe(): null;' \
-  | cat - "$bad_identifier/std/string.d.deal" >"$bad_identifier/std/string.d.deal.tmp"
-mv "$bad_identifier/std/string.d.deal.tmp" "$bad_identifier/std/string.d.deal"
-rejected_compile dollar-declaration "$bad_identifier" E2008
-
-# =========================================================================
-# 5-8. Missing and mismatched distribution resources are rejected at the
-#      compile boundary; a broken deployed implementation fails at
-#      execution.
-# =========================================================================
-
-leg "leg 5/10 a missing stdlib declaration is rejected"
-missing_declaration=$(private_dist missing-declaration)
-rm "$missing_declaration/std/string.d.deal"
-rejected_compile missing-declaration "$missing_declaration" E2003
-
-leg "leg 6/10 a missing stdlib implementation is rejected"
-missing_implementation=$(private_dist missing-implementation)
-rm "$missing_implementation/std/string.lua"
-rejected_compile missing-implementation "$missing_implementation" E6000
-
-leg "leg 7/10 a missing runtime library is rejected"
+leg "leg 5/7 a missing runtime library is rejected"
 missing_runtime=$(private_dist missing-runtime)
 rm "$missing_runtime/deal/runtime.lua"
 rejected_compile missing-runtime "$missing_runtime" E6000
@@ -426,42 +313,7 @@ if ! grep -q 'Runtime library not found: deal/json.lua' "$SCRATCH/missing-json-r
   fail "missing internal JSON runtime did not name its resource"
 fi
 
-leg "leg 8/10 a mismatched declaration is rejected"
-mismatched=$(private_dist mismatched-declaration)
-sed 's/^export function trim(s: string): string;$/export function trim(s: boolean): string;/' \
-  "$mismatched/std/string.d.deal" >"$mismatched/std/string.d.deal.tmp"
-mv "$mismatched/std/string.d.deal.tmp" "$mismatched/std/string.d.deal"
-if ! grep -q 'trim(s: boolean)' "$mismatched/std/string.d.deal"; then
-  fail "the mismatched-declaration fault was not injected"
-fi
-rejected_compile mismatched-declaration "$mismatched" E5001
-
-# =========================================================================
-# 9. A broken deployed stdlib implementation is not a passing execution.
-# =========================================================================
-
-leg "leg 9/10 a broken deployment copy fails at execution"
-
-bad_deployment=$(private_dist bad-deployment)
-printf '%s\n' '"use strict";' 'module.exports = {};' \
-  >"$bad_deployment/std/string.js"
-bad_project="$SCRATCH/bad-deployment-smoke"
-bad_out="$SCRATCH/bad-deployment-out"
-bad_log="$SCRATCH/bad-deployment.log"
-copy_smoke "$bad_project"
-if ! compile "$bad_deployment" "$bad_project" \
-    "$bad_project/src/main.deal" js "$bad_out" "$bad_log"; then
-  cat "$bad_log" >&2
-  fail "bad-deployment smoke compile failed"
-fi
-artifact=$(single_artifact "$bad_out" js)
-status=0
-execute_artifact js "$bad_deployment" "$bad_out" "$artifact" \
-  "$SCRATCH/bad-deployment.stdout" "$SCRATCH/bad-deployment.stderr" \
-  || status=$?
-if [ "$status" -eq 0 ]; then
-  fail "a broken deployed stdlib implementation executed successfully"
-fi
+leg "leg 6/7 a broken runtime fails at execution"
 
 # The internal algorithms are independently executable runtime resources,
 # not language stdlib functions. A present but broken scanner cannot be
@@ -501,7 +353,7 @@ fi
 # and its line. A missing required tool is the named TOOL_MISSING failure.
 # =========================================================================
 
-leg "leg 10/10 the packaged native smoke project"
+leg "leg 7/7 the packaged native smoke project"
 
 # The closed C11 runtime deployment set (llvm-native-backend-integration D6),
 # the packaging mirror of deal.toolchain.NativeRuntime.FILES.

@@ -89,7 +89,7 @@ Adapters consume preceding evaluated VALUE sources; completion cannot hoist late
 loads. CLASS_NEW requires all nonoptional fields, including nullable/Error fields,
 with declaration-order supplied-field checks and no omitted-field boundaries.
 Reject initializer/default payloads rather than ignoring them. HOST reads correlate
-with the unique MODULE_IMPORT alias cell; stdlib once-only surfaces invent none.
+with the unique MODULE_IMPORT alias cell.
 
 ## Runtime values and failures
 

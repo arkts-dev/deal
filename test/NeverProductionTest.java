@@ -78,7 +78,7 @@ public final class NeverProductionTest {
         var profile=deal.semantic.CompilerProfileProvider.resolve(deal.semantic.ReleaseConfiguration.CURRENT_RELEASE_STATE,
             deal.semantic.ReleaseConfiguration.releaseCapabilityRegistry());
         var compiler=new deal.module.CompilationOrchestrator(entry,root.resolve("oracle/out"),false,false,false,false,Backend.JS,null,
-            List.of(entry.getParent()),Path.of("").toAbsolutePath(),null,profile);
+            List.of(entry.getParent()),null,profile);
         if(!compiler.compile())throw new AssertionError(compiler.diagnostics());
         var project=compiler.producedProject();
         for (var unit : project.modules().values()) admission(unit, profile.capabilityRegistryHash());

@@ -70,8 +70,7 @@ public final class CompositionProductionTest {
             var compiler = new CompilationOrchestrator(entry.toAbsolutePath(), out, false, false,
                 false, false, backend, host == null ? null
                     : Map.of("host/probe", src.resolve("host/probe.d.deal").toAbsolutePath().toString()),
-                List.of(src.toAbsolutePath()),
-                Path.of("").toAbsolutePath(), null, invocation);
+                List.of(src.toAbsolutePath()), null, invocation);
             if (configuredRoot != null) {
                 if (!configuredRoot.isEmpty()) Files.writeString(project.resolve("deal.json"),
                     "{\"languageVersion\":\"1.6\",\"moduleRoots\":[\"" + configuredRoot + "\"]}");
@@ -230,8 +229,7 @@ public final class CompositionProductionTest {
         var invocation = CompilerProfileProvider.resolve(ReleaseConfiguration.CURRENT_RELEASE_STATE,
             ReleaseConfiguration.releaseCapabilityRegistry());
         var compiler = new CompilationOrchestrator(entry, root.resolve("oracle"), false, false,
-            false, false, Backend.JS, null, List.of(entry.getParent()),
-            Path.of("").toAbsolutePath(), null, invocation);
+            false, false, Backend.JS, null, List.of(entry.getParent()), null, invocation);
         if (!compiler.compile()) throw new AssertionError(compiler.diagnostics());
         var project = compiler.producedProject();
         var tables = new java.util.LinkedHashMap<deal.semantic.ir.ModuleId, deal.semantic.ir.StructuredBodyTable>();
@@ -721,10 +719,10 @@ public final class CompositionProductionTest {
                     + "return parsed.value as number;";
                 for (int i = 0; i < depth; i++)
                     body = "let f:()=>number=function():number{" + body + "};return f();";
-                String source = "import * as c from \"std/console\";"
+                String source = ""
                     + "function run():number{let state:number=" + base + ";" + body + "}"
                     + "export function main():void{if(run()!==" + (base + delta)
-                    + "){throw {name:\"TEST\",message:\"value\"};}c.log(\"COMPOSE_OK\");return ;}";
+                    + "){throw {name:\"TEST\",message:\"value\"};}console.log(\"COMPOSE_OK\");return ;}";
                 execute(source, "COMPOSE_OK\n", root.resolve("seed" + seed), null);
             }
             System.out.println("Composition production: " + subjects.size()

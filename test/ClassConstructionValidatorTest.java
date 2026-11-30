@@ -163,7 +163,7 @@ public class ClassConstructionValidatorTest {
     private static PipelineSlice pipeline(CheckedSlice slice) {
         CompilerInvocation invocation = CompilerProfileProvider.resolve(ReleaseState.V1_6_ACTIVE,
             CapabilityRegistry.releaseRegistry());
-        ModuleFact fact = new ModuleFact(SOURCE_ID, MODULE, false, false, slice.program(),
+        ModuleFact fact = new ModuleFact(SOURCE_ID, MODULE, false, slice.program(),
             Map.of(), slice.symbols(), slice.checks(), List.of());
         deal.semantic.CheckedProjectBuildResult built = CheckedProjectBuilder.build(invocation,
             MODULE, List.of(fact));

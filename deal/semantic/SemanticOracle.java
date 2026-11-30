@@ -566,7 +566,7 @@ public final class SemanticOracle {
                 Value.NumValue, Value.StrValue, Value.TableValue, Value.ArrayValue,
                 Value.FuncValue, Value.AdapterValue,
                 Value.ErrorValue, Value.SlotValue, Value.ClassValue,
-                Value.StdlibCallableValue, Value.HostEntryValue {
+                Value.HostEntryValue {
 
         enum NullValue implements Value { INSTANCE }
         enum UndefinedValue implements Value { INSTANCE }
@@ -642,24 +642,6 @@ record NumValue(double value) implements Value {
         }
 
 
-        /**
-         * The in-target cataloged stdlib callable (M3/M4): one memoized
-         * value per catalog row per module per run — the read of a
-         * cataloged STDLIB export publishes this value, carrying the row tag
-         * and the row's declared signature (the read's checked descriptor),
-         * so a function-typed boundary sees the row's signature, never the
-         * reading site's. The value is keyed once in
-         * {@code bindingsByValue} at its creation (the read arm's
-         * registration) and a read never re-keys it.
-         */
-        record StdlibCallableValue(StdlibFunctionId function,
-                                   RuntimeDescriptor.Func descriptor) implements Value {
-
-            public StdlibCallableValue {
-                Objects.requireNonNull(function, "function must not be null");
-                Objects.requireNonNull(descriptor, "descriptor must not be null");
-            }
-        }
 
         /** A {@code FUNCTION_ADAPT} adapter value (target signature). */
         record AdapterValue(RuntimeDescriptor.Func signature) implements Value {
@@ -1001,9 +983,8 @@ record NumValue(double value) implements Value {
          * alias cell of that module (two aliases of one module read the
          * identical value). The table's entries are the module's surface
          * map ({@link #exportSurfaces}): a COMPILED module's entries are
-         * its {@code EXPORT_PUBLISH} writes in declaration order, a
-         * STDLIB module's are its cataloged callables (populated at the
-         * completion), and a HOST module's are the loaded entries the
+         * its {@code EXPORT_PUBLISH} writes in declaration order, and a
+         * HOST module's are the loaded entries the
          * seam and the export reads record — the oracle's mirror of the
          * loaded module table.
          */
@@ -1022,16 +1003,6 @@ record NumValue(double value) implements Value {
          */
         final IdentityHashMap<Value.TableValue, ModuleId> namespaceModules =
             new IdentityHashMap<>();
-        /**
-         * The per-run cataloged-callable registry (M3/M4): one memoized
-         * {@link Value.StdlibCallableValue} per catalog row per
-         * {@code (module, name)} of the run, created through the one
-         * accessor — the oracle's mirror of the artifacts' program-scoped
-         * catalog memoization. Written once per row and never rewritten, so
-         * two reads of one cataloged export publish the identical value.
-         */
-        final Map<String, Value.StdlibCallableValue> stdlibCallables =
-            new LinkedHashMap<>();
         /**
          * The payload-owned children: ops referenced by an owner payload's
          * child/boundary id lists (chain children, boundary children of
@@ -1439,7 +1410,6 @@ record NumValue(double value) implements Value {
 
                 case Value.AdapterValue adapter -> allocate(adapter);
                 case Value.ClassValue classValue -> allocate(classValue);
-                case Value.StdlibCallableValue callable -> allocate(callable);
                 case Value.HostEntryValue entry -> allocate(entry);
             };
         }
@@ -1978,7 +1948,6 @@ record NumValue(double value) implements Value {
                 case Value.StrValue ignored -> "string";
                 case Value.FuncValue ignored -> "function";
                 case Value.AdapterValue ignored -> "function";
-                case Value.StdlibCallableValue ignored -> "function";
                 case Value.HostEntryValue ignored -> "function";
                 default -> "object";
             };
@@ -2096,15 +2065,6 @@ case NUMBER_ADD -> new Value.NumValue(numberUse(left) + numberUse(right));
                 case Value.AdapterValue adapter ->
                     // An adapter is a function value with reference identity.
                     new ComparisonOperandView.Ref(refIdentity(adapter));
-
-                case Value.StdlibCallableValue callable ->
-                    // The in-target cataloged callable (M4): a heap value whose
-                    // identity is its memoized allocation, exactly like the
-                    // intrinsic and closure carriers — two reads of one catalog
-                    // row compare equal, two distinct rows compare unequal, and
-                    // both production artifacts compare the identical memoized
-                    // object (REFERENCE_EQ -> `l == r`).
-                    new ComparisonOperandView.Ref(refIdentity(callable));
                 default -> throw new IllegalStateException(
                     "value " + value.getClass().getSimpleName()
                         + " is not a comparison operand view");
@@ -2384,8 +2344,8 @@ case NUMBER_ADD -> new Value.NumValue(numberUse(left) + numberUse(right));
          * HOST class the direct {@code EXPORT_READ} of that export
          * registers — the namespace entry and the read entry are one
          * value with one class. The value's own producing registration
-         * always wins (a compiled module's published value and a stdlib
-         * callable are keyed at their creation), and a read whose
+         * always wins (a compiled module's published value is keyed at
+         * creation), and a read whose
          * contextual descriptor is not a function type carries no class.
          */
         private void keyNamespaceSurfaceEntry(Value.TableValue table, String key,
@@ -2875,8 +2835,6 @@ case NUMBER_ADD -> new Value.NumValue(numberUse(left) + numberUse(right));
                     new ClassOpsExecutor.Value.Function(func.signature());
                 case Value.AdapterValue adapter ->
                     new ClassOpsExecutor.Value.Function(adapter.signature());
-                case Value.StdlibCallableValue callable ->
-                    new ClassOpsExecutor.Value.Function(callable.descriptor());
                 case Value.HostEntryValue entry ->
                     new ClassOpsExecutor.Value.Function(entry.descriptor());
                 case Value.ClassValue classValue ->
@@ -3513,32 +3471,13 @@ case NUMBER_ADD -> new Value.NumValue(numberUse(left) + numberUse(right));
         /**
          * Runs the recorded terminal cell of one host-shaped invocation
          * (the static host call, the adapter's resolved host source, and the
-         * dynamic HOST terminal): a cataloged stdlib callee — a
-         * {@code HostFunction(module, export, descriptor)} naming a closed
-         * {@link StdlibFunctionCatalog} row — runs the cell under the
-         * descriptor-kind rule, exactly the direct {@code STDLIB_CALL}'s
-         * {@code STDLIB_RETURN} projection, so the cataloged algorithms'
-         * failures and the pinned E8004 {@code int out of safe range}
-         * terminal are identical for the direct call, the export-read call,
-         * and the value read through a module namespace (K2's
-         * same-canonical-failures rule; K15 item 4). Every other host binding
-         * runs its own recorded {@code HOST_TO_DEAL} + {@code HOST_SYNC_RETURN}
-         * policy.
+         * dynamic HOST terminal) under its recorded {@code HOST_TO_DEAL}
+         * and {@code HOST_SYNC_RETURN} policy.
          */
         private Value runHostTerminalCell(SemanticOp invocation,
                                           FunctionExecutionBinding binding, OpId cellId,
                                           Value value) {
             SemanticOp cell = opOf(cellId);
-            if (binding instanceof FunctionExecutionBinding.HostFunction host
-                    && stdlibRowOf(host.hostModuleId(), host.exportName(),
-                        host.descriptor()) != null) {
-                RuntimeDescriptor descriptor =
-                    ((KindPayload.BoundaryPayload) cell.payload()).descriptor();
-                FailurePolicyId policy = descriptor instanceof RuntimeDescriptor.Func
-                    ? FailurePolicyId.FUNCTION_SIGNATURE
-                    : FailurePolicyId.TYPE_DESCRIPTOR;
-                return runBoundaryChild(cell, value, BoundaryContext.none(), policy);
-            }
             try {
                 return runBoundaryChild(cell, value, BoundaryContext.none());
             } catch (DealFailure failure) {
@@ -3685,9 +3624,6 @@ case NUMBER_ADD -> new Value.NumValue(numberUse(left) + numberUse(right));
                     .withCallableValidity(func.function() != null);
                 case Value.AdapterValue adapter ->
                     BoundaryValueView.ofFunction(adapter.signature());
-
-                case Value.StdlibCallableValue callable ->
-                    BoundaryValueView.ofFunction(callable.descriptor());
                 case Value.HostEntryValue entry ->
                     BoundaryValueView.ofFunction(entry.descriptor());
                 case Value.ArrayValue array -> (array.decodedArray()
@@ -4268,11 +4204,6 @@ case NUMBER_ADD -> new Value.NumValue(numberUse(left) + numberUse(right));
                     runOwnedBodyBlock(body.functionId(), body.blockId(), m, leading,
                         capturesOf(sourceValue));
                 case FunctionExecutionBinding.HostFunction host -> {
-                    // The cataloged-callable HOST sub-class resolves the closed
-                    // catalog row's algorithm (never a host responder); every
-                    // other host binding runs its loaded surface request. The
-                    // cataloged callee's recorded cell runs the direct
-                    // STDLIB_RETURN projection (K2).
                     Value value = invokeResolvedHostRequest(op, host, leading);
                     yield runHostTerminalCell(op, host, payload.returnBoundaryOpId(),
                         value);
@@ -4459,26 +4390,14 @@ case NUMBER_ADD -> new Value.NumValue(numberUse(left) + numberUse(right));
 
         /**
          * The host-request terminal of a HOST-class or retained-ABI external
-         * binding. The HOST class of a <em>declared function export of a spec
-         * stdlib module</em> (the cataloged callable's registration, K2/M5) is
-         * the closed catalog row's algorithm instead of a host request: the
-         * catalog row is the resolution authority, the shared
-         * {@link SharedStdlibSemantics} table is the one algorithm authority the
-         * direct {@code STDLIB_CALL} arm and the read's callable also run, and no
-         * host responder is consulted — the same class path and the same
-         * failures all three consumers produce for the cataloged callable.
+         * binding, dispatched to the declared host responder.
          */
         private Value invokeResolvedHostRequest(SemanticOp op,
                 FunctionExecutionBinding binding, List<Value> args) {
             return switch (binding) {
-                case FunctionExecutionBinding.HostFunction host -> {
-                    StdlibFunctionCatalog.Entry row = stdlibRowOf(host.hostModuleId(),
-                        host.exportName(), host.descriptor());
-                    yield row == null
-                        ? invokeHostRequest(op, host.hostModuleId(), host.exportName(),
-                            host.descriptor(), args)
-                        : invokeStdlibCallee(op, row, args);
-                }
+                case FunctionExecutionBinding.HostFunction host ->
+                    invokeHostRequest(op, host.hostModuleId(), host.exportName(),
+                        host.descriptor(), args);
                 case FunctionExecutionBinding.HostFunctionValue hostValue ->
                     invokeHostRequest(op, hostValue.hostModuleId(),
                         "@value#" + hostValue.materializingBoundaryOpId().id(),
@@ -4498,66 +4417,9 @@ case NUMBER_ADD -> new Value.NumValue(numberUse(left) + numberUse(right));
             };
         }
 
-        /**
-         * The closed catalog row of one host-shaped binding, or {@code null}
-         * when the binding names no cataloged row (a real host module/export).
-         * The catalog is the stdlib kind's resolution authority: a
-         * {@code (module path, export name)} pair without a row is a host
-         * surface entry, and a pair with a row whose declared descriptor differs
-         * from the binding's descriptor is a producer defect (the row's declared
-         * descriptor is the read's own).
-         */
-        private static StdlibFunctionCatalog.Entry stdlibRowOf(ModuleId module,
-                String export, RuntimeDescriptor.Func descriptor) {
-            StdlibFunctionCatalog.Entry row = StdlibFunctionCatalog
-                .lookup(module.path(), export).orElse(null);
-            if (row == null) {
-                return null;
-            }
-            if (!row.declaredDescriptor().equals(descriptor)) {
-                throw new IllegalStateException("the cataloged callable '" + module.path()
-                    + "#" + export + "' carries " + descriptor.canonicalSpecText()
-                    + " but the closed catalog row declares "
-                    + row.declaredDescriptor().canonicalSpecText()
-                    + " (the row's declared descriptor is the read's own — a producer"
-                    + " defect)");
-            }
-            return row;
-        }
 
-        /**
-         * The cataloged-callable HOST sub-class (M5): the catalog row's invoker
-         * with the invoking call's context — the single shared algorithm
-         * authority ({@link SharedStdlibSemantics#dispatch}) with the catalogue
-         * row's declared arity and the call op's own origin — never a host
-         * responder and never a second algorithm copy. The recorded dynamic
-         * {@code HOST_TO_DEAL} + {@code HOST_SYNC_RETURN} cell runs by the call op
-         * after the algorithm result, exactly as for every other HOST binding.
-         */
-        private Value invokeStdlibCallee(SemanticOp invocation,
-                StdlibFunctionCatalog.Entry row, List<Value> args) {
-            List<SharedStdlibSemantics.Value> argv = new ArrayList<>();
-            for (Value value : args) {
-                argv.add(stdlibCarrierOf(value));
-            }
-            SharedStdlibSemantics.ConsoleSink sink = consoleSinkFor(row.function());
-            SharedStdlibSemantics.Outcome<SharedStdlibSemantics.Value> outcome =
-                SharedStdlibSemantics.dispatch(row.function(), invocation.origin(), argv,
-                    sink, ORACLE_CLOCK);
-            return switch (outcome) {
-                case SharedStdlibSemantics.Outcome.Success<SharedStdlibSemantics.Value>
-                        success -> stdlibResultOf(success.value(),
-                            row.function() == StdlibFunctionId.JSON_PARSE);
-                case SharedStdlibSemantics.Outcome.Failure<SharedStdlibSemantics.Value>
-                        failure -> {
-                    SharedStdlibSemantics.StdlibFailure stdlibFailure = failure.failure();
-                    throw DealFailure.of(stdlibFailure.failure(), stdlibFailure.origin(),
-                        List.copyOf(frames));
-                }
-            };
-        }
 
-        /** The callee unit's sync/async EXTERNAL_ENTRY for one external binding. */
+
         private SemanticOp externalEntryOpOf(
                 FunctionExecutionBinding.ExternalFunction external, boolean async) {
             UnitState state = units.get(external.moduleId());
@@ -4660,12 +4522,9 @@ case NUMBER_ADD -> new Value.NumValue(numberUse(left) + numberUse(right));
         }
 
         /**
-         * One host-shaped call binding's terminal: the cataloged-callable HOST
-         * sub-class resolves the closed catalog row's algorithm (never a host
-         * responder, through {@link #invokeResolvedHostRequest}), and every
-         * other host binding runs its loaded surface request; the recorded
-         * {@code HOST_TO_DEAL} + {@code HOST_SYNC_RETURN} cell runs by the call
-         * op either way. The read's own registration used as a call callee (the
+         * One host-shaped call binding's terminal: its loaded surface request
+         * and recorded {@code HOST_TO_DEAL} + {@code HOST_SYNC_RETURN} cell.
+         * The read's own registration used as a call callee (the
          * static/indirect arm), the callback binding, and the dynamically
          * resolved callee share this one terminal.
          */
@@ -4940,8 +4799,6 @@ private static IllegalStateException dynamicFunctionValueDefect(
                     readyQueue.add(token.tokenId());
                 }
                 case FunctionExecutionBinding.HostFunction host -> {
-                    requireAsyncHostBinding(host.hostModuleId(), host.exportName(),
-                        host.descriptor());
                     requireHostResponder();
                     startHostAsync(op, token, payload.hostOperationLabel(),
                         host.hostModuleId(), host.exportName(), host.descriptor(),
@@ -4996,8 +4853,6 @@ private static IllegalStateException dynamicFunctionValueDefect(
                     RuntimeDescriptor.Func descriptor;
                     String label;
                     if (binding instanceof FunctionExecutionBinding.HostFunction host) {
-                        requireAsyncHostBinding(host.hostModuleId(), host.exportName(),
-                            host.descriptor());
                         module = host.hostModuleId();
                         export = host.exportName();
                         descriptor = host.descriptor();
@@ -5054,8 +4909,6 @@ private static IllegalStateException dynamicFunctionValueDefect(
                     RuntimeDescriptor.Func descriptor;
                     String label;
                     if (sourceBinding instanceof FunctionExecutionBinding.HostFunction host) {
-                        requireAsyncHostBinding(host.hostModuleId(), host.exportName(),
-                            host.descriptor());
                         module = host.hostModuleId();
                         export = host.exportName();
                         descriptor = host.descriptor();
@@ -5135,27 +4988,14 @@ private static IllegalStateException dynamicFunctionValueDefect(
         }
 
         /**
-         * The async HOST class's closed guard: a declared function export of a
-         * spec stdlib module is the cataloged callable's registration — a
-         * synchronous boundary-shaped callable — so an async start on it is a
-         * fail-closed producer defect, never a host operation request (the closed
-         * conversion/time rows are synchronous values).
-         */
-        private static void requireAsyncHostBinding(ModuleId module, String export,
-                RuntimeDescriptor.Func descriptor) {
-            if (stdlibRowOf(module, export, descriptor) != null) {
-                throw new IllegalStateException("the cataloged stdlib callable '"
-                    + module.path() + "#" + export + "' is a synchronous"
-                    + " boundary-shaped callable; an async host operation start on it"
-                    + " is a producer defect");
-            }
-        }
-
-        /**
-         * One DEAL body task: the body executes exactly once and completes
-         * the token. The runtime callee value, when the async start is
-         * value-carried, installs the closure's captured cells for the body
-         * task exactly like the sync invocation.
+         * The callee value of one invocation (sync CALL or ASYNC_START): the
+         * value identity the callee names — the dynamic callee's carrier whose
+         * own registration resolved the class, the indirect arm's tracked
+         * identity, or the published identity of a statically resolved
+         * adapter callee (a Static callee records no value of its own, but the
+         * adapter arm needs the creation's identity to reach the cell it
+         * captured at creation). A closure body invocation installs this
+         * value's captured cells.
          */
         private Value runTaskBody(SemanticOp op, FunctionExecutionBinding.LoweredBody body,
                                   List<Value> args, Value calleeValue) {
@@ -5168,16 +5008,7 @@ private static IllegalStateException dynamicFunctionValueDefect(
                 capturesOf(calleeValueOf(op)));
         }
 
-        /**
-         * The callee value of one invocation (sync CALL or ASYNC_START): the
-         * value identity the callee names — the dynamic callee's carrier whose
-         * own registration resolved the class, the indirect arm's tracked
-         * identity, or the published identity of a statically resolved
-         * adapter callee (a Static callee records no value of its own, but the
-         * adapter arm needs the creation's identity to reach the cell it
-         * captured at creation). A closure body invocation installs this
-         * value's captured cells.
-         */
+
         private Value calleeValueOf(SemanticOp op) {
             KindPayload.CallCallee callee = switch (op.payload()) {
                 case KindPayload.CallPayload call -> call.callee();
@@ -5839,8 +5670,6 @@ private static IllegalStateException dynamicFunctionValueDefect(
                 case Value.ArrayValue ignored -> "array";
                 case Value.FuncValue ignored -> "function";
                 case Value.AdapterValue ignored -> "function";
-
-                case Value.StdlibCallableValue ignored -> "function";
                 case Value.HostEntryValue ignored -> "function";
 
                 case Value.ErrorValue ignored -> ClassId.ERROR.text();
@@ -6000,9 +5829,6 @@ private static IllegalStateException dynamicFunctionValueDefect(
                 case Value.FuncValue callable ->
                     new SharedStdlibSemantics.Value.Other(ActualKind.FUNCTION, null, shallowViewOfValue(callable));
                 case Value.AdapterValue callable ->
-                    new SharedStdlibSemantics.Value.Other(ActualKind.FUNCTION, null, shallowViewOfValue(callable));
-
-                case Value.StdlibCallableValue callable ->
                     new SharedStdlibSemantics.Value.Other(ActualKind.FUNCTION, null, shallowViewOfValue(callable));
                 case Value.HostEntryValue callable ->
                     new SharedStdlibSemantics.Value.Other(ActualKind.FUNCTION, null, shallowViewOfValue(callable));
@@ -6547,7 +6373,6 @@ private static IllegalStateException dynamicFunctionValueDefect(
                     }
                     value = entry == null ? Value.MissingValue.INSTANCE : entry;
                 }
-                case STDLIB -> value = stdlibCallableOf(op, payload);
                 case null -> throw new IllegalStateException("export read has no import: "
                     + payload.module());
             }
@@ -6580,58 +6405,14 @@ private static IllegalStateException dynamicFunctionValueDefect(
         }
 
         /**
-         * The cataloged callable of one STDLIB export read (M3/M4): the
-         * closed {@link StdlibFunctionCatalog} is the resolution authority —
-         * the read's checked descriptor must be the row's declared
-         * descriptor, and an out-of-catalog member or a descriptor mismatch
-         * is a fail-closed producer defect (the lowering guards reject both,
-         * so a produced unit never reaches this arm). The callable is
-         * memoized once per run per {@code (module, name)}: two reads of one
-         * cataloged export publish the identical value, and the read's own
-         * registration keys that value exactly once at its creation — a
-         * later read never re-keys the value-keyed map (a differing existing
-         * binding is a producer defect, never a silent overwrite).
+         * The module namespace value of one import completion (K15 items
+         * 1/5): the module's one per-run {@link Value.TableValue}. Its
+         * entry map is the module's surface map (so a COMPILED module's
+         * {@code EXPORT_PUBLISH} writes and a HOST module's memoized loaded
+         * entries are visible through it). A repeated
+         * completion (a second import of one module) resolves the same
+         * value.
          */
-        private Value stdlibCallableOf(SemanticOp op, KindPayload.ExportReadPayload payload) {
-            StdlibFunctionCatalog.Entry row = StdlibFunctionCatalog
-                .lookup(payload.module().path(), payload.name())
-                .orElseThrow(() -> new IllegalStateException("the STDLIB export read '"
-                    + payload.module().path() + "#" + payload.name() + "' resolves no"
-                    + " closed catalog row (the catalog is the STDLIB kind's"
-                    + " resolution authority — a producer defect)"));
-            if (!(payload.descriptor() instanceof RuntimeDescriptor.Func descriptor)
-                    || !row.declaredDescriptor().equals(descriptor)) {
-                throw new IllegalStateException("the STDLIB export read '"
-                    + payload.module().path() + "#" + payload.name() + "' carries "
-                    + payload.descriptor().canonicalSpecText() + " but the closed catalog"
-                    + " row declares " + row.declaredDescriptor().canonicalSpecText()
-                    + " (the row's declared descriptor is the read's own — a producer"
-                    + " defect)");
-            }
-            String key = payload.module().path() + '\u0001' + payload.name();
-            Value.StdlibCallableValue callable = stdlibCallables.get(key);
-            FunctionExecutionBinding readBinding = op.result() instanceof ValueId valueId
-                ? bindingOf(valueId) : null;
-            if (callable == null) {
-                callable = new Value.StdlibCallableValue(row.function(), descriptor);
-                stdlibCallables.put(key, callable);
-                if (readBinding != null) {
-                    // The read arm creates the carrier: it is keyed once at
-                    // its creation, by the read's own registration.
-                    bindingsByValue.put(callable, readBinding);
-                }
-                return callable;
-            }
-            FunctionExecutionBinding existing = bindingsByValue.get(callable);
-            if (existing != null && readBinding != null && !existing.equals(readBinding)) {
-                throw new IllegalStateException("the cataloged callable of '"
-                    + payload.module().path() + "#" + payload.name() + "' already"
-                    + " carries the value-keyed binding " + existing + " (a read never"
-                    + " re-keys the value-keyed map — a producer defect)");
-            }
-            return callable;
-        }
-
         private ModuleImportKind importKindOf(UnitState unit, ModuleId module) {
             for (SemanticOp candidate : unit.unit.ops()) {
                 if (candidate.kind() != SemanticOpKind.MODULE_IMPORT) {
@@ -6658,18 +6439,7 @@ private static IllegalStateException dynamicFunctionValueDefect(
             return null;
         }
 
-        /**
-         * The module namespace value of one import completion (K15 items
-         * 1/5): the module's one per-run {@link Value.TableValue}. Its
-         * entry map is the module's surface map (so a COMPILED module's
-         * {@code EXPORT_PUBLISH} writes and a HOST module's memoized loaded
-         * entries are visible through it), and a STDLIB module's entries
-         * are populated here with its cataloged callables — the identical
-         * memoized values the direct {@code EXPORT_READ} arm resolves, so
-         * the direct call and the value-read call agree. A repeated
-         * completion (a second import of one module) resolves the same
-         * value.
-         */
+
         private Value namespaceValueOf(KindPayload.ModuleImportPayload payload) {
             Value.TableValue existing = namespaceValues.get(payload.resolvedModule());
             if (existing != null) {
@@ -6697,45 +6467,7 @@ private static IllegalStateException dynamicFunctionValueDefect(
                     }
                 }
             }
-            if (payload.kind() == ModuleImportKind.STDLIB) {
-                for (StdlibFunctionCatalog.Entry row : StdlibFunctionCatalog.callableEntries()) {
-                    if (!row.modulePath().equals(payload.resolvedModule().path())) {
-                        continue;
-                    }
-                    entries.putIfAbsent(row.exportName(),
-                        stdlibSurfaceCallable(payload.resolvedModule(), row));
-                }
-            }
             return namespace;
-        }
-
-        /**
-         * The cataloged callable of one STDLIB module surface entry (K15
-         * item 1): the same memoized {@link Value.StdlibCallableValue} the
-         * direct read's {@link #stdlibCallableOf} resolves for that
-         * {@code (module, name)} — one callable per catalog row per module
-         * per run — keyed in the value-keyed binding map to the row's own
-         * HOST class ({@code HostFunction(module, name, declared
-         * descriptor)}) exactly like the read's registration, so a dynamic
-         * dispatch of an entry read through the namespace value resolves
-         * the boundary-shaped HOST class. The surface population never
-         * replaces a callable a read created first and never re-keys an
-         * existing value-keyed class.
-         */
-        private Value.StdlibCallableValue stdlibSurfaceCallable(ModuleId module,
-                StdlibFunctionCatalog.Entry row) {
-            String key = module.path() + '\u0001' + row.exportName();
-            Value.StdlibCallableValue callable = stdlibCallables.get(key);
-            if (callable == null) {
-                callable = new Value.StdlibCallableValue(row.function(),
-                    row.declaredDescriptor());
-                stdlibCallables.put(key, callable);
-            }
-            if (bindingsByValue.get(callable) == null) {
-                bindingsByValue.put(callable, new FunctionExecutionBinding.HostFunction(
-                    module, row.exportName(), row.declaredDescriptor(), null));
-            }
-            return callable;
         }
 
         /**

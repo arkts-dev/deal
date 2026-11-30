@@ -184,10 +184,10 @@ public class ProductionProjectEmissionTest {
     /** The one-main probe: the entry main publishes one effect byte line. */
     private static final String PROBE_APP_SOURCE = """
         import * as lib from "./lib";
-        import * as output from "std/console";
+
 
         export function main(): void {
-          output.log("PROBE|MAIN-ONCE");
+          console.log("PROBE|MAIN-ONCE");
           return ;
         }
 
@@ -202,11 +202,11 @@ public class ProductionProjectEmissionTest {
      * the failing catalog entry, never another matching import's.
      */
     private static final String TWO_STDLIB_APP_SOURCE = """
-        import * as output from "std/console";
-        import * as str from "std/string";
+
+
 
         export function main(): void {
-          output.log("PROBE|STDLIB-IMPORT");
+          console.log("PROBE|STDLIB-IMPORT");
           return ;
         }
         """;
@@ -390,7 +390,7 @@ public class ProductionProjectEmissionTest {
         Path output = root.resolve("out").toAbsolutePath();
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(entry, output,
             false, false, false, false, backend, resolvedExternals,
-            List.of(src.toAbsolutePath()), null, null, invocation);
+            List.of(src.toAbsolutePath()), null, invocation);
         var contextField = CompilationOrchestrator.class.getDeclaredField("context");
         contextField.setAccessible(true);
         var context = (deal.project.ProjectContext) contextField.get(orchestrator);
@@ -434,7 +434,7 @@ public class ProductionProjectEmissionTest {
         }
         return new Fixture(root, built.input(), built.index(), manifests.manifests(),
             surface, identities,
-            DistributionHome.forManifestDirectory(src.toString()));
+            DistributionHome.current());
     }
 
     private static SymbolTable copyScope(SymbolTable scope,
@@ -510,7 +510,7 @@ public class ProductionProjectEmissionTest {
      * calls the adapted function.
      */
     private static final String ADAPTER_SOURCE_APP_SOURCE = """
-        import * as c from "std/console";
+
 
         export function main(): void {
           let f: (a: number, b: number) => number = make();
@@ -522,7 +522,7 @@ public class ProductionProjectEmissionTest {
           if (second !== 5) {
             throw { name: "ARITY_ADAPTER_ARGS", message: "the extra argument changed the result" };
           }
-          c.log("ARITY_ADAPTER|OK");
+          console.log("ARITY_ADAPTER|OK");
           return ;
         }
 
@@ -536,7 +536,7 @@ public class ProductionProjectEmissionTest {
           if (r !== 3) {
             throw { name: "ARITY_ASYNC_ADAPTER", message: "the adapted await did not run" };
           }
-          c.log("ARITY_ASYNC_ADAPTER|OK");
+          console.log("ARITY_ASYNC_ADAPTER|OK");
           return null;
         }
 
@@ -562,7 +562,7 @@ public class ProductionProjectEmissionTest {
      * field default calls a module function.
      */
     private static final String FORWARD_CLASS_APP_SOURCE = """
-        import * as c from "std/console";
+
 
         export function main(): void {
           let u: User = { name: "x" };
@@ -570,7 +570,7 @@ public class ProductionProjectEmissionTest {
           if (u.name !== "x" || d.tag !== 7) {
             throw { name: "FORWARD_CLASS", message: "the forward class shapes did not execute" };
           }
-          c.log("FORWARD_CLASS|OK");
+          console.log("FORWARD_CLASS|OK");
           return ;
         }
 
@@ -648,7 +648,7 @@ public class ProductionProjectEmissionTest {
             Map.of(HOST_CFG_SPECIFIER, "src/cfg.d.deal"));
     }
     /**
-     * The JavaScript production drive's class/HOST/call/async/stdlib
+     * The JavaScript production drive's class/HOST/call/async/builtin
      * fixture: one host declaration module carrying a declared class and two
      * declared functions, one implementation library carrying an exported
      * class with an ordinary encoder and sync/async exports, and the entry
@@ -690,7 +690,7 @@ public class ProductionProjectEmissionTest {
         import * as lib from "./lib";
         import * as cfg from "host/cfg";
         import * as cfg2 from "host/cfg";
-        import * as output from "std/console";
+
 
         export function main(): void {
           if (cfg.alpha === cfg2.alpha) {
@@ -714,7 +714,7 @@ public class ProductionProjectEmissionTest {
           if (lib.encode({ x: 3, y: 4 }) !== "{\\"x\\":3,\\"y\\":4}") {
             throw { name: "JS_PROBE", message: "ordinary JSON encoder" };
           }
-          output.log("PROBE|JS|MAIN");
+          console.log("PROBE|JS|MAIN");
           return ;
         }
 
@@ -730,7 +730,7 @@ public class ProductionProjectEmissionTest {
      * source is the call result of {@code make}, evaluated once at creation.
      */
     private static final String CALL_RESULT_ADAPTER_APP_SOURCE = """
-        import * as output from "std/console";
+
 
         export function main(): void {
           let c: Counter = {n: 0, x: 11};
@@ -750,7 +750,7 @@ public class ProductionProjectEmissionTest {
           if (holder.counter.n !== 0) {
             throw { name: "JS_PROBE", message: "nested later-class default" };
           }
-          output.log("PROBE|JS|DECLARATION-ORDER");
+          console.log("PROBE|JS|DECLARATION-ORDER");
           return ;
         }
 
@@ -778,7 +778,7 @@ public class ProductionProjectEmissionTest {
      * resolves the retained source value's class at execution.
      */
     private static final String AWAIT_ADAPTER_APP_SOURCE = """
-        import * as output from "std/console";
+
 
         export async function entry(): Promise<number> {
           return await worker();
@@ -795,7 +795,7 @@ public class ProductionProjectEmissionTest {
           if (first !== 41 || second !== 43) {
             throw { name: "JS_PROBE", message: "await adapter result" };
           }
-          output.log("PROBE|JS|AWAIT-ADAPTER");
+          console.log("PROBE|JS|AWAIT-ADAPTER");
           return first;
         }
 
@@ -806,7 +806,7 @@ public class ProductionProjectEmissionTest {
           if (first !== 41 || second !== 43) {
             throw { name: "JS_PROBE", message: "await async adapter result" };
           }
-          output.log("PROBE|JS|AWAIT-ASYNC-ADAPTER");
+          console.log("PROBE|JS|AWAIT-ASYNC-ADAPTER");
           return first;
         }
 
@@ -830,7 +830,7 @@ public class ProductionProjectEmissionTest {
      * awaited invocation completes with the source's own promise.
      */
     private static final String ASYNC_CALL_RESULT_ADAPTER_APP_SOURCE = """
-        import * as output from "std/console";
+
 
         export async function entry(): Promise<number> {
           return await worker();
@@ -843,7 +843,7 @@ public class ProductionProjectEmissionTest {
           if (first !== 41 || second !== 43) {
             throw { name: "JS_PROBE", message: "async adapter result" };
           }
-          output.log("PROBE|JS|ASYNC-ADAPTER");
+          console.log("PROBE|JS|ASYNC-ADAPTER");
           return first;
         }
 
@@ -861,7 +861,7 @@ public class ProductionProjectEmissionTest {
      * Mutual and self-returning callables construct finite nominal values.
      */
     private static final String RECURSIVE_CALLABLE_APP_SOURCE = """
-        import * as output from "std/console";
+
         export function main(): void {
           let a: A = {makeB: makeB};
           let b: B = {n: 2, makeA: makeA};
@@ -869,7 +869,7 @@ public class ProductionProjectEmissionTest {
           if (a.makeB().n !== 2 || b.makeA().makeB().n !== 2 || self.make().n !== 3) {
             throw {name: "JS_PROBE", message: "provided recursive callable"};
           }
-          output.log("PROBE|JS|RECURSIVE-CALLABLES");
+          console.log("PROBE|JS|RECURSIVE-CALLABLES");
           return ;
         }
         function makeA(): A { return {makeB: makeB}; }
@@ -885,7 +885,7 @@ public class ProductionProjectEmissionTest {
      * class layouts. Every required field is supplied explicitly.
      */
     private static final String NESTED_RECURSIVE_FIELDS_APP_SOURCE = """
-        import * as output from "std/console";
+
 
         export function main(): void {
           let self: Self = {child: {child: null}};
@@ -911,7 +911,7 @@ public class ProductionProjectEmissionTest {
           } else {
             throw { name: "JS_PROBE", message: "mutual default a" };
           }
-          output.log("PROBE|JS|NESTED-FIELDS");
+          console.log("PROBE|JS|NESTED-FIELDS");
           return ;
         }
 
@@ -1012,8 +1012,8 @@ public class ProductionProjectEmissionTest {
      * {@code wiki:javascript-semantic-ir-production-migration},
      * "production_owner" and "artifact_layout"): one lowering and one
      * rendering invocation return every implementation module's CommonJS
-     * artifact, the production owner stages the complete source/map/runtime/
-     * stdlib set in the existing transaction, the exposed produced project is
+     * artifact, the production owner stages the complete source/map/runtime
+     * set in the existing transaction, the exposed produced project is
      * the run's own closure, repeated staging is byte-identical, publication
      * replaces the whole set (stale files included), and the real staged
      * artifacts execute under Node — the entry's direct-run main and the
@@ -1052,13 +1052,11 @@ public class ProductionProjectEmissionTest {
 
             // The complete staged set: one artifact per implementation unit
             // at its own CommonJS path, that module's own version-1 sidecar,
-            // and the complete runtime/stdlib deployment copies.
+            // and the complete runtime deployment copies.
             checkEq(Set.of("app.js", "lib.js", "app.deal.map.json",
-                    "lib.deal.map.json", "deal/runtime.js", "std/console.js",
-                    "std/string.js", "std/table.js",
-                    "std/math.js", "std/time.js"),
+                    "lib.deal.map.json", "deal/runtime.js"),
                 Set.copyOf(stager.stagedSet().relativePaths()),
-                "the staged set is the complete artifact/map/runtime/stdlib"
+                "the staged set is the complete artifact/map/runtime"
                     + " set: " + stager.stagedSet().relativePaths());
 
             // The exposed produced project is this run's own closure: every
@@ -1082,7 +1080,7 @@ public class ProductionProjectEmissionTest {
             }
             Set<String> stagedArtifacts = new java.util.TreeSet<>();
             for (String path : stager.stagedSet().relativePaths()) {
-                if (path.endsWith(".js") && !path.startsWith("std/")
+                if (path.endsWith(".js")
                         && !path.equals("deal/runtime.js")) {
                     stagedArtifacts.add(path);
                 }
@@ -1210,7 +1208,7 @@ public class ProductionProjectEmissionTest {
         // Whole-set replacement: one more publication removes the stale
         // files a previous set (or a host deployment) left in the live root.
         writeFileIn(out, "obsolete.js", "// stale artifact\n");
-        writeFileIn(out, "std/obsolete.js", "// stale deployment copy\n");
+        writeFileIn(out, "obsolete/old.js", "// stale deployment copy\n");
         PublicationStager repeat = PublicationStager.forRoot(out);
         try {
             ProductionProjectEmission.Result third =
@@ -1222,7 +1220,7 @@ public class ProductionProjectEmissionTest {
             repeat.discard();
         }
         check(!Files.exists(out.resolve("obsolete.js"))
-                && !Files.exists(out.resolve("std/obsolete.js")),
+                && !Files.exists(out.resolve("obsolete/old.js")),
             "the repeated publication removes the stale files");
         checkEq(firstSet, snapshotTree(out),
             "the repeated publication leaves exactly the new artifact set");
@@ -1884,7 +1882,7 @@ public class ProductionProjectEmissionTest {
 
     /** Explicit nullable leaves terminate recursive supplied-field values. */
     private static final String SUPPLIED_RECURSIVE_FIELDS_APP_SOURCE = """
-        import * as output from "std/console";
+
 
         export function main(): void {
           let n: Node = { next: null };
@@ -1899,7 +1897,7 @@ public class ProductionProjectEmissionTest {
           if (b.a !== null) {
             throw { name: "JS_PROBE", message: "mutual override lost" };
           }
-          output.log("PROBE|JS|SUPPLIED-FIELDS");
+          console.log("PROBE|JS|SUPPLIED-FIELDS");
           return ;
         }
 
@@ -2196,13 +2194,12 @@ public class ProductionProjectEmissionTest {
                         StandardCharsets.UTF_8).contains("main"),
                 "the accepted JS compile publishes the typed-AST IR dump");
 
-            // A retired JSON import rejects even with a project-local declaration
-            // trap. The held dump and previous live set remain untouched.
+            // An ordinary missing import rejects. The held dump and previous live set remain untouched.
             writeFileIn(project, "src/json.d.deal", """
                 export function parse(s: string): unknown;
                 """);
             writeFileIn(project, "src/app.deal", """
-                import * as json from "std/json";
+                import * as json from "missing/module";
                 export function main(): void { return ; }
                 """);
             // The previous live set carries an older dump: a rejected
@@ -2227,7 +2224,7 @@ public class ProductionProjectEmissionTest {
                 PublicationStager.clearPublishFault();
             }
             check(!rejected.compile(),
-                "the retired-JSON-importing JS compile is rejected");
+                "the missing-module-importing JS compile is rejected");
             List<CompilerDiagnostic> rejectedErrors =
                 rejected.diagnostics().stream()
                     .filter(d -> "error".equals(d.severity())).toList();
@@ -2236,7 +2233,7 @@ public class ProductionProjectEmissionTest {
                     + " of it): " + rejected.diagnostics());
             checkEq("E2003",
                 rejectedErrors.isEmpty() ? null : rejectedErrors.get(0).code(),
-                "dump deferral keeps the retired-module rejection");
+                "dump deferral keeps the missing-module rejection");
             checkEq(0, stagingStarts[0], "rejection begins no staging transaction");
             checkEq("previous dump\n",
                 Files.readString(out.resolve("app.ir.txt"),
@@ -2247,44 +2244,6 @@ public class ProductionProjectEmissionTest {
                     + " byte-identical (no dump, no artifact)");
         } finally {
             deleteRecursively(project);
-        }
-    }
-
-    /**
-     * The project-local stdlib override of the JS arm: the deployment copy is
-     * the project's own {@code <manifestDir>/std} implementation, exactly the
-     * one {@link DistributionHome} lookup every backend consumes — the
-     * JavaScript arm preserves project-local overrides.
-     */
-    private static void testJsStdlibOverride() throws Exception {
-        System.out.println("-- the JS arm stages the project-local stdlib"
-            + " override through the one distribution precedence --");
-        Fixture fixture = jsFixture();
-        try {
-            String override = """
-                "use strict";
-                module.exports = { tag: "PROJECT-OVERRIDE" };
-                """;
-            writeFileIn(fixture.root(), "src/std/math.js", override);
-            PublicationStager stager =
-                PublicationStager.forRoot(fixture.root().resolve("js-override-out"));
-            try {
-                ProductionProjectEmission.Result result =
-                    emit(fixture, Backend.JS, stager, false);
-                check(result.emitted(),
-                    "the override project emits: " + result.diagnostics());
-                checkEq(override, new String(stager.stagedSet()
-                        .artifact("std/math.js").orElseThrow().content(),
-                        StandardCharsets.UTF_8),
-                    "the staged stdlib copy is the project-local override");
-                check(stager.stagedSet().artifact("std/console.js").isPresent(),
-                    "the untouched stdlib implementations keep their"
-                        + " distribution copies");
-            } finally {
-                stager.discard();
-            }
-        } finally {
-            deleteRecursively(fixture.root());
         }
     }
 
@@ -2308,15 +2267,6 @@ public class ProductionProjectEmissionTest {
                   return ;
                 }
                 """);
-            // Every stdlib implementation is deployed; only the runtime is
-            // missing, so the runtime copy is the one required resource the
-            // resolved surface does not provide.
-            Files.createDirectories(root.resolve("std"));
-            for (String module : List.of("console", "string", "table", "math", "time")) {
-                Files.copy(Path.of("std", module + ".js"),
-                    root.resolve("std").resolve(module + ".js"),
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            }
             Path armOut = root.resolve("arm-out");
             ProcessOutcome probe = runProcess(List.of("java", "-ea", "-cp",
                 absoluteClasspath(), "deal.test.ProductionArmJsProbe",
@@ -2355,8 +2305,7 @@ public class ProductionProjectEmissionTest {
             throws Exception {
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(
             entry, out, false, dumpIr, false, false, Backend.JS, externals,
-            List.of(project.resolve("src").toAbsolutePath()),
-            Path.of(".").toAbsolutePath().normalize(), null,
+            List.of(project.resolve("src").toAbsolutePath()), null,
             productionInvocation());
         orchestrator.compile();
         return orchestrator;
@@ -2380,7 +2329,7 @@ public class ProductionProjectEmissionTest {
         {
             // LuaJIT: the chunk named for the entry module, the v1.4 default
             // source-map sidecar of every constituent source, and the
-            // complete runtime/stdlib deployment copies.
+            // complete runtime deployment copies.
             PublicationStager luaStager = PublicationStager.forRoot(luaOut);
             ProductionProjectEmission.Result luaResult;
             String firstChunk;
@@ -2399,16 +2348,13 @@ public class ProductionProjectEmissionTest {
                 check(luaStager.stagedSet().artifact("deal/runtime.lua").isPresent()
                         && luaStager.stagedSet().artifact("deal/json.lua").isPresent(),
                     "both internal LuaJIT runtime resources stage");
-                check(luaStager.stagedSet().artifact("std/console.lua").isPresent(),
-                    "the complete stdlib deployment copies stage");
                 check(luaStager.stagedSet().artifact("app.deal.map.json").isPresent()
                         && luaStager.stagedSet()
                             .artifact("lib.deal.map.json").isPresent(),
                     "one default source-map sidecar stages per constituent source");
                 checkEq(luaStager.stagedSet().size(),
                     3 + luaStager.stagedSet().relativePaths().stream()
-                        .filter(path -> path.startsWith("std/")
-                            || path.startsWith("deal/")).toList().size(),
+                        .filter(path -> path.startsWith("deal/")).toList().size(),
                     "the LuaJIT staged set is the project artifact, its two "
                         + "sidecars, and the deployment copies");
                 defaultRun = new DefaultLuaRun(new String(luaStager.stagedSet()
@@ -3077,119 +3023,7 @@ public class ProductionProjectEmissionTest {
      * its supplied file, and a genuinely originless emitter refusal keeps
      * the canonical synthetic projection.
      */
-    private static void testStdlibCatalogMissOrigin() throws Exception {
-        System.out.println("-- the empty-catalog STDLIB import guard carries the "
-            + "recorded MODULE_IMPORT's own exact range on both targets --");
 
-        Fixture fixture = twoModuleFixture(TWO_STDLIB_APP_SOURCE);
-        try {
-            SemanticLowerer.ProjectLoweringResult result = lower(fixture);
-            check(!result.hasErrors(),
-                "the two-stdlib fixture lowers: " + result.diagnostics());
-            if (result.hasErrors()) {
-                return;
-            }
-            LoweredModuleUnit entry = result.project()
-                .modules().get(result.project().entryModule());
-            SemanticOp consoleImport = null;
-            SemanticOp stringImport = null;
-            for (SemanticOp op : entry.ops()) {
-                if (op.kind() != SemanticOpKind.MODULE_IMPORT
-                        || !(op.payload()
-                            instanceof KindPayload.ModuleImportPayload payload)
-                        || payload.kind() != ModuleImportKind.STDLIB) {
-                    continue;
-                }
-                if (payload.resolvedModule().path().equals("std.console")) {
-                    consoleImport = op;
-                } else if (payload.resolvedModule().path().equals("std.string")) {
-                    stringImport = op;
-                }
-            }
-            check(consoleImport != null && stringImport != null,
-                "the fixture lowers both STDLIB MODULE_IMPORTs");
-            if (consoleImport == null || stringImport == null) {
-                return;
-            }
-            KindPayload.ModuleImportPayload payload =
-                (KindPayload.ModuleImportPayload) stringImport.payload();
-            ModuleId missing = new ModuleId("std/missing");
-            KindPayload.ModuleImportPayload doctoredPayload =
-                new KindPayload.ModuleImportPayload(payload.rawSpecifier(),
-                    missing, payload.kind(), payload.aliasCells());
-            ExecutableLoweredProject doctored = replaceUnitOp(result.project(),
-                entry, stringImport, doctoredPayload);
-            DiagnosticRange expected = stringImport.origin().span().range();
-            DiagnosticRange first = consoleImport.origin().span().range();
-            check(expected.origin() == RangeOrigin.SOURCE
-                    && expected.scalarLength() > 0,
-                "the doctored STDLIB MODULE_IMPORT carries a real SOURCE span: "
-                    + expected);
-            check(!expected.equals(first),
-                "the two STDLIB imports carry distinct spans: " + expected
-                    + " vs " + first);
-
-            String expectedMessage = "the STDLIB import of module '"
-                + missing.path() + "' resolves no closed catalog row (the catalog"
-                + " is the resolution authority — a producer defect)";
-            SharedEmissionFailure luaRejection =
-                assertStdlibCatalogMissRejection("LuaJIT", expected,
-                    expectedMessage, () ->
-                        LuaSemanticEmitter.emitProductionProject(doctored,
-                            result.tables(), result.registries(),
-                            fixture.surface(), null));
-            SharedEmissionFailure jvmRejection =
-                assertStdlibCatalogMissRejection("JVM", expected, expectedMessage,
-                    () -> JvmSemanticEmitter.emitProductionProject(doctored,
-                        result.tables(), result.registries(), "FixtureProbe",
-                        fixture.surface()));
-            if (luaRejection != null) {
-                assertProjectedEmitterOrigin("the empty-catalog STDLIB import",
-                    expected, expectedMessage, result, luaRejection);
-            }
-            if (jvmRejection != null) {
-                assertProjectedEmitterOrigin("the empty-catalog STDLIB import",
-                    expected, expectedMessage, result, jvmRejection);
-            }
-
-            // The known-file offsetless import: the synthetic conversion
-            // keeps the supplied file and the production projection does
-            // too — never the canonical empty-file anchor.
-            SourceOrigin offsetlessOrigin = new SourceOrigin("offsetless.deal",
-                new SourceSpan("offsetless.deal", 3, 4, 3, 9),
-                SourceOriginKind.USER, new AnchorId(4242), null);
-            ExecutableLoweredProject offsetless = replaceUnitOp(result.project(),
-                entry, stringImport, doctoredPayload, offsetlessOrigin);
-            DiagnosticRange offsetlessExpected = offsetlessOrigin.span().range();
-            check(offsetlessExpected.origin() == RangeOrigin.SYNTHETIC
-                    && offsetlessExpected.file().equals("offsetless.deal")
-                    && offsetlessExpected.scalarLength() == 0,
-                "the offsetless import keeps its known file under the synthetic"
-                    + " conversion: " + offsetlessExpected);
-            SharedEmissionFailure offsetlessLua =
-                assertStdlibCatalogMissRejection("LuaJIT", offsetlessExpected,
-                    expectedMessage, () ->
-                        LuaSemanticEmitter.emitProductionProject(offsetless,
-                            result.tables(), result.registries(),
-                            fixture.surface(), null));
-            SharedEmissionFailure offsetlessJvm =
-                assertStdlibCatalogMissRejection("JVM", offsetlessExpected,
-                    expectedMessage, () ->
-                        JvmSemanticEmitter.emitProductionProject(offsetless,
-                            result.tables(), result.registries(), "FixtureProbe",
-                            fixture.surface()));
-            if (offsetlessLua != null) {
-                assertProjectedOffsetlessImport(offsetlessExpected, result,
-                    offsetlessLua);
-            }
-            if (offsetlessJvm != null) {
-                assertProjectedOffsetlessImport(offsetlessExpected, result,
-                    offsetlessJvm);
-            }
-        } finally {
-            deleteRecursively(fixture.root());
-        }
-    }
 
     /**
      * ISSUE-0750: a declaration-owned descriptor failure through the real
@@ -3520,7 +3354,7 @@ public class ProductionProjectEmissionTest {
                 checkEq(artifact, result.artifactRelativePath(), label + " entry artifact");
                 checkEq(1L, stager.stagedSet().relativePaths().stream()
                     .filter(path -> path.endsWith(backend == Backend.LUAJIT ? ".lua" : ".java")
-                        && !path.startsWith("std/") && !path.startsWith("deal/")).count(),
+                        && !path.startsWith("deal/")).count(),
                     label + " one staged project artifact");
                 if (!result.emitted()) {
                     continue;
@@ -3703,7 +3537,7 @@ public class ProductionProjectEmissionTest {
         }
 
         // (2) The default compile (no explicit spelling) publishes the same
-        // commented artifact, runtime and stdlib bytes and its own per-source
+        // commented artifact, runtime bytes and its own per-source
         // sidecars with the same real coordinates: the accepted --source-map
         // request selects nothing, so there is no no-map compile left.
         Path defaultOut = fixture.root().resolve("lua-out");
@@ -3711,16 +3545,16 @@ public class ProductionProjectEmissionTest {
             "the default compile prints no warning");
         check(defaultRun.paths().containsAll(Set.of("app.lua",
                 "app.deal.map.json", "lib.deal.map.json",
-                "deal/runtime.lua", "deal/json.lua", "std/console.lua")),
+                "deal/runtime.lua", "deal/json.lua")),
             "the default compile stages the chunk, one sidecar per "
-                + "constituent source, the runtime and the stdlib copies: "
+                + "constituent source, the runtime copies: "
                 + defaultRun.paths());
         check(countSourceComments(defaultRun.source(), "-- ") > 0,
             "the default compile's artifact carries the source comments");
         checkEq(snapshotWithoutMapSidecars(defaultOut),
             snapshotWithoutMapSidecars(out),
             "the default and explicitly requested compiles publish identical "
-                + "artifact, runtime and stdlib bytes");
+                + "artifact, runtime bytes");
         Sidecar defaultAppMap = parseSidecar(Files.readString(
             defaultOut.resolve("app.deal.map.json"), StandardCharsets.UTF_8));
         Sidecar defaultLibMap = parseSidecar(Files.readString(
@@ -3956,8 +3790,8 @@ public class ProductionProjectEmissionTest {
         """;
     private static final String CONSOLE_EMITTER_APP = """
         import * as lib from "./lib";
-        import * as output from "std/console";
-        export function main(): void { output.log("PROBE|MAIN-ONCE"); return ; }
+
+        export function main(): void { console.log("PROBE|MAIN-ONCE"); return ; }
         export function label(): string { return "app"; }
         """;
 
@@ -4102,9 +3936,9 @@ public class ProductionProjectEmissionTest {
             assertEmitterRun("console main once", runPublished(console, null), 0, "PROBE|MAIN-ONCE\n");
         }
         String libMain = """
-            import * as output from "std/console";
+
             export function add(a: number, b: number): number { return a + b; }
-            export function main(): void { output.log("PROBE|LIB-MAIN"); return ; }
+            export function main(): void { console.log("PROBE|LIB-MAIN"); return ; }
             """;
         try (PublishedEmitter nonentry = publishedEmitter(Backend.LUAJIT, libMain, CONSOLE_EMITTER_APP)) {
             for (ModuleId module : List.of(LIB, new ModuleId("app"))) {
@@ -4535,7 +4369,7 @@ public class ProductionProjectEmissionTest {
             testRejectedOpEmissionOrigins();
             testIdentifiedSharedGuardOrigins(cross, asyncLowering, host, hostLowering);
             testAbsentDeclarationSurfaceEntries(host, hostLowering);
-            testStdlibCatalogMissOrigin();
+
             testDeclarationSignatureOrigin();
             testGeneratedHelperDescriptorOrigins();
             testCrossModuleAsyncEmission(cross, same);
@@ -4545,7 +4379,6 @@ public class ProductionProjectEmissionTest {
             testJsFailClosedSeam(js);
             testJsDumpDeferral();
             testJsRuntimeMissing();
-            testJsStdlibOverride();
         }
         System.out.println();
         System.out.println("Passed: " + passed + ", Failed: " + failed);

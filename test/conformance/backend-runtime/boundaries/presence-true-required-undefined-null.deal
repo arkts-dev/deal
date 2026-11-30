@@ -2,7 +2,7 @@
 // @description: presence-True-required-undefined-null
 // @expected: runtime-ok
 // @features: boundary-validation
-import * as printer from "std/console";
+
 import * as host from "host/probe";
 
-export function main():void{let n:host.C={x:undefined};host.mutate(n);try{let d=n as host.C;printer.log("OK");}catch(e){printer.log("REJECT");}return ;}
+export function main():void{let n:host.C={x:undefined};host.mutate(n);try{let d=n as host.C;console.log("OK");}catch(e){console.log("REJECT");}return ;}

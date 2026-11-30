@@ -1566,9 +1566,7 @@ public final class BindingsProductionValidator {
                 continue;
             }
             // The read's own import occurrences of the read's module: a HOST
-            // module is imported per source declaration (each declaration is
-            // one occurrence with its own surface), a STDLIB module is a
-            // once-only surface whose occurrence cell is not recorded.
+            // module is imported per source declaration, each with its own surface.
             List<SemanticOp> occurrences = new ArrayList<>();
             boolean hostKind = false;
             for (SemanticOp importOp : model.moduleImports) {
@@ -1582,23 +1580,13 @@ public final class BindingsProductionValidator {
                     hostKind = true;
                 }
             }
-            if (occurrences.isEmpty()) {
+            if (occurrences.isEmpty() || !hostKind) {
                 return fail(op, model, IMPORT_OCCURRENCE_CORRELATION,
                     "the host import read of '" + read.name() + "' of module '"
                         + read.module().path() + "' names no MODULE_IMPORT occurrence "
                         + "of its resolved module (a read resolves through the import "
                         + "declaration that materialized its alias; a module/name "
                         + "lookup is never a fallback)");
-            }
-            if (!hostKind) {
-                if (host.importCell() != null) {
-                    return fail(op, model, IMPORT_OCCURRENCE_CORRELATION,
-                        "the STDLIB import read of '" + read.name() + "' of module '"
-                            + read.module().path() + "' records the occurrence cell "
-                            + host.importCell() + " (a STDLIB surface is once-only per "
-                            + "resolved module and records no occurrence cell)");
-                }
-                continue;
             }
             if (host.importCell() == null) {
                 return fail(op, model, IMPORT_OCCURRENCE_CORRELATION,
@@ -1619,6 +1607,7 @@ public final class BindingsProductionValidator {
             }
             if (!(completions.get(0).payload()
                     instanceof KindPayload.ModuleImportPayload importPayload)
+                    || importPayload.kind() != deal.semantic.ir.ModuleImportKind.HOST
                     || !importPayload.resolvedModule().equals(read.module())
                     || !importPayload.resolvedModule().equals(host.hostModuleId())) {
                 return fail(op, model, IMPORT_OCCURRENCE_CORRELATION,

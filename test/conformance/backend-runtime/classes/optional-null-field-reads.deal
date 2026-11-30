@@ -3,7 +3,7 @@
 // @expected: runtime-ok
 // @features: classes, optional, null, undefined, field-read, hasOwn, cross-module, jsonable
 
-import * as printer from "std/console";
+
 import * as Lib from "./optional_null_field_lib";
 
 class Box {
@@ -128,6 +128,6 @@ export function main(): void {
     }
   }
 
-  printer.log("OK");
+  console.log("OK");
   return ;
 }

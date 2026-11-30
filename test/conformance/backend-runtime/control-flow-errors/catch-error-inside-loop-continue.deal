@@ -1,4 +1,4 @@
-import * as math from "std/math";
+
 // @spec: Error handling — Runtime errors caught in loops
 // @description: Runtime error inside a loop can be caught and loop execution can continue
 // @expected: runtime-ok

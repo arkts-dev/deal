@@ -1250,7 +1250,6 @@ public class CheckerTest {
         testIntrinsicIntRejectsIntLiteral();
         testIntrinsicNumberRejectsBoolean();
 
-        testCoroutineImportRejected();
 
         testE4006_classErrorProhibition();
 
@@ -4664,29 +4663,7 @@ public class CheckerTest {
         assertError(out, "E1047", "function type rest arm rejected");
     }
 
-    static void testCoroutineImportRejected() {
-        System.out.println("-- ISSUE-0040: coroutine import produces E2003 (module not found) --");
 
-        // Test 1: import * as c from "std/coroutine" should produce E2003
-        CheckerOutput out = checkProgram(
-            "import * as c from \"std/coroutine\";"
-        );
-        assertError(out, "E2003", "coroutine import produces E2003 (module not found)");
-
-        // Test 2: import alongside other code — E2003 still fires.
-        out = checkProgram(
-            "import * as c from \"std/coroutine\";\n" +
-            "let x: number = 42;"
-        );
-        assertError(out, "E2003", "coroutine import with other code still produces E2003");
-
-        // Test 3: use of c.resumeInt after failed import — E2003 fires first.
-        out = checkProgram(
-            "import * as c from \"std/coroutine\";\n" +
-            "let x: number = c.resumeInt(null);"
-        );
-        assertError(out, "E2003", "coroutine import with c.resumeInt usage produces E2003");
-    }
 
     static void testForOfScoping_loopVarInBody() {
         System.out.println("-- For-of Scoping: loop var in body --");

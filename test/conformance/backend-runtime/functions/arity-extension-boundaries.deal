@@ -1,10 +1,10 @@
 // @spec: Functions — Function type compatibility; Arity extension adapter
-// @description: The arity-extension position boundaries beyond the primary corpus: a later RETURN than the function's first (and the adapted-first control), a class default that adapts although the declaring unit never constructs the class and a supplied-only construction beside it, a cross-module class default constructed only from the entry module, and cataloged stdlib callable sources at a longer parameter position and as an adapted callee.
+// @description: The arity-extension position boundaries beyond the primary corpus: a later RETURN than the function's first (and the adapted-first control), a class default that adapts although the declaring unit never constructs the class and a supplied-only construction beside it, a cross-module class default constructed only from the entry module, and imported function sources at a longer parameter position and as an adapted callee.
 // @expected: runtime-ok
 // @features: functions, arity-extension, classes, stdlib
 
-import * as output from "std/console";
-import * as strings from "std/string";
+
+
 import * as lib from "./arity-extension-boundaries-lib";
 
 class NeverBuilt {
@@ -59,13 +59,13 @@ export function main(): void {
   check(importedDefault.pair(4, 5) === 4,
     "a cross-module default class field adapts one-to-two");
 
-  let length: number = needLength(strings.length);
+  let length: number = needLength(lib.length);
   check(length === 2,
-    "a cataloged stdlib callable adapts at a longer parameter position");
-  let lengthWide: (text: string, extra: number) => number = strings.length;
+    "a imported function adapts at a longer parameter position");
+  let lengthWide: (text: string, extra: number) => number = lib.length;
   check(lengthWide("{}", 9) === 2,
-    "an adapter over a cataloged stdlib callable invokes its row");
+    "an adapter over a imported function invokes its row");
 
-  output.log("OK");
+  console.log("OK");
   return ;
 }

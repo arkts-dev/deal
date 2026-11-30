@@ -7,9 +7,6 @@ public enum ExternalModuleKind {
 
     DECLARATION,
 
-    /** A spec-standard-library module. */
-    STDLIB,
-
     /** A host declaration module. */
     HOST
 }

@@ -3,7 +3,7 @@
 // @expected: runtime-ok
 // @features: json, classes, optional, null, field-read, has
 
-import * as printer from "std/console";
+
 
 export class Note {
   label: string;
@@ -44,6 +44,6 @@ export function main(): void {
   catch (e) { let error = e as Error; rejected = error.name === "E8001" && error.message === "expected null"; }
   require("non-null value is rejected without publication", rejected && decodedMissing === original);
   require("failed decode preserves missing field", !Object.hasOwn(decodedMissing, "n"));
-  printer.log("OK");
+  console.log("OK");
   return ;
 }

@@ -1208,8 +1208,7 @@ public class FailureArmAuthorityTest {
             ReleaseConfiguration.releaseCapabilityRegistry());
         Path luaOut = root.resolve("out-luajit");
         CompilationOrchestrator lua = new CompilationOrchestrator(entry, luaOut, false,
-            false, false, false, Backend.LUAJIT, externals, List.of(src.toAbsolutePath()),
-            Path.of("std").toAbsolutePath().normalize(), null, invocation);
+            false, false, false, Backend.LUAJIT, externals, List.of(src.toAbsolutePath()), null, invocation);
         boolean compiled = lua.compile();
         CheckedProjectBuildResult built = lua.checkedProject();
         var manifests = lua.requirementManifests();
@@ -1271,7 +1270,7 @@ public class FailureArmAuthorityTest {
                 built.index(), manifests.manifests(), lua.hostDeclarationSurface(),
                 identities, BuiltinErrorDeclaration.synthesized(entrySpan(built.input())),
                 java.util.Set.of(), Backend.JVM, false,
-                deal.distribution.DistributionHome.forManifestDirectory(src.toString()),
+                deal.distribution.DistributionHome.current(),
                 stager);
             if (jvm.emitted()) {
                 stager.publish();

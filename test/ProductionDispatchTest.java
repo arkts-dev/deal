@@ -18,7 +18,6 @@ import deal.module.PlannedDefaultClass;
 import deal.module.ProductionProjectEmission;
 import deal.module.RuntimeImportDependency;
 import deal.module.RuntimeResourceReference;
-import deal.module.StdlibModuleResolver;
 import deal.parser.ParseResult;
 import deal.parser.Parser;
 import deal.project.CliOverrides;
@@ -118,11 +117,11 @@ public class ProductionDispatchTest {
      * and constructed in {@code main}.
      */
     private static final String SIBLING_MAIN_SOURCE = """
-        import * as outputx from "std/console";
+
         import * as ir from "./m/ir";
         import * as codec from "./m/codec";
         export function main(): void {
-          if (ir.useIr({a: 0}) === 0 && codec.useCodec({b: 0}) === 0) { outputx.log("ok"); }
+          if (ir.useIr({a: 0}) === 0 && codec.useCodec({b: 0}) === 0) { console.log("ok"); }
           return ;
         }
         """;
@@ -163,13 +162,13 @@ public class ProductionDispatchTest {
      * {@code ir.Ir} while the codec sibling declares a same-name
      * non-exported class. */
     private static final String COLLISION_MAIN_CODEC_FIRST = """
-        import * as outputx from "std/console";
+
         import * as codec from "./m/codec";
         import * as ir from "./m/ir";
         export class Outer { r: ir.Ir; c: codec.Codec; }
         export function main(): void {
           let o: Outer = {r: {a: 7}, c: {b: 9}};
-          if (o.r.a === 7 && o.c.b === 9) { outputx.log("ok"); }
+          if (o.r.a === 7 && o.c.b === 9) { console.log("ok"); }
           return ;
         }
         """;
@@ -201,13 +200,13 @@ public class ProductionDispatchTest {
      * the {@code ir}-imported callee, so only the callee's parameter
      * context names the demanded provider. */
     private static final String CONTEXTUAL_MAIN_CODEC_FIRST = """
-        import * as outputx from "std/console";
+
         import * as codec from "./m/codec";
         import * as ir from "./m/ir";
         export class Outer { x: number; c: codec.Codec; }
         export function main(): void {
           let o: Outer = {x: ir.useIr({a: 7}), c: {b: 9}};
-          if (o.x === 7 && o.c.b === 9) { outputx.log("ok"); }
+          if (o.x === 7 && o.c.b === 9) { console.log("ok"); }
           return ;
         }
         """;
@@ -220,11 +219,11 @@ public class ProductionDispatchTest {
      * same-name sibling collision: the construction sits outside a
      * published plan default. */
     private static final String CONTEXTUAL_BODY_CODEC_FIRST = """
-        import * as outputx from "std/console";
+
         import * as codec from "./m/codec";
         import * as ir from "./m/ir";
         export function main(): void {
-          if (ir.useIr({a: 7}) === 7) { outputx.log("ok"); }
+          if (ir.useIr({a: 7}) === 7) { console.log("ok"); }
           return ;
         }
         """;
@@ -244,7 +243,7 @@ public class ProductionDispatchTest {
      */
     private static String localProviderBody(String firstImport,
             String secondImport) {
-        return "import * as outputx from \"std/console\";\n"
+        return "\n"
             + firstImport + secondImport
             + "\n"
             + "class Ir { a: number; }\n"
@@ -258,9 +257,9 @@ public class ProductionDispatchTest {
             + "  let r: ir.Ir = make();\n"
             + "  let local: Ir = {a: 5};\n"
             + "  if (n === 7 && m === 7 && r.a === 7 && local.a === 5) {\n"
-            + "    outputx.log(\"ok\");\n"
+            + "    console.log(\"ok\");\n"
             + "  } else {\n"
-            + "    outputx.log(\"wrong\");\n"
+            + "    console.log(\"wrong\");\n"
             + "  }\n"
             + "  return ;\n"
             + "}\n";
@@ -275,14 +274,14 @@ public class ProductionDispatchTest {
      * top-level declaration's sibling (93).
      */
     private static final String SHADOWED_CALLEE_CODEC_FIRST = """
-        import * as outputx from "std/console";
+
         import * as codec from "./m/codec";
         import * as ir from "./m/ir";
         function consume(x: codec.Ir): number { return x.a; }
         export function main(): void {
           let consume: (x: ir.Ir) => number = function(x: ir.Ir): number { return x.a; };
-          if (consume({a: 7}) === 7) { outputx.log("ok"); }
-          else { outputx.log("wrong"); }
+          if (consume({a: 7}) === 7) { console.log("ok"); }
+          else { console.log("wrong"); }
           return ;
         }
         """;
@@ -307,13 +306,13 @@ public class ProductionDispatchTest {
         """;
 
     private static final String NESTED_MAIN_CODEC_FIRST = """
-        import * as outputx from "std/console";
+
         import * as codec from "./m/codec";
         import * as ir from "./m/ir";
         export class Outer { w: ir.Wrap; }
         export function main(): void {
           let o: Outer = {w: {inner: {a: 7}}};
-          if (o.w.inner.a === 7) { outputx.log("ok"); }
+          if (o.w.inner.a === 7) { console.log("ok"); }
           return ;
         }
         """;
@@ -337,7 +336,7 @@ public class ProductionDispatchTest {
         """;
 
     private static final String RETURN_MAIN_CODEC_FIRST = """
-        import * as outputx from "std/console";
+
         import * as codec from "./m/codec";
         import * as ir from "./m/ir";
         function make(): ir.Ir { return {a: 7}; }
@@ -348,7 +347,7 @@ public class ProductionDispatchTest {
           let xs: ir.Ir[] = [{a: 7}];
           let m: ir.Ir = make();
           if (o.r.a === 7 && xs[0].a === 7 && m.a === 7 && o.c.b === 9)
-            { outputx.log("ok"); }
+            { console.log("ok"); }
           return ;
         }
         """;
@@ -376,7 +375,7 @@ public class ProductionDispatchTest {
         """;
 
     private static final String ASSIGN_MAIN_CODEC_FIRST = """
-        import * as outputx from "std/console";
+
         import * as codec from "./m/codec";
         import * as ir from "./m/ir";
         function set(p: ir.Ir): number { p = {a: 7}; return p.a; }
@@ -389,8 +388,8 @@ public class ProductionDispatchTest {
           y = {a: 7};
           let c: codec.Codec = {b: 9};
           if (x.a === 7 && xs[0].a === 7 && y.a === 7 && set({a: 7}) === 7
-              && c.b === 9) { outputx.log("ok"); }
-          else { outputx.log("wrong"); }
+              && c.b === 9) { console.log("ok"); }
+          else { console.log("wrong"); }
           return ;
         }
         """;
@@ -419,7 +418,7 @@ public class ProductionDispatchTest {
         """;
 
     private static final String ASSIGN_MEMBER_MAIN_CODEC_FIRST = """
-        import * as outputx from "std/console";
+
         import * as codec from "./m/codec";
         import * as ir from "./m/ir";
         class Holder { w: ir.Wrap; }
@@ -435,8 +434,8 @@ public class ProductionDispatchTest {
           xs[0].inner = {a: 7};
           if (w.inner.a === 7 && v.inner.a === 7 && h.w.inner.a === 7
               && xs[0].inner.a === 7 && setParam({inner: {a: 7}}) === 7) {
-            outputx.log("ok");
-          } else { outputx.log("wrong"); }
+            console.log("ok");
+          } else { console.log("wrong"); }
           return ;
         }
         """;
@@ -465,7 +464,7 @@ public class ProductionDispatchTest {
         export class Codec { b: number; }
         """;
 
-    private static final String SHADOW_MAIN_CODEC_FIRST = "import * as outputx from \"std/console\";\nimport * as codec from \"./m/codec\";\nimport * as ir from \"./m/ir\";\nexport function main(): void {\n  let x: ir.Ir = {a: 7};\n  { let x: codec.Ir = (x = {a: 7}); }\n  { let x: codec.Ir = (x = {a: 7}); while (false) { } }\n  if (x.a === 7) { outputx.log(\"ok\"); } else { outputx.log(\"wrong\"); }\n  return ;\n}\n";
+    private static final String SHADOW_MAIN_CODEC_FIRST = "\nimport * as codec from \"./m/codec\";\nimport * as ir from \"./m/ir\";\nexport function main(): void {\n  let x: ir.Ir = {a: 7};\n  { let x: codec.Ir = (x = {a: 7}); }\n  { let x: codec.Ir = (x = {a: 7}); while (false) { } }\n  if (x.a === 7) { console.log(\"ok\"); } else { console.log(\"wrong\"); }\n  return ;\n}\n";
 
     private static final String SHADOW_MAIN_IR_FIRST =
         reverseSiblingImports(SHADOW_MAIN_CODEC_FIRST);
@@ -517,10 +516,10 @@ public class ProductionDispatchTest {
     /** The covered two-module entry: a COMPILED import, no call. */
     private static final String APP_SOURCE = """
         import * as lib from "./lib";
-        import * as outputx from "std/console";
+
 
         export function main(): void {
-          outputx.log("PROBE|MAIN-ONCE");
+          console.log("PROBE|MAIN-ONCE");
           return ;
         }
 
@@ -555,10 +554,10 @@ public class ProductionDispatchTest {
      */
     private static final String MAP_APP_SOURCE = """
         import * as lib from "./lib";
-        import * as outputx from "std/console";
+
 
         export function main(): void {
-          outputx.log("PROBE|MAIN-ONCE");
+          console.log("PROBE|MAIN-ONCE");
           return ;
         }
 
@@ -600,7 +599,7 @@ public class ProductionDispatchTest {
      */
     private static final String DIRECT_EMISSION_APP_SOURCE = """
         import * as lib from "./lib";
-        import * as outputx from "std/console";
+
 
         export function f(x: number): number {
           return x;
@@ -609,8 +608,8 @@ public class ProductionDispatchTest {
         export function main(): void {
           let p: lib.Point = { x: 1 };
           let q: lib.DefaultPoint = {x: 3, y: 4};
-          outputx.log("PROBE|DIRECT-MAIN");
-          outputx.log("PROBE|OMITTED-DEFAULTS");
+          console.log("PROBE|DIRECT-MAIN");
+          console.log("PROBE|OMITTED-DEFAULTS");
           return ;
         }
         """;
@@ -707,29 +706,29 @@ public class ProductionDispatchTest {
         """;
 
     private static final String TIME_SOURCE = """
-        import * as time from "std/time";
+
         import * as lib from "./lib";
 
         export function main(): void {
-          let direct: number = time.nowMillis();
-          if (direct < 2147483648.0) { throw { name: "TEST_FAIL", message: "direct time.nowMillis not above the signed-32 range" }; }
-          let stored: () => number = time.nowMillis;
+          let direct: number = Date.now();
+          if (direct < 2147483648.0) { throw { name: "TEST_FAIL", message: "direct Date.now not above the signed-32 range" }; }
+          let stored: () => number = function():number{return Date.now();};
           let adapted: number = stored();
-          if (adapted <= 0.0) { throw { name: "TEST_FAIL", message: "stored time.nowMillis not positive" }; }
+          if (adapted <= 0.0) { throw { name: "TEST_FAIL", message: "stored Date.now not positive" }; }
           let imported: () => number = lib.getNow();
           let cross: number = imported();
-          if (cross <= 0.0) { throw { name: "TEST_FAIL", message: "imported time.nowMillis not positive" }; }
-          if (cross < 2147483648.0) { throw { name: "TEST_FAIL", message: "imported time.nowMillis not above the signed-32 range" }; }
+          if (cross <= 0.0) { throw { name: "TEST_FAIL", message: "imported Date.now not positive" }; }
+          if (cross < 2147483648.0) { throw { name: "TEST_FAIL", message: "imported Date.now not above the signed-32 range" }; }
           return ;
         }
         """;
 
     /** The cross-module {@code nowMillis} provider of the time fixture. */
     private static final String TIME_LIB_SOURCE = """
-        import * as time from "std/time";
+
 
         export function getNow(): () => number {
-          return time.nowMillis;
+          return function():number{return Date.now();};
         }
         """;
 
@@ -1136,10 +1135,10 @@ public class ProductionDispatchTest {
         try {
             write(project, "deal.json", DEAL_JSON_LUA);
             write(project, "src/main.deal", """
-                import * as outputx from "std/console";
+
 
                 export function main(): void {
-                  outputx.log("PROBE|MAIN-ONCE");
+                  console.log("PROBE|MAIN-ONCE");
                   return ;
                 }
 
@@ -1396,7 +1395,7 @@ public class ProductionDispatchTest {
 
     private static String callReceiverBody(String firstImport,
             String secondImport) {
-        return "import * as outputx from \"std/console\";\n"
+        return "\n"
             + firstImport + secondImport
             + "\n"
             + "function wrap(): ir.Ir { return { a: 7 }; }\n"
@@ -1413,9 +1412,9 @@ public class ProductionDispatchTest {
             + "  let had: boolean = Object.hasOwn(z, \"nick\");\n"
             + "  delete z.nick;\n"
             + "  if (v === 7 && n === 7 && w === 11 && q === 7 && !had) {\n"
-            + "    outputx.log(\"ok\");\n"
+            + "    console.log(\"ok\");\n"
             + "  } else {\n"
-            + "    outputx.log(\"wrong\");\n"
+            + "    console.log(\"wrong\");\n"
             + "  }\n"
             + "  return ;\n"
             + "}\n";
@@ -1467,11 +1466,11 @@ public class ProductionDispatchTest {
         """;
 
     private static final String NESTED_FIELD_PROVIDER_MAIN_SOURCE = """
-        import * as outputx from "std/console";
+
         import * as ir from "./m/ir";
         export function main(): void {
           let x: ir.Ir = { inner: {b: 93}, a: 7 };
-          if (x.inner.b === 93 && x.a === 7) { outputx.log("ok"); }
+          if (x.inner.b === 93 && x.a === 7) { console.log("ok"); }
           return ;
         }
         """;
@@ -1492,11 +1491,11 @@ public class ProductionDispatchTest {
         """;
 
     private static final String TRANSITIVE_PROVIDER_MAIN_SOURCE = """
-        import * as outputx from "std/console";
+
         import * as ir from "./m/ir";
         export function main(): void {
           let x: ir.Outer = { inner: {b: 93} };
-          if (x.inner.b === 93) { outputx.log("ok"); }
+          if (x.inner.b === 93) { console.log("ok"); }
           return ;
         }
         """;
@@ -1543,7 +1542,7 @@ public class ProductionDispatchTest {
         """;
 
     private static final String PLAN_IMPORTED_MAIN_SOURCE = """
-        import * as outputx from "std/console";
+
         import * as other from "./other";
 
         export class Point { nick: string; }
@@ -1561,7 +1560,7 @@ public class ProductionDispatchTest {
           if (s !== "{\\\"p\\\":{\\\"a\\\":7}}") {
             throw { name: "WRONG", message: s };
           }
-          outputx.log("ok");
+          console.log("ok");
           return ;
         }
         """;
@@ -1578,7 +1577,7 @@ public class ProductionDispatchTest {
         """;
 
     private static final String PLAN_LOCAL_MAIN_SOURCE = """
-        import * as outputx from "std/console";
+
         import * as other from "./other";
 
 
@@ -1597,7 +1596,7 @@ public class ProductionDispatchTest {
           if (s !== "{\\\"p\\\":{\\\"nick\\\":\\\"l\\\"}}") {
             throw { name: "WRONG", message: s };
           }
-          outputx.log("ok");
+          console.log("ok");
           return ;
         }
         """;
@@ -1642,7 +1641,7 @@ public class ProductionDispatchTest {
         """;
 
     private static final String LAYOUT_SIBLING_MAIN_SOURCE = """
-        import * as outputx from "std/console";
+
         import * as other from "./other";
 
         export class Point { nick: string; }
@@ -1660,7 +1659,7 @@ public class ProductionDispatchTest {
           if (provided.nick !== "given") {
             throw { name: "WRONG", message: "provided" };
           }
-          outputx.log("ok");
+          console.log("ok");
           return ;
         }
         """;
@@ -1735,7 +1734,7 @@ public class ProductionDispatchTest {
         """;
 
     private static final String DECLARED_JSON_MODEL_MAIN = """
-        import * as outputx from "std/console";
+
         import * as M from "model";
 
 
@@ -1768,7 +1767,7 @@ public class ProductionDispatchTest {
               || children !== (child.children as (M.Model | null)[])) {
             throw {name:"WRONG",message:"constructed host plan and retained aliases"};
           }
-          outputx.log("ok");
+          console.log("ok");
           return ;
         }
         """;
@@ -2996,7 +2995,7 @@ public class ProductionDispatchTest {
             ProjectOutcome luaCompile = productionCompile(project, "src/main.deal",
                 "out");
             check(luaCompile.exitCode() == 0,
-                "the time.nowMillis closure emits one project artifact: "
+                "the Date.now closure emits one project artifact: "
                     + luaCompile.stderr());
             if (luaCompile.exitCode() == 0) {
                 ProcessOutcome run = runProcess(project.resolve("out"),
@@ -3012,7 +3011,7 @@ public class ProductionDispatchTest {
                 "--backend", "jvm", "--output",
                 jvmOut.toAbsolutePath().toString());
             check(jvmCompile.exitCode() == 0,
-                "the time.nowMillis JVM closure emits one project artifact: "
+                "the Date.now JVM closure emits one project artifact: "
                     + jvmCompile.stderr());
             if (jvmCompile.exitCode() != 0) {
                 return;
@@ -3022,7 +3021,7 @@ public class ProductionDispatchTest {
                 "-proc:none", "-cp", buildCp, "-d", jvmOut.toString(),
                 jvmOut.resolve("Main.java").toString());
             check(javac.exitCode() == 0,
-                "the JVM time.nowMillis artifact compiles: " + javac.output());
+                "the JVM Date.now artifact compiles: " + javac.output());
             if (javac.exitCode() != 0) {
                 return;
             }
@@ -4395,7 +4394,7 @@ public class ProductionDispatchTest {
      * consumer fails its own assertion there, never a skipped leg.
      */
     private static final String ARRAY_READ_V13_SOURCE = """
-        import * as c from "std/console";
+
 
         class Log {
           seq: number[];
@@ -4519,7 +4518,7 @@ public class ProductionDispatchTest {
             throw { name: "TEST_FAIL", message: "failed write must commit nothing" };
           }
 
-          c.log("ok");
+          console.log("ok");
           return ;
         }
         """;
@@ -4557,7 +4556,7 @@ public class ProductionDispatchTest {
     }
 
     // =========================================================================
-    // The std/json decode carriers at the declared (table) parameter (v1.4)
+    // The JSON decode carriers at the declared (table) parameter (v1.4)
     // =========================================================================
 
     /**
@@ -4567,7 +4566,7 @@ public class ProductionDispatchTest {
      * protocol drives a fixture's own export. The last two carriers are
      * class instances — a declared class and the builtin {@code Error} —
      * carried through a table slot so the contextual read supplies the
-     * runtime {@code table} value the declared std/json parameter rejects.
+     * runtime {@code table} value the declared JSON parameter rejects.
      */
     private static final String JSON_CARRIER_TUPLE_V13_SOURCE = """
 
@@ -4606,14 +4605,14 @@ public class ProductionDispatchTest {
         """;
 
     /**
-     * The compiled contextual-read call form at the declared std/json
+     * The compiled contextual-read call form at the declared JSON
      * {@code table} parameter, pinned field-exact on all three production
      * lanes from one project source: code, message, expected, actual, and
      * the failing contextual read's own source position, through a real
      * execution of each published artifact (node, luajit, java). Every
      * lane records both cells — the contextual read's own {@code table}
      * boundary and the declared {@code STDLIB_PARAMETER} cell of the
-     * {@code std/json} entry — and the read cell fires first at the read
+     * {@code JSON} entry — and the read cell fires first at the read
      * expression (the pinned position is the argument expression's own
      * start, never the enclosing call's), so the lanes must agree byte for
      * byte on the same tuple.
@@ -4635,7 +4634,7 @@ public class ProductionDispatchTest {
      */
     private static void testStdlibJsonCarrierBoundaryV13ProductionDrive()
             throws Exception {
-        System.out.println("-- the declared std/json table parameter at a"
+        System.out.println("-- the declared JSON table parameter at a"
             + " contextual read used as a call argument: the carrier tuple"
             + " on the three production lanes --");
         Path project = Files.createTempDirectory("json-carrier-tuple-");
@@ -4669,14 +4668,14 @@ public class ProductionDispatchTest {
                 ProjectOutcome compile = productionCompile(project,
                     "src/main.deal", outName);
                 check(compile.exitCode() == 0, "the " + backend
-                    + " std/json carrier-tuple compile succeeds: "
+                    + " JSON carrier-tuple compile succeeds: "
                     + compile.stderr());
                 if (compile.exitCode() != 0) {
                     continue;
                 }
                 BoundedProcess.BoundedResult run = carrierTupleRun(project,
                     backend, project.resolve(outName));
-                checkEqualCapture("the " + backend + " std/json carrier"
+                checkEqualCapture("the " + backend + " JSON carrier"
                     + " tuple", backend, run, 0, expected);
             }
         } finally {
@@ -5093,7 +5092,7 @@ public class ProductionDispatchTest {
                 "stdlib/json/json-parse-top-level-null-table-error",
                 "test_json_parse_top_level_null", true, drivers);
             // The declared (table) parameter of a contextual table read
-            // used as a std/json.stringify argument ("Reading table
+            // used as a JSON.stringify argument ("Reading table
             // fields" context 4): the two decode carriers and a class
             // instance take the shared expected-table boundary on the
             // release-owned production CLI artifacts under both real
@@ -5107,7 +5106,7 @@ public class ProductionDispatchTest {
             // carrier-vocabulary table keeps its keys end to end, the
             // forged class/array/function carriers are rejected at
             // every declared carrier boundary, the language null is never
-            // a table or an array, and std/json.parse's declared
+            // a table or an array, and JSON.parse's declared
             // (string)->table exit refuses a scalar root with the shared
             // expected-table tuple.
             driveBoundaryCorpusFixture(
@@ -5342,19 +5341,15 @@ public class ProductionDispatchTest {
      * The v1.4 deployment-completeness contract through the public CLI in a
      * child JVM whose distribution surface is exactly the assembled classpath
      * resource root (the process CWD is the project, so the checkout dev
-     * fallback cannot repair it): a distribution that provides the runtime but
-     * not a spec-listed stdlib implementation is missing required content — the
-     * compile fails with the pinned E6000 and the absent output root stays
-     * absent — while the complete surface publishes the artifact, its default
-     * source-map sidecar, the runtime and all five stdlib copies on both
-     * targets.
+     * fallback cannot repair it): a distribution missing its runtime fails
+     * with the pinned E6000 and leaves the absent output root absent. The
+     * complete surface publishes the artifact, its default source-map sidecar
+     * and required runtime resources on both targets.
      */
     private static void testMissingDeploymentContentFails() throws Exception {
-        System.out.println("-- deployment completeness: a spec-listed stdlib "
-            + "implementation the resolved distribution surface does not provide "
-            + "fails the compile with the pinned E6000 and publishes nothing on "
-            + "both targets; the complete surface publishes the artifact, its "
-            + "default sidecar, the runtime and all five stdlib copies --");
+        System.out.println("-- deployment completeness: a missing runtime fails "
+            + "with E6000 and publishes nothing; complete resources publish the "
+            + "artifact, default sidecar and runtime on both targets --");
 
         Path project = Files.createTempDirectory("production-dispatch-deploy-");
         Path partial = Files.createTempDirectory(
@@ -5366,21 +5361,9 @@ public class ProductionDispatchTest {
         try {
             write(project, "deal.json", DEAL_JSON_LUA);
             write(project, "src/main.deal", TRIVIAL_MAIN_SOURCE);
-            List<String> stdlibModules = StdlibModuleResolver.SPEC_STDLIB_MODULES;
-            for (String stdlibModule : stdlibModules) {
-                for (String extension : List.of("lua", "js")) {
-                    String relative = stdlibModule + "." + extension;
-                    copyRepoFile(Path.of(relative), complete.resolve(relative));
-                    if (!relative.equals("std/time.lua")
-                            && !relative.equals("std/time.js")) {
-                        copyRepoFile(Path.of(relative),
-                            partial.resolve(relative));
-                    }
-                }
-            }
             for (String runtime : List.of("deal/runtime.lua", "deal/runtime.js", "deal/json.lua")) {
                 copyRepoFile(Path.of(runtime), complete.resolve(runtime));
-                copyRepoFile(Path.of(runtime), partial.resolve(runtime));
+                if (runtime.equals("deal/json.lua")) copyRepoFile(Path.of(runtime), partial.resolve(runtime));
             }
 
             for (String backend : List.of("luajit", "js")) {
@@ -5393,8 +5376,8 @@ public class ProductionDispatchTest {
                 checkEq(1, missing.exitCode(), "the incomplete " + backend
                     + " distribution fails the compile: " + missing.output());
                 check(missing.output().contains(
-                        "E6000: Stdlib module not found: std/time." + extension),
-                    backend + ": the pinned missing-stdlib E6000: " + missing.output());
+                        "Runtime library not found: deal/runtime." + extension),
+                    backend + ": the pinned missing-runtime E6000: " + missing.output());
                 check(!Files.exists(missingOut), backend
                     + ": missing content publishes nothing (the absent root stays absent)");
                 Path out = project.resolve("build/" + backend);
@@ -5418,9 +5401,6 @@ public class ProductionDispatchTest {
                 List<String> deploymentCopies = new ArrayList<>(
                     List.of("deal/runtime." + extension));
                 if (backend.equals("luajit")) deploymentCopies.add("deal/json.lua");
-                for (String stdlibModule : stdlibModules) {
-                    deploymentCopies.add(stdlibModule + "." + extension);
-                }
                 for (String relative : deploymentCopies) {
                     check(Arrays.equals(
                             Files.readAllBytes(complete.resolve(relative)),
@@ -6477,23 +6457,23 @@ public class ProductionDispatchTest {
 
     /** The four-module diamond's entry (subject 4). */
     private static final String DIAMOND_MAIN = """
-        import * as c from "std/console";
-        import * as left from "./left";
-        import * as right from "./right";
+
+        import * as left from "std/left";
+        import * as right from "std/right";
         export function main(): void {
           if(left.read() !== 7 || right.read() !== 7) {throw {name:"",message:"diamond value"};}
-          c.log("entry-main"); return ;
+          console.log("entry-main"); return ;
         }
         """;
 
     /** The diamond's left arm: constructs the shared seed class. */
     private static final String DIAMOND_LEFT = """
-        import * as c from "std/console";
+
         import * as seed from "./seed";
-        function value(): number {c.log("left-default"); return 0;}
+        function value(): number {console.log("left-default"); return 0;}
         export class Node {value:number;}
         export function read(): number {let x:seed.Seed={value: seed.value()}; return x.value;}
-        export function main(): void {c.log("forbidden-left-main"); return ;}
+        export function main(): void {console.log("forbidden-left-main"); return ;}
         """;
 
     /** The diamond's right arm: constructs the shared seed class. */
@@ -6501,10 +6481,10 @@ public class ProductionDispatchTest {
 
     /** The diamond's seed: the default evaluated once per construction. */
     private static final String DIAMOND_SEED = """
-        import * as c from "std/console";
-        export function value(): number {c.log("seed-default"); return 7;}
+
+        export function value(): number {console.log("seed-default"); return 7;}
         export class Seed {value:number;}
-        export function main(): void {c.log("forbidden-seed-main"); return ;}
+        export function main(): void {console.log("forbidden-seed-main"); return ;}
         """;
 
     /**
@@ -6522,9 +6502,9 @@ public class ProductionDispatchTest {
             try {
                 write(project, "deal.json", retainedManifest(backend));
                 write(project, "src/main.deal", DIAMOND_MAIN);
-                write(project, "src/left.deal", DIAMOND_LEFT);
-                write(project, "src/right.deal", DIAMOND_RIGHT);
-                write(project, "src/seed.deal", DIAMOND_SEED);
+                write(project, "src/std/left.deal", DIAMOND_LEFT);
+                write(project, "src/std/right.deal", DIAMOND_RIGHT);
+                write(project, "src/std/seed.deal", DIAMOND_SEED);
                 if (compileRetainedSubject(project, backend + ": diamond", true)) {
                     checkRetainedSubjectRun(project, backend, "diamond",
                         "seed-default\nseed-default\nentry-main\n");
@@ -6537,7 +6517,7 @@ public class ProductionDispatchTest {
 
     /** The copied local-class original (subject 3, exact raw body). */
     private static final String LOCAL_CLASS_ORIGINAL = """
-        import * as c from "std/console";
+
         function shared(xs: number[]): () => number[] {return function(): number[] {return xs;};}
         export function main(): void {
          let original: number[] = [1]; let provider: () => number[] = shared(original); let calls: number = 0;
@@ -6546,7 +6526,7 @@ public class ProductionDispatchTest {
          let a: Box = {}; let b: Box = {};
          a.xs[0] = 9;
          if(calls !== 2 || a.xs !== original || b.xs !== original || b.xs[0] !== 9) {throw {message:"call default copied"};}
-         c.log("default-call-shared-reference"); return ;
+         console.log("default-call-shared-reference"); return ;
         }
         """;
 
@@ -6572,9 +6552,9 @@ public class ProductionDispatchTest {
 
     /** The legal throwing-try/fallthrough-catch control (subject 11's). */
     private static final String LEGAL_THROWING_TRY_CONTROL = """
-        import * as c from "std/console";
+
         export function f(): null {try {throw {name:"",message:"x"};} catch(e) {} return null;}
-        export function main(): void {f(); c.log("legal-throwing-try"); return ;}
+        export function main(): void {f(); console.log("legal-throwing-try"); return ;}
         """;
 
     /**
@@ -6621,7 +6601,7 @@ public class ProductionDispatchTest {
      * statically typed string.
      */
     private static final String LEGAL_NESTED_LITERAL_DIRECT_READS = """
-        import * as c from "std/console";
+
         class Box {n: number;}
         function take(n: number): number {return n;}
         function readN(t: Record<string, unknown>): number {return t.n as number;}
@@ -6641,7 +6621,7 @@ public class ProductionDispatchTest {
          if (computed !== 1 || xs[0] !== 4 || b.n !== 4 || bs[0].n !== 4 || s !== "va") {
           throw {name: "TEST_FAIL", message: "direct read admission"};
          }
-         c.log("nested-literal-direct-reads");
+         console.log("nested-literal-direct-reads");
          return ;
         }
         """;
@@ -6907,7 +6887,7 @@ public class ProductionDispatchTest {
                 corpus.resolve("retained_default." + extension)));
         }
         runReentrantDefaultSubject(hostSources, "re-entrant provided expression", """
-            import * as outputx from "std/console";
+
             import * as state from "host/retained_default";
 
             class A { x: number; }
@@ -6931,12 +6911,12 @@ public class ProductionDispatchTest {
               if (a.x !== 1100) {
                 throw { name: "OPERAND_OVERWRITE", message: "a nested attempt overwrote the enclosing operands" };
               }
-              outputx.log("ok");
+              console.log("ok");
               return ;
             }
             """, Map.of());
         runReentrantDefaultSubject(hostSources, "failed nested attempt", """
-            import * as outputx from "std/console";
+
             import * as state from "host/retained_default";
 
             class A { x: number; }
@@ -6963,12 +6943,12 @@ public class ProductionDispatchTest {
               if (a.x !== 5) {
                 throw { name: "OPERAND_OVERWRITE", message: "a failed nested attempt overwrote the enclosing operands" };
               }
-              outputx.log("ok");
+              console.log("ok");
               return ;
             }
             """, Map.of());
         runReentrantDefaultSubject(hostSources, "two required provided fields", """
-            import * as outputx from "std/console";
+
             import * as state from "host/retained_default";
 
             class A { x: number; y: number; }
@@ -6991,12 +6971,12 @@ public class ProductionDispatchTest {
               if (a.y !== 7) {
                 throw { name: "ATTEMPT_VALUE_LOST", message: "the enclosing attempt's second default value is wrong" };
               }
-              outputx.log("ok");
+              console.log("ok");
               return ;
             }
             """, Map.of());
         runReentrantDefaultSubject(hostSources, "two required provided fields, failed nested attempt", """
-            import * as outputx from "std/console";
+
             import * as state from "host/retained_default";
 
             class A { x: number; y: number; }
@@ -7022,12 +7002,12 @@ public class ProductionDispatchTest {
               if (a.y !== 7) {
                 throw { name: "ATTEMPT_VALUE_LOST", message: "the enclosing attempt's second default value is wrong" };
               }
-              outputx.log("ok");
+              console.log("ok");
               return ;
             }
             """, Map.of());
         runReentrantDefaultSubject(hostSources, "imported class, two required defaults", """
-            import * as outputx from "std/console";
+
             import * as lib from "lib";
 
             export function main(): void {
@@ -7038,7 +7018,7 @@ public class ProductionDispatchTest {
               if (a.y !== 7) {
                 throw { name: "ATTEMPT_VALUE_LOST", message: "the transferred second default value is wrong" };
               }
-              outputx.log("ok");
+              console.log("ok");
               return ;
             }
             """, Map.of("src/lib.deal", """
@@ -7057,7 +7037,7 @@ public class ProductionDispatchTest {
             }
             """));
         runReentrantDefaultSubject(hostSources, "imported class, failed nested attempt", """
-            import * as outputx from "std/console";
+
             import * as lib from "lib";
 
             export function main(): void {
@@ -7068,7 +7048,7 @@ public class ProductionDispatchTest {
               if (a.y !== 7) {
                 throw { name: "ATTEMPT_VALUE_LOST", message: "the transferred second default value is wrong" };
               }
-              outputx.log("ok");
+              console.log("ok");
               return ;
             }
             """, Map.of("src/lib.deal", """
@@ -7236,7 +7216,7 @@ public class ProductionDispatchTest {
      * {@code ok} line: every row throws its own {@code TEST_FAIL} error
      * when the counter's value or call target is wrong.
      */
-    private static final String FOR_LET_FUNCTION_COUNTER_SOURCE = "import * as outputx from \"std/console\";\n\nfunction one(): number { return 1; }\nfunction two(): number { return 2; }\n\nfunction fib(n: number): number {\n  if (n < 2) { return n; }\n  return fib(n - 1) + fib(n - 2);\n}\n\nexport function main(): void {\n  let visits: number = 0;\n  { let v14Loop2: () => number = one; while (v14Loop2() === 1) { let f: () => number = v14Loop2; {\n    visits = visits + 1;\n    if (visits > 4) { break; }\n  } v14Loop2 = f; v14Loop2 = two; } }\n  if (visits !== 1) {\n    throw { name: \"TEST_FAIL\", message: \"the update did not select two\" };\n  }\n\n  let bodyVisits: number = 0;\n  { let v14Loop3: () => number = one; while (v14Loop3() === 1) { let f: () => number = v14Loop3; {\n    bodyVisits = bodyVisits + 1;\n    f = two;\n    if (bodyVisits > 4) { break; }\n  } v14Loop3 = f;  } }\n  if (bodyVisits !== 1) {\n    throw { name: \"TEST_FAIL\", message: \"the body assignment did not reach the test\" };\n  }\n\n  let adapted: number = 0;\n  { let v14Loop4: (x: number) => number = one; while (v14Loop4(0) === 1) { let f: (x: number) => number = v14Loop4; {\n    adapted = adapted + 1;\n    if (adapted > 4) { break; }\n  } v14Loop4 = f; v14Loop4 = two; } }\n  if (adapted !== 1) {\n    throw { name: \"TEST_FAIL\", message: \"the adapted counter visited wrongly\" };\n  }\n\n  let captured: number = 0;\n  { let v14Loop5: () => number = one; while (captured < 2) { let f: () => number = v14Loop5; {\n    if (f() !== (captured + 1)) {\n      throw { name: \"TEST_FAIL\", message: \"the per-iteration value is stale\" };\n    }\n    captured = captured + 1;\n  } v14Loop5 = f; v14Loop5 = two; } }\n  if (captured !== 2) {\n    throw { name: \"TEST_FAIL\", message: \"the per-iteration rows did not finish\" };\n  }\n\n  let recursive: number = 0;\n  { let v14Loop6: (n: number) => number = fib; while (v14Loop6(5) === 5) { let f: (n: number) => number = v14Loop6; {\n    recursive = recursive + 1;\n    if (recursive > 4) { break; }\n  } v14Loop6 = f; v14Loop6 = one; } }\n  if (recursive !== 1) {\n    throw { name: \"TEST_FAIL\", message: \"the recursive counter visited wrongly\" };\n  }\n\n  outputx.log(\"ok\");\n  return ;\n}\n";
+    private static final String FOR_LET_FUNCTION_COUNTER_SOURCE = "\n\nfunction one(): number { return 1; }\nfunction two(): number { return 2; }\n\nfunction fib(n: number): number {\n  if (n < 2) { return n; }\n  return fib(n - 1) + fib(n - 2);\n}\n\nexport function main(): void {\n  let visits: number = 0;\n  { let v14Loop2: () => number = one; while (v14Loop2() === 1) { let f: () => number = v14Loop2; {\n    visits = visits + 1;\n    if (visits > 4) { break; }\n  } v14Loop2 = f; v14Loop2 = two; } }\n  if (visits !== 1) {\n    throw { name: \"TEST_FAIL\", message: \"the update did not select two\" };\n  }\n\n  let bodyVisits: number = 0;\n  { let v14Loop3: () => number = one; while (v14Loop3() === 1) { let f: () => number = v14Loop3; {\n    bodyVisits = bodyVisits + 1;\n    f = two;\n    if (bodyVisits > 4) { break; }\n  } v14Loop3 = f;  } }\n  if (bodyVisits !== 1) {\n    throw { name: \"TEST_FAIL\", message: \"the body assignment did not reach the test\" };\n  }\n\n  let adapted: number = 0;\n  { let v14Loop4: (x: number) => number = one; while (v14Loop4(0) === 1) { let f: (x: number) => number = v14Loop4; {\n    adapted = adapted + 1;\n    if (adapted > 4) { break; }\n  } v14Loop4 = f; v14Loop4 = two; } }\n  if (adapted !== 1) {\n    throw { name: \"TEST_FAIL\", message: \"the adapted counter visited wrongly\" };\n  }\n\n  let captured: number = 0;\n  { let v14Loop5: () => number = one; while (captured < 2) { let f: () => number = v14Loop5; {\n    if (f() !== (captured + 1)) {\n      throw { name: \"TEST_FAIL\", message: \"the per-iteration value is stale\" };\n    }\n    captured = captured + 1;\n  } v14Loop5 = f; v14Loop5 = two; } }\n  if (captured !== 2) {\n    throw { name: \"TEST_FAIL\", message: \"the per-iteration rows did not finish\" };\n  }\n\n  let recursive: number = 0;\n  { let v14Loop6: (n: number) => number = fib; while (v14Loop6(5) === 5) { let f: (n: number) => number = v14Loop6; {\n    recursive = recursive + 1;\n    if (recursive > 4) { break; }\n  } v14Loop6 = f; v14Loop6 = one; } }\n  if (recursive !== 1) {\n    throw { name: \"TEST_FAIL\", message: \"the recursive counter visited wrongly\" };\n  }\n\n  console.log(\"ok\");\n  return ;\n}\n";
 
     /**
      * The function-valued for-let counter on every production lane: the

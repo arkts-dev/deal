@@ -7,8 +7,8 @@ import java.util.List;
 /** Sole-number arithmetic and integral-position contracts through the public compiler. */
 public final class NumberProductionTest {
     private static final String SOURCE = """
-        import * as output from "std/console";
-        import * as text from "std/string";
+
+
 
         function ensure(ok: boolean): null {
           if (!ok) { throw {name: "TEST_FAIL", message: "number contract"}; }
@@ -41,16 +41,16 @@ public final class NumberProductionTest {
           ensure(a.length === 3);
           a[2] = 30;
           ensure(a.length === 3);
-          ensure(text.length("a😀b") === 4);
-          ensure(text.substring("a😀b", 1, 3) === "😀");
-          ensure(text.substring("a😀b", 1e100, 1e100) === "");
-          ensure(text.substring("a😀b", -1e100, 1e100) === "a😀b");
+          ensure(("a😀b").length === 4);
+          ensure(("a😀b").substring( 1, 3) === "😀");
+          ensure(("a😀b").substring( 1e100, 1e100) === "");
+          ensure(("a😀b").substring( -1e100, 1e100) === "a😀b");
           for (let bound of [0.5, nan, -inf]) {
-            ensure(text.substring("a😀b", bound, 1) === "a");
-            ensure(text.substring("a😀b", 0, bound) === "");
+            ensure(("a😀b").substring( bound, 1) === "a");
+            ensure(("a😀b").substring( 0, bound) === "");
           }
-          ensure(text.substring("a😀b", inf, 1) === "😀b");
-          ensure(text.substring("a😀b", 0, inf) === "a😀b");
+          ensure(("a😀b").substring( inf, 1) === "😀b");
+          ensure(("a😀b").substring( 0, inf) === "a😀b");
           let parsed: Record<string, unknown> = JSON.parse("{\\\"a\\\":9007199254740993,\\\"z\\\":-0,\\\"b\\\":2147483647.00000001}");
           let rounded: number = parsed.a as number;
           let zero: number = parsed.z as number;
@@ -64,7 +64,7 @@ public final class NumberProductionTest {
           let number: (x: number) => number = function(x: number): number { return x + 20; };
           ensure(int(1) === 11);
           ensure(number(2) === 22);
-          output.log("number-ok");
+          console.log("number-ok");
           return ;
         }
         """;
@@ -152,7 +152,7 @@ public final class NumberProductionTest {
                 deal.semantic.ReleaseConfiguration.releaseCapabilityRegistry());
             var compiler = new deal.module.CompilationOrchestrator(entry, root.resolve("oracle/out"),
                 false, false, false, false, deal.codegen.Backend.JS, null,
-                List.of(entry.getParent()), Path.of("").toAbsolutePath(), null, invocation);
+                List.of(entry.getParent()), null, invocation);
             require(compiler.compile(), "numeric builtin Oracle source rejected: " + compiler.diagnostics());
             var project = compiler.producedProject();
             var tables = new java.util.LinkedHashMap<deal.semantic.ir.ModuleId, deal.semantic.ir.StructuredBodyTable>();

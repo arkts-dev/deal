@@ -571,7 +571,7 @@ public final class NativeJsonStdlibTest {
         expected.add("STD\tconsole-error\tUNDEFINED");
         expected.add("AFTER\tconsole-error");
 
-        // 6. std/string length over the empty, ASCII, BMP and astral cases.
+        // 6. string length over the empty, ASCII, BMP and astral cases.
         String[] lengthTexts = {"", "abc", "\u00e9", "\uD834\uDD1Eab"};
         String[] lengthLabels = {"length-empty", "length-ascii", "length-bmp",
                                  "length-astral"};
@@ -582,7 +582,7 @@ public final class NativeJsonStdlibTest {
                 ((Value.Number) value).value()));
         }
 
-        // 7. std/string substring: clamping, reversed ranges, UTF-16 unit slicing,
+        // 7. string substring: clamping, reversed ranges, UTF-16 unit slicing,
         // fractional/NaN bounds and infinities.
         expected.add(substringExpectation("substring-basic", "hello", 1, 3));
         expected.add(substringExpectation("substring-negative-start", "hello", -5, 3));
@@ -679,7 +679,7 @@ public final class NativeJsonStdlibTest {
             SharedStdlibSemantics.stringReplace(origin(), valid("a.b.c"),
                 valid("."), valid("-"))));
 
-        // 9. std/string split over the empty input, the empty separator and the
+        // 9. string split over the empty input, the empty separator and the
         // preserved empty parts.
         expected.addAll(arrayExpectation("split-empty-input",
             SharedStdlibSemantics.stringSplit(origin(), valid(""), valid(","))));
@@ -693,7 +693,7 @@ public final class NativeJsonStdlibTest {
             SharedStdlibSemantics.stringSplit(origin(), valid("\uD834\uDD1Ea"),
                 valid(""))));
 
-        // 10. std/string trim: the closed set only.
+        // 10. string trim: the closed set only.
         expected.add(stringExpectation("trim-closed-set",
             SharedStdlibSemantics.stringTrim(origin(), valid(" \t\n\r\u000b\u000cx \t"))));
         expected.add(stringExpectation("trim-nbsp",
@@ -701,7 +701,7 @@ public final class NativeJsonStdlibTest {
         expected.add(stringExpectation("trim-all",
             SharedStdlibSemantics.stringTrim(origin(), valid("   "))));
 
-        // 11. std/table keys: present keys in the recorded first-insertion order
+        // 11. Object.keys: present keys in the recorded first-insertion order
         // (R2), null- and undefined-valued keys included, a deleted key absent.
         SemanticTable<Value> table = new SemanticTable<>();
         table.put("b", Value.Null.INSTANCE);
@@ -736,7 +736,7 @@ public final class NativeJsonStdlibTest {
             SharedStdlibSemantics.jsonStringify(origin(), new Value.Number(1.5)),
             "stringify-number"), "stringify-number")));
 
-        // 14. std/math: IEEE results, including NaN for negative sqrt.
+        // 14. Math: IEEE results, including NaN for negative sqrt.
         expected.add(stdNumber("min-signed-zero", -0.0));
         expected.add(stdNumber("max-signed-zero", 0.0));
         expected.add(stdNumber("round-negative-half", -0.0));
@@ -797,7 +797,7 @@ public final class NativeJsonStdlibTest {
             SharedStdlibSemantics.mathAbsNumber(origin(),
                 Double.NEGATIVE_INFINITY)));
 
-        // 15. std/time.nowMillis: a positive binary64 epoch reading, asserted by
+        // 15. Date.now: a positive binary64 epoch reading, asserted by
         // the observation verifier rather than by a fixed timestamp.
         expected.add("NOW-MILLIS");
 

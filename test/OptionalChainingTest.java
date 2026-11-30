@@ -28,7 +28,7 @@ public final class OptionalChainingTest {
             var invocation = CompilerProfileProvider.resolve(ReleaseConfiguration.CURRENT_RELEASE_STATE,
                 ReleaseConfiguration.releaseCapabilityRegistry());
             var compiler = new deal.module.CompilationOrchestrator(input, root.resolve("oracle/out"),
-                false, false, false, false, Backend.JS, Map.of(), List.of(input.getParent()), null, null, invocation);
+                false, false, false, false, Backend.JS, Map.of(), List.of(input.getParent()), null, invocation);
             if (!compiler.compile()) throw new AssertionError(compiler.diagnostics());
             var project = Objects.requireNonNull(compiler.producedProject());
             var facts = new SemanticIrValidator.ComparisonFacts(project.interfaceIndex().interfaceIndexDigest(),

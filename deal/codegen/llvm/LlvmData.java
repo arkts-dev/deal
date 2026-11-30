@@ -202,22 +202,6 @@ public final class LlvmData {
             || type.equals("%struct.deal_object*");
     }
 
-    /**
-     * The per-unit carrier slot of one stdlib function value: created once in
-     * the unit's initialization and a static root, so two reads of the same
-     * stdlib function are the same value identity.
-     */
-    public String stdlibSlot(long unitIndex, deal.semantic.ir.StdlibFunctionId function) {
-        String name = "deal.std." + unitIndex + "." + function.ordinal();
-        if (globalSlotTypes.containsKey(name)) {
-            return name;
-        }
-        extraDefinitions.add("@" + name
-            + " = internal global %struct.deal_fn* null");
-        globalSlotTypes.put(name, "%struct.deal_fn*");
-        return name;
-    }
-
     /** The global name of one unit's export-entry array. */
     public static String exportTable(long index) {
         return "deal.exports." + index;

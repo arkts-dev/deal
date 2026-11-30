@@ -50,6 +50,7 @@ final class NativeCorpusAccounting {
     private void recordJsonOrStdlib(KindPayload payload) {
         if (payload instanceof KindPayload.StdlibCallPayload call) stdlib.add(call.function());
         else if (payload instanceof KindPayload.JsonParsePayload) stdlib.add(StdlibFunctionId.JSON_PARSE);
+        else if (payload instanceof KindPayload.ObjectKeysPayload) stdlib.add(StdlibFunctionId.TABLE_KEYS);
     }
 
     private void recordFailure(SidecarExpectations.ErrorExpectation pin) {

@@ -158,7 +158,7 @@ public final class ModuleIdentityAssembly {
      * demanded only when a consumer requires it (rules (a)–(c)), so
      * class-free code — and class-bearing code whose identity is never
      * required — in those sources is unaffected. The defensive
-     * equal-root tie and stdlib/externals overlap states also fail only
+     * equal-root tie states also fail only
      * when identity is required.
      *
      * <p>The gate registers nothing and demands no identity.</p>
@@ -178,8 +178,7 @@ public final class ModuleIdentityAssembly {
                 "Class '" + className + "' cannot be represented: the declaring"
                     + " module has no public module identity (an out-of-root"
                     + " relative source, a rooted non-externals .d.deal"
-                    + " declaration, or a non-spec-listed .d.deal inside the"
-                    + " std directory)",
+                    + " declaration)",
                 classNameSpan);
         }
         return DeclarationResult.Ok.INSTANCE;
@@ -222,9 +221,7 @@ public final class ModuleIdentityAssembly {
      *       identity named exactly {@code Error} yields the synthesized
      *       intrinsic identity ({@link #intrinsicErrorIdentity()}).</li>
      *   <li><b>Defensive re-gates:</b> a source with no public module
-     *       identity fails exactly like the declaration gate (rule (d));
-     *       the defensive stdlib/externals overlap state fails with its
-     *       own E2010.</li>
+     *       identity fails exactly like the declaration gate (rule (d)).</li>
      * </ul>
      *
      * <p>The gate is idempotent and deterministic: equal calls return
@@ -251,18 +248,10 @@ public final class ModuleIdentityAssembly {
                     + " ambiguous (equal-root tie)", classNameSpan,
                     List.of());
             }
-            if (classification.issue()
-                    == ModuleIdentityResolver.Issue.STDLIB_EXTERNAL_OVERLAP) {
-                return failure("Class '" + className + "' cannot be"
-                    + " represented: the module's public classification is"
-                    + " ambiguous (stdlib/externals overlap)",
-                    classNameSpan, List.of());
-            }
             return failure("Class '" + className + "' cannot be represented:"
                 + " the declaring module has no public module identity (an"
                 + " out-of-root relative source, a rooted non-externals"
-                + " .d.deal declaration, or a non-spec-listed .d.deal inside"
-                + " the std directory)", classNameSpan, List.of());
+                + " .d.deal declaration)", classNameSpan, List.of());
         }
         if (moduleIdentity instanceof CanonicalModuleIdentity.ProjectModule
                 project) {
@@ -361,14 +350,7 @@ public final class ModuleIdentityAssembly {
             identitiesByText.get(descriptorText), descriptorText);
     }
 
-    /**
-     * Rule (c): the builtin form. The stdlib surface declares no classes
-     * today, so a required builtin class identity other than {@code Error}
-     * is E2010 at the class-name span with the pinned missing-projection
-     * note. A required builtin identity named exactly {@code Error}
-     * yields the synthesized intrinsic identity (the only representable
-     * builtin class identity).
-     */
+    /** Only Error has an intrinsic nominal identity. */
     private ClassIdentityResult requireBuiltin(String className,
                                                Span classNameSpan) {
         if (INTRINSIC_ERROR_CLASS_NAME.equals(className)) {
@@ -377,12 +359,9 @@ public final class ModuleIdentityAssembly {
                 INTRINSIC_ERROR_DESCRIPTOR_TEXT);
         }
         return failure("Class '" + className + "' cannot be represented: no"
-            + " descriptor projection is pinned for a builtin module class"
-            + " other than 'Error' (the stdlib surface declares no classes"
-            + " today)", classNameSpan,
-            List.of(new DiagnosticNote("missing projection: the projection of"
-                + " a future stdlib class is delegated to the"
-                + " stdlib/descriptor epics", null)));
+            + " intrinsic class identity exists other than 'Error'", classNameSpan,
+            List.of(new DiagnosticNote("missing projection: intrinsic class identity", null)));
+
     }
 
     // =========================================================================
@@ -396,7 +375,7 @@ public final class ModuleIdentityAssembly {
      * when the location records no classification, the classification is
      * re-derived purely lexically from the location's canonical resolved
      * source URI (no filesystem access) so the defensive equal-root tie
-     * and stdlib/externals overlap states — unreachable for a valid
+     * states — unreachable for a valid
      * {@code ProjectContext} — still map to their pinned
      * E2010-when-required behavior instead of the unconditional rule-(d)
      * declaration failure.

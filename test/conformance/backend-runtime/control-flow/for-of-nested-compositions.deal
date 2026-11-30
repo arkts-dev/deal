@@ -2,7 +2,7 @@
 // @description: Nested for-of temporaries stay distinct in arrays, Unicode strings, mixed loops and lambdas; captures retain fresh mutable iteration cells
 // @expected: runtime-ok
 // @features: for-of, closures, unicode
-import * as c from "std/console";
+
 
 function check(ok:boolean):void {
   if(!ok){throw {name:"TEST_FAIL",message:"nested for-of"};}
@@ -54,6 +54,6 @@ export function main():void {
     return n;
   };
   check(run()===36);
-  c.log("NESTED_OK");
+  console.log("NESTED_OK");
   return ;
 }

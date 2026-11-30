@@ -1,3 +1,6 @@
 # Distribution
 
-Resolve packaged runtimes and standard-library resources through explicit deterministic tiers. Keep resolution read-only, low-level, and free of hidden working-directory assumptions. Preserve absence behavior and test each supported location. Discover only the five callable stdlib modules, never std/json. Internal deal/json.lua resolves as a runtime resource without project overrides.
+Resolve runtime resources through classpath, distribution home, then checkout
+fallback. Keep resolution read-only and deterministic. Runtime resources, including
+internal deal/json.lua and the complete C11 set, have no project override.
+Test bytes, absence, precedence and cache isolation for each supported tier.

@@ -37,7 +37,7 @@ including independently reconstructed lossless snapshots.
 ## JSON and text
 
 The JSON driver uses exact contextual targets/installed plans and builtin
-stringify, never public std/json wrappers. Retain the full observation matrix at
+stringify. Retain the full observation matrix at
 O0/O2 normal/stress/plain/sanitized, including **100,000-level decode** and
 **60,000-level scratch** workloads. Locale runs require a non-dot ambient decimal
 separator yet byte-identical numeric observations.

@@ -40,7 +40,7 @@ mkdir -p build/test-classes
 echo "=== Compiling all DEAL sources and tests ==="
 mapfile -d '' PROD_SOURCES < <(find deal -name '*.java' -print0 | sort -z)
 mapfile -d '' TEST_SOURCES < <(find test -path 'test/conformance/host-fixtures' -prune -o -name '*.java' -print0 | sort -z)
-javac --release 25 -proc:none -d build "${PROD_SOURCES[@]}"
+javac --release 21 -proc:none -d build "${PROD_SOURCES[@]}"
 javac --release 25 -proc:none -d build/test-classes \
   -cp build:/usr/share/java/junit4.jar:/usr/share/java/hamcrest-core.jar \
   "${TEST_SOURCES[@]}"

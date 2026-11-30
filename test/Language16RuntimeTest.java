@@ -101,7 +101,7 @@ public final class Language16RuntimeTest {
             deal.semantic.ReleaseConfiguration.releaseCapabilityRegistry());
         var compiler = new deal.module.CompilationOrchestrator(entry, root.resolve("oracle"),
             false, false, false, false, deal.codegen.Backend.JS, null,
-            List.of(entry.getParent()), Path.of("").toAbsolutePath(), null, invocation);
+            List.of(entry.getParent()), null, invocation);
         if (!compiler.compile()) throw new AssertionError(compiler.diagnostics());
         var project = compiler.producedProject();
         String text = deal.semantic.ir.SemanticIrValidator.toProjectText(project);
@@ -140,7 +140,7 @@ public final class Language16RuntimeTest {
         var invocation = deal.semantic.CompilerProfileProvider.resolve(deal.semantic.ReleaseConfiguration.CURRENT_RELEASE_STATE,
             deal.semantic.ReleaseConfiguration.releaseCapabilityRegistry());
         var compiler = new deal.module.CompilationOrchestrator(entry, root.resolve("oracle"), false, false, false, false,
-            deal.codegen.Backend.JS, null, List.of(entry.getParent()), Path.of("").toAbsolutePath(), null, invocation);
+            deal.codegen.Backend.JS, null, List.of(entry.getParent()), null, invocation);
         if (!compiler.compile()) throw new AssertionError(compiler.diagnostics());
         var project = compiler.producedProject();
         var tables = new LinkedHashMap<deal.semantic.ir.ModuleId, deal.semantic.ir.StructuredBodyTable>();
@@ -229,7 +229,7 @@ public final class Language16RuntimeTest {
         var invocation=deal.semantic.CompilerProfileProvider.resolve(deal.semantic.ReleaseConfiguration.CURRENT_RELEASE_STATE,
             deal.semantic.ReleaseConfiguration.releaseCapabilityRegistry());
         var compiler=new deal.module.CompilationOrchestrator(entry,root.resolve("oracle"),false,false,false,false,
-            deal.codegen.Backend.JS,null,List.of(entry.getParent()),Path.of("").toAbsolutePath(),null,invocation);
+            deal.codegen.Backend.JS,null,List.of(entry.getParent()),null,invocation);
         if(!compiler.compile())throw new AssertionError(compiler.diagnostics());
         var project=compiler.producedProject();
         var tables=new LinkedHashMap<deal.semantic.ir.ModuleId,deal.semantic.ir.StructuredBodyTable>();
@@ -495,7 +495,7 @@ public final class Language16RuntimeTest {
         Files.writeString(oracleSource, source.replace("export function main():void", "export function run():void")
             .replace("console.log(\"records-ok\");", "") + "\nexport function main():void{}\n");
         var compiler = new deal.module.CompilationOrchestrator(oracleSource, root.resolve("oracle"),
-            false, false, false, false, deal.codegen.Backend.JS, Map.of(), List.of(root.resolve("JS/src")), null, null, invocation);
+            false, false, false, false, deal.codegen.Backend.JS, Map.of(), List.of(root.resolve("JS/src")), null, invocation);
         if (!compiler.compile()) throw new AssertionError(compiler.diagnostics());
         var project = Objects.requireNonNull(compiler.producedProject());
         String text = deal.semantic.ir.SemanticIrValidator.toProjectText(project);
@@ -843,7 +843,7 @@ public final class Language16RuntimeTest {
                 deal.semantic.ReleaseConfiguration.releaseCapabilityRegistry());
             var compiler = new deal.module.CompilationOrchestrator(entry, work.resolve("out"),
                 false,false,false,false,deal.codegen.Backend.JS, Map.of("host/probe",declaration.toString()),
-                List.of(src),null,null,invocation);
+                List.of(src),null,invocation);
             if (!compiler.compile()) throw new AssertionError("stringify Oracle compile: " + compiler.diagnostics());
             var project = Objects.requireNonNull(compiler.producedProject());
             var tables = new LinkedHashMap<deal.semantic.ir.ModuleId,deal.semantic.ir.StructuredBodyTable>();
@@ -965,7 +965,7 @@ public final class Language16RuntimeTest {
                 deal.semantic.ReleaseConfiguration.CURRENT_RELEASE_STATE,
                 deal.semantic.ReleaseConfiguration.releaseCapabilityRegistry());
             var compiler = new deal.module.CompilationOrchestrator(source, work.resolve("out"),
-                false, false, false, false, deal.codegen.Backend.JS, Map.of(), List.of(source.getParent()), null, null, invocation);
+                false, false, false, false, deal.codegen.Backend.JS, Map.of(), List.of(source.getParent()), null, invocation);
             if (!compiler.compile()) throw new AssertionError(fixture + " Oracle compilation: " + compiler.diagnostics());
             var project = Objects.requireNonNull(compiler.producedProject());
             if (fixture.contains("conditional")) conditionalAdmission(project, invocation);
@@ -1038,7 +1038,7 @@ public final class Language16RuntimeTest {
                 deal.semantic.ReleaseConfiguration.CURRENT_RELEASE_STATE,
                 deal.semantic.ReleaseConfiguration.releaseCapabilityRegistry());
             var compiler = new deal.module.CompilationOrchestrator(entry, work.resolve("out"), false, false,
-                false, false, deal.codegen.Backend.JS, Map.of(), List.of(src), null, null, invocation);
+                false, false, deal.codegen.Backend.JS, Map.of(), List.of(src), null, invocation);
             if (!compiler.compile()) throw new AssertionError("JSON operation origin compile: " + compiler.diagnostics());
             var project = Objects.requireNonNull(compiler.producedProject());
             var tables = new LinkedHashMap<deal.semantic.ir.ModuleId,deal.semantic.ir.StructuredBodyTable>();
@@ -1106,7 +1106,7 @@ public final class Language16RuntimeTest {
                 deal.semantic.ReleaseConfiguration.CURRENT_RELEASE_STATE,
                 deal.semantic.ReleaseConfiguration.releaseCapabilityRegistry());
             var compiler = new deal.module.CompilationOrchestrator(entry, work.resolve("out"), false, false,
-                false, false, deal.codegen.Backend.JS, Map.of(), List.of(src), null, null, invocation);
+                false, false, deal.codegen.Backend.JS, Map.of(), List.of(src), null, invocation);
             if (!compiler.compile()) throw new AssertionError(compiler.diagnostics());
             var project = Objects.requireNonNull(compiler.producedProject());
             var tables = new LinkedHashMap<deal.semantic.ir.ModuleId, deal.semantic.ir.StructuredBodyTable>();
@@ -1225,7 +1225,7 @@ public final class Language16RuntimeTest {
                     + "return ;}");
                 Path out = project.resolve("out");
                 var compiler = new deal.module.CompilationOrchestrator(source, out,
-                    false, false, false, false, deal.codegen.Backend.JVM, Map.of(), List.of(src), null, null, invocation);
+                    false, false, false, false, deal.codegen.Backend.JVM, Map.of(), List.of(src), null, invocation);
                 if (!compiler.compile()) throw new AssertionError("artifact isolation: " + compiler.diagnostics());
                 Path classes = Files.createDirectories(project.resolve("classes"));
                 var command = new ArrayList<>(List.of("javac", "--release", "25", "-proc:none", "-cp",
@@ -1275,7 +1275,7 @@ public final class Language16RuntimeTest {
                 deal.semantic.ReleaseConfiguration.CURRENT_RELEASE_STATE,
                 deal.semantic.ReleaseConfiguration.releaseCapabilityRegistry());
             var compiler = new deal.module.CompilationOrchestrator(source, work.resolve("out"),
-                false, false, false, false, deal.codegen.Backend.JS, Map.of(), List.of(src), null, null, invocation);
+                false, false, false, false, deal.codegen.Backend.JS, Map.of(), List.of(src), null, invocation);
             if (!compiler.compile()) throw new AssertionError("private schema: " + compiler.diagnostics());
             var project = Objects.requireNonNull(compiler.producedProject());
             var facts = new deal.semantic.ir.SemanticIrValidator.ComparisonFacts(
@@ -1403,7 +1403,7 @@ public final class Language16RuntimeTest {
             Files.writeString(src.resolve("model.deal"), "class Item{value:number;run?:()=>number;}"
                 + "export class Box{item:Item;}export function read(box:Box):number{return box.item.value;}");
             var forbidden = new deal.module.CompilationOrchestrator(source, work.resolve("forbidden-out"),
-                false, false, false, false, deal.codegen.Backend.JS, Map.of(), List.of(src), null, null, invocation);
+                false, false, false, false, deal.codegen.Backend.JS, Map.of(), List.of(src), null, invocation);
             if (forbidden.compile() || forbidden.diagnostics().stream().noneMatch(diagnostic ->
                     diagnostic.message().equals("JSON.parse target must not contain function or void types")))
                 throw new AssertionError("unread private optional Func schema was not rejected: " + forbidden.diagnostics());
@@ -1426,7 +1426,7 @@ public final class Language16RuntimeTest {
                 deal.semantic.ReleaseConfiguration.releaseCapabilityRegistry());
             var compiler = new deal.module.CompilationOrchestrator(source, work.resolve("out"),
                 false, false, false, false, deal.codegen.Backend.JS, Map.of("host/probe", host.toString()),
-                List.of(src), null, null, invocation);
+                List.of(src), null, invocation);
             if (!compiler.compile()) throw new AssertionError("declaration schema: " + compiler.diagnostics());
             var project = Objects.requireNonNull(compiler.producedProject());
             var facts = new deal.semantic.ir.SemanticIrValidator.ComparisonFacts(
@@ -1475,7 +1475,7 @@ public final class Language16RuntimeTest {
                 + "class Item{value:number;foreign?:host.Leaf;}export class Box{item:Item;}");
             var valid = new deal.module.CompilationOrchestrator(source, work.resolve("linked-out"),
                 false, false, false, false, deal.codegen.Backend.JS, Map.of("host/probe", host.toString()),
-                List.of(src), null, null, invocation);
+                List.of(src), null, invocation);
             if (!valid.compile()) throw new AssertionError("reachable declaration schema: " + valid.diagnostics());
             var linked = Objects.requireNonNull(valid.producedProject());
             var linkedFacts = new deal.semantic.ir.SemanticIrValidator.ComparisonFacts(
@@ -1491,7 +1491,7 @@ public final class Language16RuntimeTest {
                 + "export class Leaf{value:number;child?:Inner;}");
             var forbidden = new deal.module.CompilationOrchestrator(source, work.resolve("forbidden-out"),
                 false, false, false, false, deal.codegen.Backend.JS, Map.of("host/probe", host.toString()),
-                List.of(src), null, null, invocation);
+                List.of(src), null, invocation);
             if (forbidden.compile() || forbidden.diagnostics().stream().noneMatch(d ->
                     d.message().contains("JSON.parse target must not contain function or void types")))
                 throw new AssertionError("private recursive declaration function schema: " + forbidden.diagnostics());
@@ -1828,7 +1828,7 @@ public final class Language16RuntimeTest {
                 deal.semantic.ReleaseConfiguration.releaseCapabilityRegistry());
             var compiler = new deal.module.CompilationOrchestrator(source, work.resolve("out"),
                 false, false, false, false, deal.codegen.Backend.JS,
-                hostile ? Map.of("host/probe", declaration.toString()) : Map.of(), List.of(source.getParent()), null, null, invocation);
+                hostile ? Map.of("host/probe", declaration.toString()) : Map.of(), List.of(source.getParent()), null, invocation);
             if (!compiler.compile()) throw new AssertionError("keys Oracle compilation: " + compiler.diagnostics());
             var project = Objects.requireNonNull(compiler.producedProject());
             var facts = new deal.semantic.ir.SemanticIrValidator.ComparisonFacts(
@@ -1899,7 +1899,7 @@ public final class Language16RuntimeTest {
                 deal.semantic.ReleaseConfiguration.releaseCapabilityRegistry());
             var compiler = new deal.module.CompilationOrchestrator(source, work.resolve("out"),
                 false, false, false, false, deal.codegen.Backend.JS,
-                Map.of("host/probe", declaration.toString()), List.of(source.getParent()), null, null, invocation);
+                Map.of("host/probe", declaration.toString()), List.of(source.getParent()), null, invocation);
             if (!compiler.compile()) throw new AssertionError("pop Oracle compile failed: " + compiler.diagnostics());
             var project = Objects.requireNonNull(compiler.producedProject());
             var facts = new deal.semantic.ir.SemanticIrValidator.ComparisonFacts(
@@ -2072,7 +2072,7 @@ public final class Language16RuntimeTest {
                 deal.semantic.ReleaseConfiguration.releaseCapabilityRegistry());
             var compiler = new deal.module.CompilationOrchestrator(source, work.resolve("out"),
                 false, false, false, false, deal.codegen.Backend.JS,
-                Map.of("host/probe", declaration.toString()), List.of(source.getParent()), null, null, invocation);
+                Map.of("host/probe", declaration.toString()), List.of(source.getParent()), null, invocation);
             if (!compiler.compile()) throw new AssertionError("callable admission compilation failed");
             var project = Objects.requireNonNull(compiler.producedProject());
             var tables = new LinkedHashMap<deal.semantic.ir.ModuleId, deal.semantic.ir.StructuredBodyTable>();
@@ -2134,7 +2134,7 @@ public final class Language16RuntimeTest {
                     deal.semantic.ReleaseConfiguration.releaseCapabilityRegistry());
                 var compiler = new deal.module.CompilationOrchestrator(source, work.resolve("out"),
                     false, false, false, false, deal.codegen.Backend.JS,
-                    Map.of("host/probe", declaration.toString()), List.of(source.getParent()), null, null, invocation);
+                    Map.of("host/probe", declaration.toString()), List.of(source.getParent()), null, invocation);
                 if (!compiler.compile()) throw new AssertionError("Error admission compile failed");
                 var project = Objects.requireNonNull(compiler.producedProject());
                 var tables = new LinkedHashMap<deal.semantic.ir.ModuleId, deal.semantic.ir.StructuredBodyTable>();
@@ -2192,7 +2192,7 @@ public final class Language16RuntimeTest {
                 deal.semantic.ReleaseConfiguration.releaseCapabilityRegistry());
             var orchestrator = new deal.module.CompilationOrchestrator(source, work.resolve("oracle"),
                 false, false, false, false, deal.codegen.Backend.JS, Map.of(),
-                List.of(source.getParent()), null, null, invocation);
+                List.of(source.getParent()), null, invocation);
             if (!orchestrator.compile()) throw new AssertionError("Oracle fixture compile rejected");
             var project = Objects.requireNonNull(orchestrator.producedProject());
             var facts = new deal.semantic.ir.SemanticIrValidator.ComparisonFacts(
@@ -2300,10 +2300,10 @@ public final class Language16RuntimeTest {
                     default -> throw new AssertionError(backend);
                 }
             }
-            // Exercise shipped modules directly too: generated Lua/JVM
-            // stdlib realizations cannot stand in for the deployed wrappers.
+            // Exercise deployed runtime resources directly too: generated
+            // realizations cannot stand in for their runtime checks.
             run(root, "node", "-e", """
-                const rt=require('./deal/runtime'),s=require('./std/string'),t=require('./std/table');
+                const rt=require('./deal/runtime');
                 const strings=rt.tagArray(['a',,'b'],'string');
                 if(rt.arrayJoin(strings,'|','join.deal',2,3)!=='a||b') throw Error('join hole separators');
                 strings[1]=undefined;
@@ -2391,19 +2391,10 @@ public final class Language16RuntimeTest {
                   {name:'tail',descriptor:'?string',optional:false}],{tail:null,first:true,next:deep});
                 if((json.stringify.$f(deep).match(/"first":true/g)||[]).length!==601) throw Error('deep class frames');
                 if(json.stringify.$f(rt.errorValue('C','m'))!=='{"name":"C","message":"m"}') throw Error('Error fields');
-                const callable=rt.checkType('unknown',s.split);
-                if(callable!==s.split) throw Error('function identity');
-                for (const a of [s.split.$f('a,b',','),s.split.$f('',','),
-                    s.split.$f('ab',''),t.keys.$f(new Map([['a',true]])),t.keys.$f(new Map())]) {
-                  if (rt.checkType('[string]',a)!==a) throw Error('identity');
-                  let rejected=false;
-                  try { rt.checkType('[unknown]',a); } catch(e) { rejected=e.code==='E8001'; }
-                  if (!rejected) throw Error('persistent descriptor');
-                }
                 """);
             run(root, "luajit", "-e", """
                 package.path='./?.lua;'..package.path
-                local rt=require('deal.runtime'); local s=require('std.string'); local t=require('std.table')
+                local rt=require('deal.runtime')
                 local ffi=require('ffi')
                 assert(rt.check_type('unknown',string.char(0xed,0xa0,0x80))==string.char(0xed,0xa0,0x80))
                 for _,bad in ipairs({function() end, coroutine.create(function() end), ffi.new('int',1), string.char(0xe2,0x82)}) do
@@ -2440,13 +2431,6 @@ public final class Language16RuntimeTest {
                 local _,count=string.gsub(json.encode(deep),'"first":true','')
                 assert(count==601)
                 assert(json.encode(rt.error_value('C','m'))=='{"name":"C","message":"m"}')
-                assert(rt.check_type('unknown',s.split)==s.split)
-                for _,a in ipairs({s.split.f('a,b',','),s.split.f('',','),
-                    s.split.f('ab',''),t.keys.f({a=true}),t.keys.f({})}) do
-                  assert(rt.check_type('[string]',a)==a)
-                  local ok,e=pcall(rt.check_type,'[unknown]',a)
-                  assert(not ok and e.code=='E8001')
-                end
                 """);
         } finally {
             try (var paths = Files.walk(work)) {

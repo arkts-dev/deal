@@ -136,7 +136,7 @@ public final class DirectiveTest {
                 + "let text=JSON.stringify(node);return ;}");
             for (Backend backend : List.of(Backend.JS, Backend.LUAJIT, Backend.JVM, Backend.LLVM)) {
                 var compiler = new CompilationOrchestrator(source.resolve("main.deal"), root.resolve(backend.name()),
-                    false, false, false, backend, Map.of(), List.of(source), Path.of(".").toAbsolutePath().normalize());
+                    false, false, false, backend, Map.of(), List.of(source));
                 check(compiler.compile(), "public compile accepts comments on " + backend + ": " + compiler.diagnostics());
                 check(compiler.diagnostics().isEmpty(), "public compile has no directive diagnostics");
             }
@@ -147,7 +147,7 @@ public final class DirectiveTest {
                 + "export function main():void{return ;}");
             for (Backend backend : List.of(Backend.JS, Backend.LUAJIT, Backend.JVM, Backend.LLVM)) {
                 var compiler = new CompilationOrchestrator(source.resolve("main.deal"), root.resolve(backend.name()),
-                    false, false, false, backend, Map.of(), List.of(source), Path.of(".").toAbsolutePath().normalize());
+                    false, false, false, backend, Map.of(), List.of(source));
                 check(!compiler.compile(), "public compile rejects declaration sigils on " + backend);
                 var errors = compiler.diagnostics().stream().filter(d -> d.severity().equals("error")).toList();
                 check(errors.size() == 2 && errors.stream().allMatch(d -> d.code().equals("E2008")),
@@ -157,7 +157,7 @@ public final class DirectiveTest {
                 + "export function main():void{return ;}");
             for (Backend backend : List.of(Backend.JS, Backend.LUAJIT, Backend.JVM, Backend.LLVM)) {
                 var compiler = new CompilationOrchestrator(source.resolve("main.deal"), root.resolve(backend.name()),
-                    false, false, false, backend, Map.of(), List.of(source), Path.of(".").toAbsolutePath().normalize());
+                    false, false, false, backend, Map.of(), List.of(source));
                 check(!compiler.compile(), "public compile checks unused annotations on " + backend);
                 var errors = compiler.diagnostics().stream().filter(d -> d.severity().equals("error")).toList();
                 check(errors.size() == 1 && errors.getFirst().code().equals("E3004")

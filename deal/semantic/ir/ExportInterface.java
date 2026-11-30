@@ -7,7 +7,7 @@ import java.util.Objects;
  * surfaces; foundation F2). The pinned {@code ExportInterface} shape
  * carries declared types only: {@code declaredType} is the canonical type
  * text — implementation entries render the module's Phase-3-corrected
- * resolved export map, and STDLIB/HOST declaration entries render the
+ * resolved export map, and HOST declaration entries render the
  * declaration AST through the pinned {@code TypeNode → CanonicalTypeText}
  * grammar producing the same forms. Pure immutable data of
  * {@code deal.semantic-interface/1}.

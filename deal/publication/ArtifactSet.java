@@ -13,7 +13,7 @@ import java.util.Set;
  * The immutable modeled output set of one compilation (design source
  * {@code whole-project-artifact-publication} D1): exactly the artifacts
  * of the current compilation — module artifacts per backend, the
- * runtime library copy, the stdlib copies, the IR dumps (when enabled),
+ * runtime library copies, the IR dumps (when enabled),
  * and the source-map sidecars (when enabled) — each under its final
  * relative path.
  *

@@ -2,7 +2,7 @@
 // @description: ingress-unicode-False
 // @expected: runtime-ok
 // @features: boundary-validation
-import * as printer from "std/console";
+
 import * as host from "host/probe";
 
-export function main():void{let u=host.f();if((u as string)!==`\uD800`){throw {name:"TEST",message:"lone unknown string lost"};}printer.log("PUBLISHED");return ;}
+export function main():void{let u=host.f();if((u as string)!==`\uD800`){throw {name:"TEST",message:"lone unknown string lost"};}console.log("PUBLISHED");return ;}

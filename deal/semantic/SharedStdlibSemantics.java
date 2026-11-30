@@ -417,18 +417,8 @@ public final class SharedStdlibSemantics {
         return dispatch(function, op.origin(), argv, sink, clock);
     }
 
-    /**
-     * Executes one cataloged row's algorithm at a caller-supplied origin
-     * (the cataloged-callable seam): the same closed algorithm table, the
-     * same arity authority, and the same failure projections the direct
-     * {@code STDLIB_CALL} arm's {@link #execute(SemanticOp, List,
-     * ConsoleSink, Clock)} runs — one authority, never a second copy. The
-     * dynamic HOST sub-class of the function-typed-value dispatch calls
-     * this seam with the invoking call op's own origin, so the cataloged
-     * callable's failures keep the call site's pinned projection.
-     *
-     */
-    public static Outcome<Value> dispatch(StdlibFunctionId function, SourceOrigin origin,
+    /** Dispatch an internal algorithm after operation and policy validation. */
+    private static Outcome<Value> dispatch(StdlibFunctionId function, SourceOrigin origin,
                                           List<Value> args, ConsoleSink sink, Clock clock) {
         Objects.requireNonNull(function, "function must not be null");
         Objects.requireNonNull(origin, "origin must not be null");

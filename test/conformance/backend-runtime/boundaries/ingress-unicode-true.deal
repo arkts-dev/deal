@@ -2,7 +2,7 @@
 // @description: ingress-unicode-True
 // @expected: runtime-ok
 // @features: boundary-validation
-import * as printer from "std/console";
+
 import * as host from "host/probe";
 
-export function main():void{let u=host.f();let r=u as Record<string,unknown>;if((r.x as string)!==`\uD800`){throw {name:"TEST",message:"lone nested string lost"};}printer.log("PUBLISHED");return ;}
+export function main():void{let u=host.f();let r=u as Record<string,unknown>;if((r.x as string)!==`\uD800`){throw {name:"TEST",message:"lone nested string lost"};}console.log("PUBLISHED");return ;}

@@ -91,7 +91,7 @@ public final class Language16StringProductionTest {
             """);
         CompositionProductionTest.execute("""
             import * as host from "host/probe";
-            import * as output from "std/console";
+
             function check(ok:boolean):void {
               if(!ok){throw {name:"TEST",message:"private nondata read"};}
             }
@@ -110,7 +110,7 @@ public final class Language16StringProductionTest {
                 host.repair();
                 check(graph===alias && (graph[0] as number)===7 && (graph[1] as number)===9);
               }
-              output.log("NONDATA_READ_OK");return ;
+              console.log("NONDATA_READ_OK");return ;
             }
             """, "NONDATA_READ_OK\n", root.resolve("products"), host, List.of(Backend.LLVM));
     }
@@ -122,7 +122,7 @@ public final class Language16StringProductionTest {
         Files.copy(Path.of(fixture + ".c"), host.resolve("probe.c"));
         CompositionProductionTest.execute("""
             import * as host from "host/probe";
-            import * as output from "std/console";
+
             function check(ok:boolean):void {
               if(!ok){throw {name:"TEST",message:"retained opaque graph"};}
             }
@@ -142,7 +142,7 @@ public final class Language16StringProductionTest {
               destination=r;
               check(destination===r && (r.self as Record<string,unknown>)===r);
               check((r.good as number)===7 && !Object.hasOwn(r,"bad"));
-              output.log("OPAQUE_REPAIR_OK");return ;
+              console.log("OPAQUE_REPAIR_OK");return ;
             }
             """, "OPAQUE_REPAIR_OK\n", root.resolve("products"), host, List.of(Backend.LLVM));
     }
@@ -157,7 +157,7 @@ public final class Language16StringProductionTest {
             .replace("DEAL_HOST_SPECIFIER_BAD_STRING", "DEAL_HOST_SPECIFIER_PROBE"));
         CompositionProductionTest.execute("""
             import * as host from "host/probe";
-            import * as output from "std/console";
+
             function check(ok:boolean):void {
               if(!ok){throw {name:"TEST",message:"native text transport"};}
             }
@@ -186,14 +186,14 @@ public final class Language16StringProductionTest {
               check(shared[0]===shared[1]);
               shared[0][0]="changed";
               check(shared[1][0]==="changed");
-              output.log("HOST_TEXT_OK");return ;
+              console.log("HOST_TEXT_OK");return ;
             }
             """, "HOST_TEXT_OK\n", root.resolve("products"), host, List.of(Backend.LLVM));
     }
 
     private static final String SOURCE = """
-        import * as c from "std/console";
-        import * as s from "std/string";
+
+
 
         function require(ok:boolean, label:string):void {
           if (!ok) { throw {name:"TEST",message:label}; }
@@ -229,33 +229,33 @@ public final class Language16StringProductionTest {
           require(retained(2)===14,"mutable recursive binding");
           require(`a\\nb`==="a\\nb","template newline");
           require(`\\x41\\u0042\\u{1f600}`==="AB😀","template escapes");
-          require(s.length("a😀b")===4,"UTF-16 length");
-          require(s.substring("a😀b",3,1)==="😀","substring swap");
-          require(s.substring("abcd",1.9,3.8)==="bc","substring truncation");
-          require(s.substring("abcd",0/0,1/0)==="abcd","substring nonfinite");
-          require(s.substring("abcd",-1/0,2)==="ab","substring negative infinity");
-          let high=s.substring("😀",0,1);
-          let low=s.substring("😀",1,2);
-          require(s.length(high)===1 && s.length(low)===1,"lone unit lengths");
+          require(("a😀b").length===4,"UTF-16 length");
+          require(("a😀b").substring(3,1)==="😀","substring swap");
+          require(("abcd").substring(1.9,3.8)==="bc","substring truncation");
+          require(("abcd").substring(0/0,1/0)==="abcd","substring nonfinite");
+          require(("abcd").substring(-1/0,2)==="ab","substring negative infinity");
+          let high=("😀").substring(0,1);
+          let low=("😀").substring(1,2);
+          require((high).length===1 && (low).length===1,"lone unit lengths");
           require(high+low==="😀","unit concatenation");
           require(`\\ud83d`===high && `\\ude00`===low,"literal lone units");
           require(`\\ud800`!==high,"distinct lone literal units");
           require("😀"<`\\ue000`,"UTF-16 ordering");
-          require(s.contains("😀",high) && s.endsWith("😀",low),"unit search");
-          require(s.startsWith("😀",high),"unit prefix");
-          require(s.replace("aaa","a","X")==="Xaa","first replacement");
-          require(s.replace("ab","","X")==="Xab","empty search");
-          require(s.replace("abc","b","$$|$&|$`|$'")==="a$|b|a|cc","substitutions");
-          let units=s.split("😀","");
+          require(("😀").includes(high) && ("😀").endsWith(low),"unit search");
+          require(("😀").startsWith(high),"unit prefix");
+          require(("aaa").replace("a","X")==="Xaa","first replacement");
+          require(("ab").replace("","X")==="Xab","empty search");
+          require(("abc").replace("b","$$|$&|$`|$'")==="a$|b|a|cc","substitutions");
+          let units=("😀").split("");
           require(units.length===2 && units[0]===high && units[1]===low,"unit split");
-          require(s.split("","").length===0 && s.split("",",").length===1,"empty split");
-          require(s.trim(`\\u00a0\\u1680\\u2000\\u2028\\u202f\\u205f\\u3000\\ufeffok\\ufeff`)==="ok","trim set");
-          require(s.trim(`\\u0085ok\\u0085` )===`\\u0085ok\\u0085`,"non-whitespace");
+          require(("").split("").length===0 && ("").split(",").length===1,"empty split");
+          require((`\\u00a0\\u1680\\u2000\\u2028\\u202f\\u205f\\u3000\\ufeffok\\ufeff`).trim()==="ok","trim set");
+          require((`\\u0085ok\\u0085` ).trim()===`\\u0085ok\\u0085`,"non-whitespace");
           let count=0;
           for(let part of high+low){count=count+1;require(part==="😀","paired iteration");}
           require(count===1,"paired iteration count");
           count=0;
-          for(let part of low+high){count=count+1;require(s.length(part)===1,"lone iteration");}
+          for(let part of low+high){count=count+1;require((part).length===1,"lone iteration");}
           require(count===2,"lone iteration count");
           let parsedHigh:Record<string,unknown>=JSON.parse(`{"value":"\\\\ud83d"}`);
           let parsedLow:Record<string,unknown>=JSON.parse(`{"value":"\\\\ude00"}`);
@@ -269,9 +269,9 @@ public final class Language16StringProductionTest {
           record[high]=low;
           let decoded:Record<string,unknown>=JSON.parse(JSON.stringify(record) as string);
           require((decoded[high] as string)===low,"JSON lone key");
-          c.log(`A\\ud800😀\\udc00B`);
-          c.error(`E\\ud800😀\\udc00F`);
-          c.log("OK");return ;
+          console.log(`A\\ud800😀\\udc00B`);
+          console.error(`E\\ud800😀\\udc00F`);
+          console.log("OK");return ;
         }
         """;
 }

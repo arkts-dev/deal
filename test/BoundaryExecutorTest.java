@@ -475,7 +475,7 @@ public class BoundaryExecutorTest {
             elementPath("2", "/1/0"), leafNonIntegral,
             "[[number]] vs [[3], [string]]");
 
-        // The decoded-array mark (B3): an element carrying the std/json
+        // The decoded-array mark (B3): an element carrying the JSON
         // decode mark renders its reference value-model kind `table`, while
         // an unmarked array carrier keeps the refined `array` token above.
         // The descriptor, the one-based index, the leaf cause, the code,

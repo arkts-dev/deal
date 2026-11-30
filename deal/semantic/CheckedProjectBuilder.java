@@ -49,11 +49,10 @@ import java.util.Set;
  * {@code CheckedModuleInput.kind = IMPLEMENTATION} with {@code checks};
  * the parent-pinned DECLARATION input kind has no producer under the
  * current orchestrator classification) and the index covering every
- * module in the dependency closure with the pinned four-value
- * {@code ExternalModuleInterface.kind} (spec-stdlib modules are STDLIB
- * index entries and every other declaration file is a HOST index entry
+ * module in the dependency closure with
+ * {@code ExternalModuleInterface.kind} (declaration files are HOST index entries
  * per the orchestrator's host predicate
- * {@code isDeclarationFile && !isSpecStdlibModuleInfo}; the parent-pinned
+ * {@code isDeclarationFile}; the parent-pinned
  * DECLARATION index kind has no producer).
  *
  * <p><b>Pinned fact sources (F2).</b> Implementation entries render from
@@ -61,7 +60,7 @@ import java.util.Set;
  * map in declaration order, each {@link Type} value rendered
  * through {@link CanonicalTypeText#render(Type)}; classes = one
  * {@link ClassInterface} per exported class from the module's checked
- * {@code ClassSymbol} records. STDLIB/HOST declaration entries render from
+ * {@code ClassSymbol} records. HOST declaration entries render from
  * the declaration AST — never from a {@code CheckResult} (none exists):
  * exports in declaration order from the declaration AST's
  * {@code ExportDeclaration} statements via the pinned
@@ -97,7 +96,7 @@ import java.util.Set;
  * The builder never mutates the AST, {@code CheckResult}, or symbol
  * tables (no re-lex/re-parse), and dependency-order iteration plus the
  * single canonical JSON facility make repeated builds byte-identical —
- * STDLIB/HOST declaration entries included.</p>
+ * HOST declaration entries included.</p>
  */
 public final class CheckedProjectBuilder {
 
@@ -234,17 +233,16 @@ public final class CheckedProjectBuilder {
     /**
      * The pinned population-rule classification (F2): implementation
      * modules (non-declaration files) are IMPLEMENTATION entries;
-     * spec-stdlib declaration modules are STDLIB entries only; every
-     * other declaration file — project-local or externals-registered — is
+     * every declaration file — project-local or externals-registered — is
      * a HOST entry only. This is exactly the orchestrator's host
-     * predicate {@code isDeclarationFile && !isSpecStdlibModuleInfo}; the
+     * predicate {@code isDeclarationFile}; the
      * parent-pinned DECLARATION index kind has no producer.
      */
     private static ExternalModuleKind classify(ModuleFact fact) {
         if (!fact.isDeclarationFile()) {
             return ExternalModuleKind.IMPLEMENTATION;
         }
-        return fact.isSpecStdlibModule() ? ExternalModuleKind.STDLIB : ExternalModuleKind.HOST;
+        return ExternalModuleKind.HOST;
     }
 
     /**
@@ -413,7 +411,7 @@ public final class CheckedProjectBuilder {
     }
 
     /**
-     * STDLIB/HOST declaration-entry exports (F2 derivation item 1): in
+     * HOST declaration-entry exports (F2 derivation item 1): in
      * declaration order from the declaration AST's
      * {@code ExportDeclaration} statements via the pinned TypeNode
      * grammar — a function export as the full sync/async function form
@@ -447,7 +445,7 @@ public final class CheckedProjectBuilder {
     }
 
     /**
-     * STDLIB/HOST declaration-entry classes (F2 derivation item 3): one
+     * HOST declaration-entry classes (F2 derivation item 3): one
      * {@link ClassInterface} per exported class declaration in
      * declaration order with {@code classId = @<moduleId>/<ClassName>},
      * fields from the {@code ClassField} records rendered via the pinned

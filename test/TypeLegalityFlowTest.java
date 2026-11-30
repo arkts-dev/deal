@@ -39,7 +39,7 @@ public final class TypeLegalityFlowTest {
                 deal.semantic.ReleaseConfiguration.releaseCapabilityRegistry());
             var compiler = new deal.module.CompilationOrchestrator(entry.toAbsolutePath(),
                 project.resolve("out"), false, false, false, false, backend, null,
-                List.of(project.toAbsolutePath()), Path.of("").toAbsolutePath(), null, invocation);
+                List.of(project.toAbsolutePath()), null, invocation);
             compiler.compile();
             if (compiler.semanticEmissionCount() != 0 || compiler.diagnostics().isEmpty()
                     || compiler.diagnostics().stream().anyMatch(e -> !e.code().equals("E3001")))
@@ -163,7 +163,7 @@ public final class TypeLegalityFlowTest {
             for (boolean hasClass : List.of(false, true)) {
                 Files.writeString(library, (hasClass ? "class Unused{x:number;}" : "") + "export function f():void{}");
                 var compiler = new deal.module.CompilationOrchestrator(entry, project.resolve("out"),
-                    false, false, false, false, backend, null, List.of(project.resolve("src")), Path.of("").toAbsolutePath());
+                    false, false, false, false, backend, null, List.of(project.resolve("src")));
                 boolean compiled = compiler.compile();
                 if (compiled == hasClass || hasClass && compiler.diagnostics().stream().noneMatch(d -> d.code().equals("E2010")))
                     throw new AssertionError(backend + " class identity admission: " + compiler.diagnostics());
@@ -213,8 +213,7 @@ public final class TypeLegalityFlowTest {
             deal.semantic.ReleaseConfiguration.CURRENT_RELEASE_STATE,
             deal.semantic.ReleaseConfiguration.releaseCapabilityRegistry());
         var compiler = new deal.module.CompilationOrchestrator(entry, root.resolve("mutated"),
-            false, false, false, false, Backend.JS, null, List.of(entry.getParent()),
-            Path.of("").toAbsolutePath(), null, invocation);
+            false, false, false, false, Backend.JS, null, List.of(entry.getParent()), null, invocation);
         if (!compiler.compile()) throw new AssertionError(compiler.diagnostics());
         var project = compiler.producedProject();
         for (var unit : project.modules().values()) {
@@ -499,8 +498,7 @@ public final class TypeLegalityFlowTest {
             deal.semantic.ReleaseConfiguration.CURRENT_RELEASE_STATE,
             deal.semantic.ReleaseConfiguration.releaseCapabilityRegistry());
         var compiler = new deal.module.CompilationOrchestrator(entry, root.resolve("oracle"),
-            false, false, false, false, Backend.JS, null, List.of(entry.getParent()),
-            Path.of("").toAbsolutePath(), null, invocation);
+            false, false, false, false, Backend.JS, null, List.of(entry.getParent()), null, invocation);
         if (!compiler.compile()) throw new AssertionError(compiler.diagnostics());
         var project = compiler.producedProject();
         var parsed = deal.semantic.ir.ContractSnapshotCanonicalizer.parseProject(
@@ -676,8 +674,7 @@ public final class TypeLegalityFlowTest {
             deal.semantic.ReleaseConfiguration.CURRENT_RELEASE_STATE,
             deal.semantic.ReleaseConfiguration.releaseCapabilityRegistry());
         var compiler = new deal.module.CompilationOrchestrator(entry, root.resolve("oracle"),
-            false, false, false, false, Backend.JS, null, List.of(entry.getParent()),
-            Path.of("").toAbsolutePath(), null, invocation);
+            false, false, false, false, Backend.JS, null, List.of(entry.getParent()), null, invocation);
         if (!compiler.compile()) throw new AssertionError(compiler.diagnostics());
         var project = compiler.producedProject();
         var parsed = deal.semantic.ir.ContractSnapshotCanonicalizer.parseProject(

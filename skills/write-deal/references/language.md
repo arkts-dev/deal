@@ -171,15 +171,6 @@ prefixes and Infinity work. Number.isFinite/isNaN accept unknown without coercio
 narrowing. Date.now() returns epoch milliseconds. console.log/error take strings.
 Builtins need no imports, require direct calls and cannot be shadowed.
 
-## Standard library declarations
-
-```deal
-// std/table
-export function keys(t: Record<string, unknown>): string[];
-```
-
-Use declared, implemented APIs; do not invent host methods.
-
 ## Error handling
 
 Contextually construct Error with required string name/message fields, then throw.

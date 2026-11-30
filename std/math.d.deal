@@ -1,5 +1,0 @@
-// DEAL Standard Library: std/math (declaration)
-export function floor(x: number): number;
-export function ceil(x: number): number;
-export function sqrt(x: number): number;
-export function absNumber(x: number): number;

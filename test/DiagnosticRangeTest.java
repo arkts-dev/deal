@@ -31,7 +31,6 @@ import deal.lexer.Token;
 import deal.module.CompilationOrchestrator;
 import deal.module.ExportExtractor;
 import deal.module.ModuleShapeValidator;
-import deal.module.StdlibModuleResolver;
 import deal.parser.ParseResult;
 import deal.parser.Parser;
 import deal.source.JsonRangeLexer;
@@ -1565,7 +1564,7 @@ public class DiagnosticRangeTest {
             boolean accepted) throws Exception {
         var compiler = new CompilationOrchestrator(entry.toAbsolutePath(), output, false,
             false, false, deal.codegen.Backend.JS, null,
-            List.of(entry.getParent().toAbsolutePath()), null);
+            List.of(entry.getParent().toAbsolutePath()));
         PrintStream previousErr = System.err, previousOut = System.out;
         try (var captured = new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8)) {
             System.setErr(captured);
@@ -1634,7 +1633,7 @@ public class DiagnosticRangeTest {
             String original = "// 😀\r\nexport function main():void{let text:string=1;}";
             Files.writeString(entry, original);
             var orchestrator = new CompilationOrchestrator(entry.toAbsolutePath(), tmp.resolve("out"), false, null,
-                    List.of(tmp.toAbsolutePath()), null);
+                    List.of(tmp.toAbsolutePath()));
             PrintStream previous = System.err;
             try {
                 System.setErr(new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8));
@@ -2140,7 +2139,7 @@ public class DiagnosticRangeTest {
             Files.writeString(commentedEntry, commented);
             CompilationOrchestrator e2010Orch = new CompilationOrchestrator(
                 commentedEntry.toAbsolutePath(), tmp.resolve("build/e2010"),
-                false, null, moduleRoots, null);
+                false, null, moduleRoots);
             boolean ps1Failed;
             PrintStream originalErr = System.err;
             try {
@@ -2179,7 +2178,7 @@ public class DiagnosticRangeTest {
             Files.writeString(badMainEntry, badMain);
             CompilationOrchestrator e2011Orch = new CompilationOrchestrator(
                 badMainEntry.toAbsolutePath(), tmp.resolve("build/e2011"),
-                false, null, moduleRoots, null);
+                false, null, moduleRoots);
             boolean ps2Failed;
             try {
                 System.setErr(new PrintStream(new ByteArrayOutputStream(), true,
@@ -2214,7 +2213,7 @@ public class DiagnosticRangeTest {
             Files.writeString(emptyEntry, "");
             CompilationOrchestrator emptyOrch = new CompilationOrchestrator(
                 emptyEntry.toAbsolutePath(), tmp.resolve("build/ps_empty"),
-                false, null, moduleRoots, null);
+                false, null, moduleRoots);
             boolean ps3Failed;
             try {
                 System.setErr(new PrintStream(new ByteArrayOutputStream(), true,
@@ -2249,7 +2248,7 @@ public class DiagnosticRangeTest {
             Files.writeString(wsEntry, " \t\n");
             CompilationOrchestrator wsOrch = new CompilationOrchestrator(
                 wsEntry.toAbsolutePath(), tmp.resolve("build/ps_ws"),
-                false, null, moduleRoots, null);
+                false, null, moduleRoots);
             boolean ps4Failed;
             try {
                 System.setErr(new PrintStream(new ByteArrayOutputStream(), true,
@@ -2812,8 +2811,7 @@ public class DiagnosticRangeTest {
 
     /**
      * The corpus module resolver of the profile-aware frontend drives:
-     * the spec-listed stdlib exports, the corpus C FFI declaration
-     * modules, and the relative companion modules parsed from the
+     * the corpus C FFI declaration modules and relative companions parsed from the
      * discovered corpus. The resolution surface the removed corpus
      * dispatcher's frontend phase used is realized here so the surviving
      * registered suite owns the drive; every unresolved module stays a
@@ -2823,7 +2821,6 @@ public class DiagnosticRangeTest {
         private final String fixtureCorpusPath;
         private final Path conformanceRoot;
         private final Map<String, CorpusDiscovery.Fixture> corpusByPath;
-        private final Map<String, Map<String, Type>> stdlibExports;
         private final List<CompilerDiagnostic> ffiDiagnostics =
             new ArrayList<>();
 
@@ -2833,8 +2830,6 @@ public class DiagnosticRangeTest {
             this.conformanceRoot = conformanceRoot.toAbsolutePath()
                 .normalize();
             this.corpusByPath = corpusByPath;
-            this.stdlibExports = StdlibModuleResolver.stdlibExports(
-                Path.of("std").toAbsolutePath().normalize().toString());
         }
 
         /** The FFI declaration-validation errors collected so far. */
@@ -2846,15 +2841,8 @@ public class DiagnosticRangeTest {
         public Map<String, Type> resolveModule(String modulePath,
                 String importingModule, Set<String> modulesInProgress)
                 throws ModuleNotFoundException {
-            if (stdlibExports.containsKey(modulePath)) {
-                return stdlibExports.get(modulePath);
-            }
-            if (modulePath.startsWith("std/") && !modulePath.startsWith("./")
-                    && !modulePath.startsWith("../")) {
-                throw new ModuleNotFoundException(
-                    "Module not found: '" + modulePath
-                    + "' is not a spec-listed stdlib module");
-            }
+
+
 
             String resolved = CorpusDiscovery.resolveRelativeImport(
                 fixtureCorpusPath, modulePath, conformanceRoot);

@@ -18,7 +18,7 @@ Read the relevant rules and example before writing:
 | Dynamic data | [tables](references/language.md#tables) | [data](examples/src/data.deal) |
 | Mutation | [arrays](references/language.md#arrays) | [buffers](examples/src/buffers.deal) |
 | Serialization | [JSON](references/language.md#json) | [settings](examples/serialization/settings.deal), [caller](examples/serialization/main.deal) |
-| String processing | [stdlib](references/language.md#standard-library-declarations) | [strings](examples/src/strings.deal) |
+| String processing | [builtins](references/language.md#builtin-calls) | [strings](examples/src/strings.deal) |
 | Project wiring | [modules](references/language.md#modules) | [manifest](examples/deal.json), [entry](examples/src/main.deal) |
 | Async host calls | [async](references/language.md#asyncawait), [host ABI](references/language.md#host-abi-and-interoperability) | [host binding](examples/host/store.d.deal), [client](examples/host/client.deal) |
 

@@ -58,14 +58,14 @@ import java.util.stream.Stream;
  * pins, the js-backend-runtime Verification 1-9 node semantic cases, and
  * the orchestrator-level seam/deployment pins — {@code Backend.JS}
  * selection, {@code deal.json} {@code "backend": "js"} acceptance, the
- * default {@code build/js} output, the runtime/stdlib deployment copies,
+ * default {@code build/js} output, the runtime deployment copies,
  * and no-partial-artifact on rejection.
  *
  * <p>Emission and rejection pins inspect generated CommonJS source
  * without executing Node on every case (the {@link JvmBackendTest}
  * pattern); the bounded node semantic cases execute the real
  * frontend → public compilation → node chain through the deployed
- * {@code deal/runtime.js} and {@code std/*.js} artifacts with the
+ * {@code deal/runtime.js} resources with the
  * generated-artifact runner ({@link StubModuleResolver#buildJsRunner}),
  * which auto-invokes zero-arity exports in declaration order, prints
  * non-null results, awaits thenables, and maps uncaught errors to the
@@ -86,7 +86,7 @@ public class JsBackendTest {
             Path host = root.resolve("host");
             Files.createDirectories(host);
             Files.writeString(host.resolve("probe.d.deal"), "export function f(v:unknown[]):void;");
-            String imports = "import * as output from \"std/console\";"
+            String imports = ""
                 + "import * as host from \"host/probe\";";
             String[] mutations = {
                 "Object.defineProperty(v,\"0\",{value:9,writable:true,enumerable:true,configurable:true});",
@@ -98,7 +98,7 @@ public class JsBackendTest {
                         ? "let r:Record<string,unknown>=JSON.parse(\"{\\\"a\\\":[1,2]}\");let a=r.a as unknown[];"
                         : "let a:unknown[]=[1,2];";
                     String assertion = operation == 1 ? ""
-                        : "if((a[0] as number)!==9){throw {name:\"TEST\",message:\"stale projection\"};}output.log(\"LIVE\");";
+                        : "if((a[0] as number)!==9){throw {name:\"TEST\",message:\"stale projection\"};}console.log(\"LIVE\");";
                     Files.writeString(host.resolve("probe.js"), "module.exports={f:v=>{" + mutations[operation] + "}};");
                     CompositionProductionTest.execute(imports + "export function main():void{" + array
                         + "host.f(a);" + assertion + "return ;}",
@@ -139,7 +139,7 @@ public class JsBackendTest {
                     let alias:unknown[]=a;
                     host.f(a);
                     if(a!==alias || alias.length!==1 || (alias[0] as number)!==9){throw {name:"TEST",message:"retry lost live storage"};}
-                    output.log("LIVE");return ;
+                    console.log("LIVE");return ;
                 }
                 """, "LIVE\n", root.resolve("reject-repair-retry-" + parsed), host, List.of(Backend.JS));
                 check(true, "native JS rejected reflection preserves live storage and permits retry: parsed=" + parsed);
@@ -164,7 +164,7 @@ public class JsBackendTest {
                 CompositionProductionTest.execute(imports + "export function main():void{" + arrays + """
                     host.f(a);
                     if((a[0] as unknown[])!==child || (a[1] as unknown[])!==child || (child[0] as number)!==9){throw {name:"TEST",message:"nested alias lost storage"};}
-                    output.log("LIVE");return ;
+                    console.log("LIVE");return ;
                 }
                 """, "LIVE\n", root.resolve("nested-reflection-" + parsed), host, List.of(Backend.JS));
                 check(true, "nested native JS descriptors preserve projected aliases: parsed=" + parsed);
@@ -462,7 +462,7 @@ public class JsBackendTest {
             ? null : resolvedExternals;
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(
             moduleRoot.resolve(entry), output, false, false, false, Backend.JS,
-            externalsOrNull, List.of(moduleRoot), null);
+            externalsOrNull, List.of(moduleRoot));
         boolean success;
         try {
             success = orchestrator.compile();
@@ -609,7 +609,7 @@ public class JsBackendTest {
     private record NodeResult(String output, int exitCode) {}
 
     /**
-     * Deploys one compiled subject artifact plus the runtime/stdlib support
+     * Deploys one compiled subject artifact plus the runtime support
      * set into a fresh temp dir (the conformance adapter's deployment shape:
      * {@link StubModuleResolver#deployJsSupport}).
      */
@@ -646,7 +646,7 @@ public class JsBackendTest {
 
     /**
      * Deploys every artifact of one multi-module compilation plus the
-     * runtime/stdlib support into a fresh temp dir and runs the named entry
+     * runtime support into a fresh temp dir and runs the named entry
      * artifact under node (the same-identity sibling control needs the
      * sibling's own artifact beside the entry).
      */
@@ -657,7 +657,7 @@ public class JsBackendTest {
             for (Map.Entry<String, String> entry
                     : compiled.artifacts().entrySet()) {
                 String relative = entry.getKey();
-                if (relative.startsWith("deal/") || relative.startsWith("std/")) {
+                if (relative.startsWith("deal/")) {
                     continue; // the deployed support set below owns those.
                 }
                 Path file = dir.resolve(relative);
@@ -867,7 +867,7 @@ public class JsBackendTest {
         System.out.println("-- Node: the v1.2 published arity-extension"
             + " subject through $rt.invokeAsyncExport --");
         ProductionNodeRun run = runProductionInvokerNode("""
-            import * as c from "std/console";
+
 
             export function main(): void { return ; }
 
@@ -882,7 +882,7 @@ public class JsBackendTest {
               }
               const twice = async (x: number): Promise<number> => x * 2;
               const block = async (): Promise<number> => { return await twice(4); };
-              const quiet = async (): Promise<void> => c.log("async-extended-argument-order");
+              const quiet = async (): Promise<void> => console.log("async-extended-argument-order");
               if ((await block()) !== 8) { throw {name:"TEST", message:"async arrow result"}; }
               await quiet();
               return null;
@@ -1326,7 +1326,7 @@ public class JsBackendTest {
 
     private static final String COMPANION_DIRECT_MAIN_SOURCE =
         String.join("\n",
-            "import * as c from \"std/console\";",
+            "",
             "import * as helper from \"./helper\";",
             "export function main(): void {return ;}",
             "export function run(): number {return helper.fail();}",
@@ -1676,7 +1676,7 @@ public class JsBackendTest {
         System.out.println("-- Module shape: root module --");
 
         JsEmission res = generate("""
-            import * as output from "std/console";
+
             function helper(x: number): number { return x; }
             export function test(): number { return helper(1); }
             """, "shape-root", "main", Map.of(), false);
@@ -1699,8 +1699,7 @@ public class JsBackendTest {
             "the builtin Error$new stays module-private (never exported)");
         check(!js.contains("$ErrorDefaults"),
             "the builtin Error defaults thunk stays module-private");
-        check(js.contains("$require(\"./std/console\")"),
-            "spec-stdlib import binds through the relative require");
+
         check(js.contains("$rt.function(\"()->number\"")
                 && js.contains("= $rt.undefined;"),
             "the module function's binding is a predeclared generated cell");
@@ -1715,15 +1714,14 @@ public class JsBackendTest {
         System.out.println("-- Module shape: nested relative requires --");
 
         JsEmission nested = generate("""
-            import * as strings from "std/string";
-            export function test(): number { return strings.length("x"); }
+
+            export function test(): number { return ("x").length; }
             """, "shape-nested", "app.main", Map.of(), false);
         check(nested != null && !nested.hasErrors(), "nested codegen clean");
         if (nested == null || nested.hasErrors()) return;
         check(nested.source().contains("const $rt = $require(\"../deal/runtime\");"),
             "app/main.js requires ../deal/runtime");
-        check(nested.source().contains("$require(\"../std/string\")"),
-            "nested module requires ../std/string");
+
 
         JsEmission deep = generate("""
             export function test(): number { return 1; }
@@ -1977,7 +1975,7 @@ public class JsBackendTest {
             "the contextual runtime operation carries the exact target and parse origin: " + js);
         check(js.contains("$rt.function(\"(@Main/Main.deal/U)->string\""),
             "the ordinary encode wrapper retains its nominal input signature");
-        check(js.contains("$rt.jsonStringifyText(") && !js.contains("$require(\"./std/json\")"),
+        check(js.contains("$rt.jsonStringifyText("),
             "builtin encoding invokes the runtime algorithm without a callable module");
         check(js.contains("[{ name: \"name\", descriptor: \"string\", optional: false }, "
                 + "{ name: \"nick\", descriptor: \"?string\", optional: true }, "
@@ -2081,20 +2079,20 @@ public class JsBackendTest {
             """);
         writeFile("xjson_proj/src/xjson_main.deal", """
             import * as B from "./lib_b";
-            import * as output from "std/console";
+
             export function main(): void {
               let w: B.Wrap = B.make(7);
               let json: string = JSON.stringify(w) as string;
               let w2: B.Wrap | null = JSON.parse(json);
               if (w2 === null) {
-                output.log("xmod-jsonable-null");
+                console.log("xmod-jsonable-null");
                 return ;
               } else {
                 if ((w2 as B.Wrap) === w || w2.inner === w.inner || w2.children === w.children
-                    || w2.children[0] === w.children[0]) { output.log("xmod-jsonable-alias-mismatch"); return ; }
-                if (w2.inner.v !== 7) { output.log("xmod-jsonable-inner-mismatch"); return ; }
-                if (w2.children[0].v !== 8) { output.log("xmod-jsonable-array-mismatch"); return ; }
-                output.log("xmod-jsonable-ok");
+                    || w2.children[0] === w.children[0]) { console.log("xmod-jsonable-alias-mismatch"); return ; }
+                if (w2.inner.v !== 7) { console.log("xmod-jsonable-inner-mismatch"); return ; }
+                if (w2.children[0].v !== 8) { console.log("xmod-jsonable-array-mismatch"); return ; }
+                console.log("xmod-jsonable-ok");
                 return ;
               }
             }
@@ -2111,8 +2109,7 @@ public class JsBackendTest {
         // / testDealJsonBackendAcceptance).
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(
             entryFile, outputDir, false, false, false, Backend.JS,
-            (Map<String, String>) null, roots,
-            Path.of(".").toAbsolutePath().normalize());
+            (Map<String, String>) null, roots);
         boolean success = orchestrator.compile();
         check(success, "cross-module jsonable project compiles: "
             + orchestrator.diagnostics());
@@ -2457,9 +2454,9 @@ public class JsBackendTest {
         System.out.println("-- Source-location arguments on number checks and calls --");
 
         JsEmission res = generate("""
-            import * as math from "std/math";
+
             export function test(): number {
-              let y: number = math.sqrt(3.0);
+              let y: number = Math.sqrt(3.0);
               return y;
             }
             """, "loc");
@@ -3005,7 +3002,7 @@ public class JsBackendTest {
             "host/cfg", "../bindings/cfg.d.deal");
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(
             entryFile, outputDir, false, false, false, Backend.JS,
-            externals, roots, Path.of(".").toAbsolutePath().normalize());
+            externals, roots);
         boolean success = orchestrator.compile();
         check(success, "the host-ABI project compiles (the E6000 arm "
             + "retired): " + orchestrator.diagnostics());
@@ -3334,7 +3331,7 @@ public class JsBackendTest {
             "host/echo", "../bindings/echo.d.deal");
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(
             entryFile, outputDir, false, false, false, Backend.JS,
-            externals, roots, Path.of(".").toAbsolutePath().normalize());
+            externals, roots);
         boolean success = orchestrator.compile();
         check(success, "the occurrence project compiles: "
             + orchestrator.diagnostics());
@@ -3431,8 +3428,7 @@ public class JsBackendTest {
         CompilationOrchestrator ordOrchestrator = new CompilationOrchestrator(
             ordEntry, ordOut, false, false, false, Backend.JS,
             Map.of("host/ord", "../bindings/ord.d.deal"),
-            List.of(tmpDir.resolve("ord_proj/src").toAbsolutePath()),
-            Path.of(".").toAbsolutePath().normalize());
+            List.of(tmpDir.resolve("ord_proj/src").toAbsolutePath()));
         check(ordOrchestrator.compile(),
             "the declared-order project compiles: "
                 + ordOrchestrator.diagnostics());
@@ -3557,8 +3553,7 @@ public class JsBackendTest {
             System.setErr(new PrintStream(captured, true, StandardCharsets.UTF_8));
             CompilationOrchestrator orchestrator = new CompilationOrchestrator(
                 entryFile, outputDir, false, false, true, Backend.JS,
-                null, roots,
-                Path.of(".").toAbsolutePath().normalize());
+                null, roots);
             boolean success = orchestrator.compile();
             check(success, "explicit --source-map still compiles");
         } finally {
@@ -3597,8 +3592,7 @@ public class JsBackendTest {
             System.setErr(new PrintStream(captured2, true, StandardCharsets.UTF_8));
             CompilationOrchestrator orchestrator = new CompilationOrchestrator(
                 entryFile, outputDir2, false, false, false, Backend.JS,
-                null, roots,
-                Path.of(".").toAbsolutePath().normalize());
+                null, roots);
             boolean success = orchestrator.compile();
             check(success, "no --source-map compiles");
         } finally {
@@ -3716,8 +3710,7 @@ public class JsBackendTest {
 
         CompilationOrchestrator active = new CompilationOrchestrator(
             entryFile, outputDir, false, false, false, false, Backend.JS,
-            (Map<String, String>) null, roots,
-            Path.of(".").toAbsolutePath().normalize(), null,
+            (Map<String, String>) null, roots, null,
             invocation);
         boolean activeOk = active.compile();
         check(activeOk, "JS orchestrator compile succeeds: "
@@ -3745,8 +3738,7 @@ public class JsBackendTest {
         Path defaultOutputDir = tmpDir.resolve("js_int32_proj/build/js_default");
         CompilationOrchestrator defaultOrchestrator = new CompilationOrchestrator(
             entryFile, defaultOutputDir, false, false, false, Backend.JS,
-            (Map<String, String>) null, roots,
-            Path.of(".").toAbsolutePath().normalize());
+            (Map<String, String>) null, roots);
         boolean defaultOk = defaultOrchestrator.compile();
         check(defaultOk, "default JS orchestrator compile succeeds: "
             + defaultOrchestrator.diagnostics());
@@ -4168,8 +4160,7 @@ public class JsBackendTest {
         // testCli*/testDealJson acceptance tests).
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(
             entryFile, outputDir, false, false, false, Backend.JS,
-            (Map<String, String>) null, roots,
-            Path.of(".").toAbsolutePath().normalize());
+            (Map<String, String>) null, roots);
         boolean success = orchestrator.compile();
         check(success, "[number] closure cross-module project compiles: "
             + orchestrator.diagnostics());
@@ -4391,14 +4382,14 @@ public class JsBackendTest {
         System.out.println("-- Node: UTF-16 units and code-point iteration --");
 
         NodeResult run = runDealNode("""
-            import * as strings from "std/string";
+
             export function test(): number {
               let s: string = "𝒜B";
               let n: number = 0;
               for (let c of s) { n = n + 1; }
-              let len: number = strings.length(s);
-              let sub: string = strings.substring(s, 0, 2);
-              let parts: string[] = strings.split(s, "");
+              let len: number = (s).length;
+              let sub: string = (s).substring( 0, 2);
+              let parts: string[] = (s).split( "");
               if (n === 2 && len === 3 && sub === "𝒜" && parts.length === 3
                   && parts[0] + parts[1] === "𝒜" && parts[2] === "B") {
                 if ("B" < "𝒜" && "𝒜" > "B") { return 1; }
@@ -5182,7 +5173,7 @@ public class JsBackendTest {
     }
 
     /**
-     * The decoded-array carrier end to end (ISSUE-0827): a std/json
+     * The decoded-array carrier end to end (ISSUE-0827): a JSON
      * decoded JSON array crossing an array boundary behaves as its
      * declared DEAL array on the production JS lane — element reads, the
      * length read (empty and non-empty), an in-place element write
@@ -5247,7 +5238,7 @@ public class JsBackendTest {
     /**
      * The @jsonable class-walk serializer and the decoded-array carrier
      * (the ISSUE-0827 review's blocking finding): a decoded JSON array
-     * (the std/json array-marked Map) stored in a declared array field
+     * (the JSON array-marked Map) stored in a declared array field
      * through the checker-admitted dynamic table read — the carrier
      * {@code $rt.checkArray} returns unchanged — serializes as its
      * declared DEAL array. The walk reads the length and every element
@@ -5356,7 +5347,7 @@ public class JsBackendTest {
      *       variant on the slot (__numKey), so a decoded number-variant
      *       slot rewritten with an int expression encodes as the int and a
      *       number-typed write spells the canonical decimal text — through
-     *       both the @jsonable class walk and the std/json walk;</li>
+     *       both the @jsonable class walk and the generic JSON walk;</li>
      *   <li>the element read materializes the slot's recorded variant (the
      *       __readVar rule) so a value leaving the decoded graph keeps its
      *       own classification at the following boundary and encode
@@ -5699,12 +5690,12 @@ public class JsBackendTest {
     /**
      * The host-parameter projection is carrier-complete (the ISSUE-0828
      * review finding): a declared host parameter hands the host the
-     * declared DEAL value, never an internal std/json decode carrier.
+     * declared DEAL value, never an internal JSON decode carrier.
      * Driven through the production frontend -> public production compilation ->
      * deployed runtime chain under node, over the rest_join-style host
      * boundary:
      * <ul>
-     *   <li>a {@code string[]} obtained from {@code std/json.parse} object
+     *   <li>a {@code string[]} obtained from {@code JSON.parse} object
      *       content arrives as a native Array — the pre-fix projection
      *       passed the array-marked Map and the host's {@code parts.join}
      *       threw;</li>
@@ -6210,7 +6201,7 @@ public class JsBackendTest {
 
 
         NodeResult run = runDealNode("""
-            import * as output from "std/console";
+
             function applyInt(f: (x: number) => number, v: number): number { return f(v); }
             function applyNumber(f: (x: number) => number, v: number): number { return f(v); }
             function int(x: number): number { return x; }
@@ -6222,7 +6213,7 @@ public class JsBackendTest {
               let nb: number = applyNumber(number, 7);
               let wide: (x: number, y: number) => number = number;
               let c: number = wide(9.0, 1.0);
-              let g: (x: string) => void = output.log;
+              let g: (x: string) => void = function(x:string):void { console.log(x); };
               g("intrinsic-console-value");
               if (a === 3 && b === 4 && nb === 7.0 && c === 9) { return 1; }
               return 0;
@@ -6253,7 +6244,7 @@ public class JsBackendTest {
                 + "printing: " + ok.output());
 
         NodeResult bad = runDealNode("""
-            import * as math from "std/math";
+
             async function bomb(): Promise<number> { let xs: number[] = []; return xs[0]; }
             export async function test(): Promise<number> { return await bomb(); }
             """, "async-err");
@@ -6349,7 +6340,7 @@ public class JsBackendTest {
 
         // DEAL-error signal with the exact source location of the failing call.
         NodeResult rejected = runInvokerNode("""
-            import * as math from "std/math";
+
             async function bomb(): Promise<number> {
               let xs: number[] = []; return xs[0];
             }
@@ -6435,9 +6426,9 @@ public class JsBackendTest {
               "backend": "js"
             }""");
         writeFile("js_proj/src/orch_main.deal", """
-            import * as output from "std/console";
+
             export function main(): void {
-              output.log("js-orchestrator-main");
+              console.log("js-orchestrator-main");
               return ;
             }
             function add(a: number, b: number): number { return a + b; }
@@ -6449,14 +6440,13 @@ public class JsBackendTest {
         List<Path> roots = List.of(tmpDir.resolve("js_proj/src").toAbsolutePath());
 
         // Test-only isolated-phase orchestrator path drives Backend.JS
-        // directly with the legacy roots/stdlib inputs (the production
+        // directly with explicit module roots (the production
         // manifest/CLI path is pinned separately by
         // testCliBackendFlagJsDefaultOutput / testCliDefaultOutputBuildJs
         // / testDealJsonBackendAcceptance).
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(
             entryFile, outputDir, false, false, false, Backend.JS,
-            (Map<String, String>) null, roots,
-            Path.of(".").toAbsolutePath().normalize());
+            (Map<String, String>) null, roots);
         boolean success = orchestrator.compile();
         check(success, "JS orchestrator compile succeeds: "
             + orchestrator.diagnostics());
@@ -6466,11 +6456,7 @@ public class JsBackendTest {
         check(Files.exists(artifact), "orchestrator wrote orch_main.js");
         check(Files.exists(outputDir.resolve("deal/runtime.js")),
             "orchestrator deployed deal/runtime.js");
-        for (String stdlibModule : List.of("console", "string", "table",
-                "math", "time")) {
-            check(Files.exists(outputDir.resolve("std/" + stdlibModule + ".js")),
-                "orchestrator deployed std/" + stdlibModule + ".js");
-        }
+
         check(!Files.exists(outputDir.resolve("orch_main.lua")),
             "no .lua artifact in JS mode");
         check(!Files.exists(outputDir.resolve("deal/runtime.lua")),
@@ -6496,9 +6482,9 @@ public class JsBackendTest {
                         + "\\.\\$f\\(.*"),
                     "the shim invokes the entry's published main wrapper");
             }
-            check(js.contains("[\"log\"].$f(")
+            check(js.contains("console.log(")
                     && js.contains("\"js-orchestrator-main\""),
-                "the console.log call emits through the stdlib member wrapper");
+                "console.log renders the builtin operation");
         }
 
         // The deployed project runs under the real node binary: the entry
@@ -6526,9 +6512,9 @@ public class JsBackendTest {
             "export function tag(): string { return \"nested-module-ok\"; }");
         writeFile("nest_proj/src/app/main.deal", """
             import * as lib from "./lib";
-            import * as output from "std/console";
+
             export function main(): void {
-              output.log(lib.tag());
+              console.log(lib.tag());
               return ;
             }
             """);
@@ -6540,8 +6526,7 @@ public class JsBackendTest {
         // manifest/CLI path is pinned separately).
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(
             entryFile, outputDir, false, false, false, Backend.JS,
-            (Map<String, String>) null, roots,
-            Path.of(".").toAbsolutePath().normalize());
+            (Map<String, String>) null, roots);
         boolean success = orchestrator.compile();
         check(success, "nested JS orchestrator compile succeeds: "
             + orchestrator.diagnostics());
@@ -6743,7 +6728,7 @@ public class JsBackendTest {
      * artifact's entry shim prints "pick ok" and exits 0.
      */
     private static final String ELSE_IF_REPRODUCER = """
-        import * as output from "std/console";
+
         function pick(n: number): number {
           let r: number = 0;
           if (n === 1) { r = 10; }
@@ -6751,7 +6736,7 @@ public class JsBackendTest {
           return r;
         }
         export function main(): void {
-          if (pick(2) === 20) { output.log("pick ok"); }
+          if (pick(2) === 20) { console.log("pick ok"); }
           return ;
         }
         """;
@@ -6905,9 +6890,7 @@ public class JsBackendTest {
     }
 
     /**
-     * The orchestrator deploys deal/runtime.js and the five spec
-     * std/*.js modules (including std/console.js) next to the emitted
-     * artifacts.
+     * The orchestrator deploys deal/runtime.js next to the emitted artifacts.
      */
     private static void testOrchestratorDeploymentCopies() throws Exception {
         Path projectDir = null;
@@ -6919,9 +6902,9 @@ public class JsBackendTest {
                 StandardCharsets.UTF_8);
             Path entry = projectDir.resolve("main.deal");
             Files.writeString(entry,
-                "import * as c from \"std/console\";\n"
+                "\n"
                     + "export function main(): void {\n"
-                    + "  c.log(\"deploy\");\n"
+                    + "  console.log(\"deploy\");\n"
                     + "  return ;\n"
                     + "}\n",
                 StandardCharsets.UTF_8);
@@ -6955,12 +6938,7 @@ public class JsBackendTest {
             check(Files.isRegularFile(
                     outputRoot.resolve("deal/runtime.js")),
                 "deal/runtime.js is deployed to the output");
-            for (String module : List.of("console", "string", "table",
-                    "math", "time")) {
-                check(Files.isRegularFile(outputRoot.resolve(
-                        "std/" + module + ".js")),
-                    "std/" + module + ".js is deployed to the output");
-            }
+
         } finally {
             deleteDir(projectDir);
         }

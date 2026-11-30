@@ -2,9 +2,9 @@
 // Tests calls to standard library functions.
 // Requires the test harness to register stdlib module exports.
 
-import * as S from "std/string";
+
 
 function main(): null {
-    let len: number = S.length("hello");
+    let len: number = ("hello").length;
     return null;
 }

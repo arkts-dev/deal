@@ -3,9 +3,9 @@
 Keep build/test/launch/package workflows reproducible. Quote paths, fail fast and
 avoid checkout assumptions. Distribution scripts stay outside the development gate.
 
-- Package matched runtime/stdlib resources, including internal deal/json.lua and
-  the byte-identical closed C11 set. Callable modules: console/string/table/math/time,
-  never std/json. Verify outside the checkout on every backend with real executions
+- Package matched runtime resources, including internal deal/json.lua and
+  the byte-identical closed C11 set. Compile production classes with Java 21.
+  Verify outside the checkout on every backend with real executions
   and missing/mismatched-resource negatives.
 - `generate-unicode-case.py` checks pinned Unicode 17.0 input hashes and regenerates
   backend-local mappings/context properties with license notices. Ship unicode_case.h.

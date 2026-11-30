@@ -428,7 +428,7 @@ public class BodyInvocationIdentityTest {
         }
         CheckedProjectBuildResult built = CheckedProjectBuilder.build(invocation(),
             CARRIER_MODULE, List.of(new ModuleFact(CARRIER_SOURCE_ID, CARRIER_MODULE,
-                false, false, slice.program(), Map.of(), slice.symbols(),
+                false, slice.program(), Map.of(), slice.symbols(),
                 slice.checks(), List.of())));
         check(built != null && !built.hasErrors() && built.input() != null,
             "the carrier-slice checked project builds cleanly: "
@@ -488,8 +488,7 @@ public class BodyInvocationIdentityTest {
             @Override
             public Map<String, Type> resolveModule(String modulePath, String importingModule,
                     Set<String> modulesInProgress) throws ModuleNotFoundException {
-                var exports = deal.module.StdlibModuleResolver.stdlibExports(
-                    Path.of("std").toAbsolutePath().toString());
+                var exports = Map.<String, Map<String, Type>>of();
                 if (!exports.containsKey(modulePath)) {
                     throw new ModuleNotFoundException("Module not found: " + modulePath);
                 }
@@ -1223,8 +1222,7 @@ public class BodyInvocationIdentityTest {
         Path output = proj.resolve("out").toAbsolutePath();
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(
             entry, output, false, false, false, Backend.LUAJIT, Map.of(),
-            List.of(proj.resolve("src").toAbsolutePath()),
-            Path.of(".").toAbsolutePath().normalize());
+            List.of(proj.resolve("src").toAbsolutePath()));
         boolean compiled = orchestrator.compile();
         check(compiled, "the fixture compiles through the production pipeline: "
             + orchestrator.diagnostics());

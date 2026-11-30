@@ -26,16 +26,6 @@ public final class ModuleIdentityResolver {
     private ModuleIdentityResolver() {
     }
 
-    /**
-     * The five spec-listed stdlib module names, in pinned order (the
-     * authoritative filter of
-     * {@link StdlibModuleResolver#SPEC_STDLIB_MODULES}, bare names). The
-     * five pinned declaration files under a resolved stdlib surface are
-     * exactly {@code <surface>/<name>.d.deal} for these names.
-     */
-    public static final List<String> SPEC_STDLIB_MODULE_NAMES = List.of(
-        "console", "string", "table", "math", "time");
-
     // =========================================================================
     // The classification result
     // =========================================================================
@@ -54,15 +44,7 @@ public final class ModuleIdentityResolver {
          * (for a valid manifest: duplicate normalized roots, already E2010
          * at locate). No project identity is published.
          */
-        EQUAL_ROOT_TIE,
-        /**
-         * A source satisfies both the stdlib predicate (1) and the
-         * externals predicate (2) — the internal invariant-violation state
-         * that ProjectLocator step 4(b)'s stdlib-overlap rejection makes
-         * unreachable for every valid context. No module identity is
-         * published.
-         */
-        STDLIB_EXTERNAL_OVERLAP
+        EQUAL_ROOT_TIE
     }
 
     /**
@@ -116,21 +98,7 @@ public final class ModuleIdentityResolver {
 
         Path sourcePath = sourcePathOf(canonicalSourceUri);
 
-        // Fixed order: (1) stdlib, (2) externals. The predicates are
-        // mutually exclusive for every valid ProjectContext, so no
-        // runtime precedence exists; the both-match state is reported as
-        // an internal invariant violation instead of silently picking one.
-        boolean builtin = matchesStdlibFile(context, sourcePath);
         String externalKey = externalKeyOf(context, sourcePath);
-        if (builtin && externalKey != null) {
-            return new ModuleClassification(null, null,
-                Issue.STDLIB_EXTERNAL_OVERLAP);
-        }
-        if (builtin) {
-            return new ModuleClassification(
-                CanonicalModuleIdentity.BuiltinModule.INSTANCE, null,
-                Issue.NONE);
-        }
         if (externalKey != null) {
             return new ModuleClassification(
                 new CanonicalModuleIdentity.ExternalModule(externalKey), null,
@@ -203,37 +171,6 @@ public final class ModuleIdentityResolver {
         } catch (InvalidPathException e) {
             return null;
         }
-    }
-
-    /**
-     * The stdlib predicate (D6 (1)): the source path equals the canonical
-     * (fully symlink-resolved) path of one of the five spec-listed stdlib
-     * declaration files under the pinned surface. ProjectLocator
-     * publishes those canonical paths in
-     * {@code ProjectContext.stdlibDeclarationFiles()} (pinned module
-     * order; only existing regular fully-resolvable files are listed),
-     * so the comparison is canonical-file-keyed on both sides: a
-     * spec-listed file that is a symlink keeps its pinned
-     * {@code BuiltinModule} classification for its resolved target —
-     * exactly the canonical URI every import spelling of that file
-     * resolves to. Absent surface (empty list) → false. The classifier
-     * itself performs no filesystem access.
-     */
-    private static boolean matchesStdlibFile(ProjectContext context, Path sourcePath) {
-        if (sourcePath == null) {
-            return false;
-        }
-        List<String> pinnedFiles = context.stdlibDeclarationFiles();
-        if (pinnedFiles == null || pinnedFiles.isEmpty()) {
-            return false;
-        }
-        for (String pinnedFile : pinnedFiles) {
-            Path pinnedPath = pathOf(pinnedFile);
-            if (pinnedPath != null && sourcePath.equals(pinnedPath)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /**

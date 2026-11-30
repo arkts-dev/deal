@@ -291,7 +291,7 @@ public class CompositeTerminatorAnalysisTest {
             return null;
         }
         ModuleId module = new ModuleId("app");
-        ModuleFact fact = new ModuleFact(sourceId, module, false, false,
+        ModuleFact fact = new ModuleFact(sourceId, module, false,
             parse.program(), Map.of(), symbols, checks, List.of());
         CompilerInvocation invocation = productionInvocation();
         CheckedProjectBuildResult built = CheckedProjectBuilder.build(
@@ -1009,7 +1009,7 @@ public class CompositeTerminatorAnalysisTest {
     static void testTestlessForLetProductionArtifacts() throws Exception {
         System.out.println("-- the omitted-test for-let loop through the two "
             + "release-owned production lanes (the all-return shape) --");
-        String source = "import * as output from \"std/console\";\n\nexport function terminateForLetTestless(): null {\n  while (true) { {\n    output.log(\"testless-for-let-terminate\");\n    return null;\n  } }\n}\n\nexport function main(): void {\n  terminateForLetTestless();\n  return ;\n}\n";
+        String source = "\n\nexport function terminateForLetTestless(): null {\n  while (true) { {\n    console.log(\"testless-for-let-terminate\");\n    return null;\n  } }\n}\n\nexport function main(): void {\n  terminateForLetTestless();\n  return ;\n}\n";
         Path root = Files.createTempDirectory("testless-for-let-production-");
         try {
             writeFileIn(root, "src/main.deal", source);
@@ -1096,8 +1096,7 @@ public class CompositeTerminatorAnalysisTest {
             public Map<String, Type> resolveModule(String modulePath,
                     String importingModule, Set<String> modulesInProgress)
                     throws ModuleNotFoundException {
-                var exports = deal.module.StdlibModuleResolver
-                    .stdlibExports(Path.of("std").toAbsolutePath().toString());
+                var exports = Map.<String, Map<String, Type>>of();
                 if (!exports.containsKey(modulePath)) {
                     throw new ModuleNotFoundException("Module not found: "
                         + modulePath);
@@ -1121,7 +1120,7 @@ public class CompositeTerminatorAnalysisTest {
             parse.program());
         CheckedProjectBuildResult built = CheckedProjectBuilder.build(
             productionInvocation(), moduleId,
-            List.of(new ModuleFact(sourceId, moduleId, false, false,
+            List.of(new ModuleFact(sourceId, moduleId, false,
                 parse.program(), Map.of(), symbols, checks, List.of())));
         check(built != null && !built.hasErrors() && built.input() != null
                 && built.index() != null,
@@ -1792,8 +1791,7 @@ public class CompositeTerminatorAnalysisTest {
             Backend backend, CompilerInvocation invocation) throws Exception {
         CompilationOrchestrator orchestrator = new CompilationOrchestrator(
             entry.toAbsolutePath(), moduleRoot.getParent().resolve("out"), false,
-            false, false, false, backend, null, List.of(moduleRoot.toAbsolutePath()),
-            null, null, invocation);
+            false, false, false, backend, null, List.of(moduleRoot.toAbsolutePath()), null, invocation);
         compileQuietly(orchestrator);
         return orchestrator;
     }

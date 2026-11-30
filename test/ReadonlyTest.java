@@ -230,7 +230,7 @@ public final class ReadonlyTest {
                     var invocation=deal.semantic.CompilerProfileProvider.resolve(deal.semantic.ReleaseConfiguration.CURRENT_RELEASE_STATE,
                         deal.semantic.ReleaseConfiguration.releaseCapabilityRegistry());
                     var compiler=new deal.module.CompilationOrchestrator(entry,directory.resolve("out"),false,false,false,false,
-                        backend,null,List.of(directory),null,null,invocation);
+                        backend,null,List.of(directory),null,invocation);
                     if(compiler.compile() || compiler.semanticEmissionCount()!=0 || compiler.diagnostics().size()!=1
                             || !compiler.diagnostics().getFirst().code().equals("E3017") || Files.exists(directory.resolve("out")))
                         throw new AssertionError("readonly literal mutation "+backend+": "+compiler.diagnostics());
@@ -538,7 +538,7 @@ public final class ReadonlyTest {
             deal.semantic.ReleaseConfiguration.CURRENT_RELEASE_STATE,
             deal.semantic.ReleaseConfiguration.releaseCapabilityRegistry());
         var compiler = new deal.module.CompilationOrchestrator(entry, root.resolve("out"),
-            false,false,false,false,Backend.JS,null,List.of(root),null,null,invocation);
+            false,false,false,false,Backend.JS,null,List.of(root),null,invocation);
         if (!compiler.compile()) throw new AssertionError(compiler.diagnostics());
         var project = compiler.producedProject();
         var observedFields=new java.util.HashMap<String,String>();

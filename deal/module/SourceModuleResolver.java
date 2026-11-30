@@ -208,21 +208,7 @@ public final class SourceModuleResolver {
             return publishExternals(entry, importSpan);
         }
 
-        // The five-module filter: a bare std/... import outside the filter is
-        // E2003 before any search (the stdlib surface is the only std/
-        // source authority).
-        if (specifier.startsWith("std/")
-                && !StdlibModuleResolver.SPEC_STDLIB_MODULES.contains(specifier)) {
-            return searchFailure(e2003("Module not found: '" + specifier + "'. Not a spec-listed"
-                + " stdlib module (spec-listed: "
-                + String.join(", ", StdlibModuleResolver.SPEC_STDLIB_MODULES) + ")",
-                importSpan), specifier, true, List.of(), "module.stdlib-not-listed",
-                "spec-listed stdlib module", specifier);
-        }
-
-        // Rules 3+4: configured roots in manifest order, then the pinned
-        // stdlib surface. No CWD module fallback and no importer-relative
-        // fallback for bare lookup.
+        // Configured roots in manifest order; no importer-relative or CWD fallback.
         List<String> attempted = new ArrayList<>();
         for (ConfiguredModuleRoot root : context.configuredModuleRoots()) {
             Path base = safeResolve(root.absoluteNormalizedPath(), specifier);
@@ -235,76 +221,8 @@ public final class SourceModuleResolver {
                 return hit;
             }
         }
-        if (specifier.startsWith("std/")) {
-            return resolveStdlibSurface(specifier, importSpan, attempted);
-        }
         return searchFailure(e2003(notFoundMessage(specifier, attempted), importSpan), specifier, true,
             attempted, "module.search-exhausted", "readable module candidate", "no candidate found");
-    }
-
-    /**
-     * Rule 3 stdlib-surface lookup: exactly one pinned candidate,
-     * {@code <surface>/<module>.d.deal}. The generic four-candidate walk
-     * is deliberately not used under the surface — the five spec-listed
-     * files under the resolved surface are the only stdlib sources, so
-     * {@code S.deal}, {@code S/index.deal}, and {@code S/index.d.deal}
-     * are never consulted and can never satisfy a bare std import. The
-     * pinned candidate is fully symlink-resolved and verified regular +
-     * readable through T1's protected conversion ({@link
-     * ProtectedPathOps#canonicalizeExisting(String)}); a missing or
-     * unreadable pinned file is E2003 at the import span (a surface
-     * missing a spec-listed file — never a {@code RuntimeException}).
-     * The stdlib branch always concludes the bare search.
-     */
-    private ResolveResult resolveStdlibSurface(String specifier, Span importSpan, List<String> attempted) {
-        String surface = context.stdlibSurfacePath();
-        if (surface == null) {
-            return searchFailure(e2003("Module not found: '" + specifier + "'. The stdlib"
-                + " surface is absent (no project-local std/ directory and no"
-                + " language-distribution std/ directory)", importSpan), specifier, true, attempted,
-                "module.stdlib-surface-absent", "available stdlib surface", "absent surface");
-        }
-        String moduleName = specifier.substring("std/".length());
-        Path base = safeResolve(surface, moduleName);
-        if (base == null) {
-            return searchFailure(e2003("Module not found: '" + specifier + "'. The pinned"
-                + " stdlib candidate path cannot be materialized from surface '"
-                + surface + "'", importSpan), specifier, true, attempted,
-                "module.stdlib-path", "materializable pinned declaration path", "invalid path");
-        }
-        Path candidate = pinnedStdlibCandidate(base, moduleName);
-        attempted.add(candidate.toString());
-        if (!probeExists(candidate)) {
-            return searchFailure(e2003("Module not found: '" + specifier + "'. The stdlib"
-                + " surface is missing the spec-listed declaration file '"
-                + candidate + "'", importSpan), specifier, true, attempted,
-                "module.stdlib-declaration-missing", "spec-listed declaration file", "missing file");
-        }
-        ProtectedPathOps.PathResult converted =
-            ProtectedPathOps.canonicalizeExisting(candidate.toString());
-        if (converted instanceof ProtectedPathOps.PathResult.Success success) {
-            return publishOrGate(candidate, success.resolvedPath(), specifier,
-                importSpan, true, attempted);
-        }
-        ProtectedPathOps.PathResult.Failure failure =
-            (ProtectedPathOps.PathResult.Failure) converted;
-        return searchFailure(e2003("Module not found: '" + specifier + "'. The spec-listed"
-            + " stdlib declaration file '" + candidate + "' is not a readable"
-            + " module: " + failure.reason(), importSpan), specifier, true, attempted,
-            "module.candidate-unreadable", "readable regular module file", failure.kind().name());
-    }
-
-    /**
-     * The single pinned stdlib candidate of one base path:
-     * {@code <surface>/<module>.d.deal} (the third spec candidate, taken
-     * alone — the only stdlib source shape).
-     */
-    private static Path pinnedStdlibCandidate(Path base, String moduleName) {
-        Path fileName = base.getFileName();
-        String name = fileName == null ? "" : fileName.toString();
-        String candidateName = name.isEmpty() ? moduleName + ".d.deal"
-            : name + ".d.deal";
-        return base.resolveSibling(candidateName);
     }
 
     /**
@@ -408,10 +326,9 @@ public final class SourceModuleResolver {
 
     /**
      * A successful candidate landing: the file-keyed E2009 gate fires for
-     * a bare import whose resolved file is a non-stdlib {@code .d.deal}
+     * a bare import whose resolved file is a {@code .d.deal}
      * whose canonical path matches no externals entry — i.e. the file
-     * carries neither {@code BuiltinModule} nor {@code ExternalModule}
-     * classification. Every other landing publishes normally. The
+     * carries no {@code ExternalModule} classification. Every other landing publishes normally. The
      * classification computed here is the single classifier invocation
      * for the published location (or the per-import gate evaluation for a
      * memoized bare landing); it is passed through to
@@ -429,7 +346,7 @@ public final class SourceModuleResolver {
         }
         ModuleIdentityResolver.ModuleClassification classification =
             ModuleIdentityResolver.classify(context, canonicalUri);
-        if (bare && isUndeclaredNonStdlibDeclaration(classification.moduleIdentity(),
+        if (bare && isUndeclaredDeclaration(classification.moduleIdentity(),
                 resolvedReal)) {
             return searchFailure(e2009("Import of external host module '" + specifier
                 + "' is not declared in deal.json externals (resolved declaration"
@@ -440,14 +357,12 @@ public final class SourceModuleResolver {
     }
 
     /**
-     * The file-keyed E2009 predicate: a non-stdlib declaration file (a
-     * {@code .d.deal} carrying neither {@code BuiltinModule} nor
-     * {@code ExternalModule} classification) reached by a bare import.
+     * The file-keyed E2009 predicate: a declaration file with no
+     * {@code ExternalModule} classification reached by a bare import.
      */
-    private static boolean isUndeclaredNonStdlibDeclaration(
+    private static boolean isUndeclaredDeclaration(
             CanonicalModuleIdentity classification, Path resolvedReal) {
-        if (classification instanceof CanonicalModuleIdentity.BuiltinModule
-                || classification instanceof CanonicalModuleIdentity.ExternalModule) {
+        if (classification instanceof CanonicalModuleIdentity.ExternalModule) {
             return false;
         }
         return resolvedReal.getFileName().toString().endsWith(".d.deal");
@@ -566,7 +481,7 @@ public final class SourceModuleResolver {
         ResolveResult.Failure failure = (ResolveResult.Failure) result;
         int count = attempted.size();
         var facts = new DiagnosticFacts(reason, "module.resolve", expected, actual, List.of(
-            bare ? "Inspect configured module roots, authoritative externals and the stdlib surface; bare imports do not fall back to the importer directory or working directory."
+            bare ? "Inspect configured module roots, authoritative externals; bare imports do not fall back to the importer directory or working directory."
                  : "Inspect the specifier relative to the importer directory; relative imports do not search configured module roots."))
             .withResolution(new DiagnosticFacts.ResolutionContext(specifier, bare ? "bare" : "relative",
                 attempted.subList(0, Math.min(count, 32)), count, count > 32));

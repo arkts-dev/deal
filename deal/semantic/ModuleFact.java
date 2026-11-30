@@ -19,8 +19,7 @@ import java.util.Objects;
  * ({@code buildCheckOrder}, foundation F2/F8): the parsed AST, the
  * Phase-3-corrected resolved export map in its insertion order, the
  * checked facts (module symbol table + {@link CheckResult}, present only
- * for implementation modules), the orchestrator's spec-stdlib
- * classification fact, and the orchestrator's resolved imports in source
+ * for implementation modules), and the orchestrator's resolved imports in source
  * order ({@code resolveImportPath} plus the externals maps).
  *
  * <p>The builder consumes these facts strictly read-only — it never
@@ -43,7 +42,6 @@ public record ModuleFact(
     String sourcePath,
     ModuleId moduleId,
     boolean isDeclarationFile,
-    boolean isSpecStdlibModule,
     ProgramNode ast,
     Map<String, Type> exports,
     SymbolTable symbolTable,
@@ -59,10 +57,10 @@ public record ModuleFact(
      * checked identity route exactly as before.
      */
     public ModuleFact(String sourcePath, ModuleId moduleId,
-            boolean isDeclarationFile, boolean isSpecStdlibModule,
+            boolean isDeclarationFile,
             ProgramNode ast, Map<String, Type> exports, SymbolTable symbolTable,
             CheckResult checkResult, List<ImportFact> imports) {
-        this(sourcePath, moduleId, isDeclarationFile, isSpecStdlibModule, ast,
+        this(sourcePath, moduleId, isDeclarationFile, ast,
             exports, symbolTable, checkResult, imports, Map.of());
     }
 

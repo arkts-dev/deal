@@ -107,40 +107,6 @@ public final class JvmRuntime {
         return found;
     }
 
-    /**
-     * The program-scoped cataloged-callable registry (M4): one memoized
-     * carrier per catalog row per module per program, keyed by the module
-     * identity and the export name. Hosted with the runtime's existing
-     * program state ({@link #TASKS}, {@link #MODULE_STATES}, and
-     * {@link #EXPORT_SURFACES}), so every generated class of one program
-     * resolves the same callable object — a read before any surface
-     * population and the later whole-surface population observe one
-     * callable per row. Written only by the memoized accessor; never by a
-     * read.
-     */
-    public static final LinkedHashMap<String, StdlibFunctionValue> STDLIB_CALLABLES =
-        new LinkedHashMap<>();
-
-    /**
-     * The memoized accessor of the program-scoped cataloged callables (M4):
-     * the existing carrier of one catalog row, or a freshly created one
-     * (a repeated drive never replaces a resolved callable). The carrier
-     * carries the row's declared signature text and canonical spec text —
-     * never the reading site's descriptor.
-     *
-     */
-    public static StdlibFunctionValue stdlibCallable(String module, String name,
-                                                     String rowId, String signature,
-                                                     String spec) {
-        String key = module + '\u0001' + name;
-        StdlibFunctionValue callable = STDLIB_CALLABLES.get(key);
-        if (callable == null) {
-            callable = new StdlibFunctionValue(rowId, signature, spec);
-            STDLIB_CALLABLES.put(key, callable);
-        }
-        return callable;
-    }
-
     public static final java.util.HashSet<Long> BODY_ACTIVE =
         new java.util.HashSet<>();
 
@@ -390,32 +356,6 @@ public final class JvmRuntime {
      * declared signature is the only descriptor source).
      */
 
-
-    public static final class StdlibFunctionValue extends FunctionValue {
-        /** The catalog row tag ({@code StdlibFunctionId} name). */
-        public final String rowId;
-
-        StdlibFunctionValue(String rowId, String signature, String spec) {
-            super(args -> stdlibInvoke((String) args[0], rowId, (String) args[1],
-                (String) args[2], (String) args[3], (String) args[4],
-                java.util.Arrays.copyOfRange(args, 5, args.length)), signature, spec,
-                null);
-            this.rowId = rowId;
-        }
-    }
-
-    public static Object invokeStdlibCallable(StdlibFunctionValue callable, String kind,
-                                              String opKey, String digest, String parent,
-                                              String origin, Object[] args) {
-        Object[] packed = new Object[args.length + 5];
-        packed[0] = kind;
-        packed[1] = opKey;
-        packed[2] = digest;
-        packed[3] = parent;
-        packed[4] = origin;
-        System.arraycopy(args, 0, packed, 5, args.length);
-        return callable.fn.invoke(packed);
-    }
 
     /** A function value: the invoker plus its carried signature text. */
     public interface Fn {
@@ -1884,19 +1824,8 @@ public final class JvmRuntime {
             leading = inner;
         }
         FunctionValue function = (FunctionValue) source;
-        // A cataloged stdlib callable carries the packed row-invoker
-        // calling convention (kind/opKey/digest/parent/origin plus the
-        // declared arguments), never a plain function-value invoker:
-        // the D15 invocation dispatches it through the same catalog
-        // entry the direct STDLIB_CALL and dynamic HOST arms use, with
-        // the adapter's leading-M projection. The call has no DEAL call
-        // op of its own (a host-facing bridge or an exported callable),
-        // so the invocation context is the generic CALL label and the
-        // absent project coordinates.
-        if (function instanceof StdlibFunctionValue callable) {
-            return invokeStdlibCallable(callable, "CALL", "-", "-", "-", origin,
-                leading);
-        }
+
+
         return function.fn.invoke(leading);
     }
 
@@ -2682,8 +2611,7 @@ case "NUMBER_ADD" -> {
     }
 
     /**
-     * The single in-target realization of the closed 21-operation stdlib
-     * table: the parameter boundaries already ran (the emitter emits the
+     * The in-target realization of the closed builtin algorithm table: the parameter boundaries already ran (the emitter emits the
      * {@code STDLIB_PARAMETER} children), so the algorithm receives the
      * boundary-admitted carriers — a string parameter is a valid scalar
      * {@link String}, a number parameter is a {@link Double} or a
@@ -2706,9 +2634,8 @@ case "NUMBER_ADD" -> {
      * failure and never an int terminal (v1.4). The two console ids are
      * the row invoker's
      * ({@link #stdlibInvoke}), never this surface's. The {@code kind}
-     * parameter is the invoking op's own event kind label (the direct
-     * {@code STDLIB_CALL} arm's own kind, or the dynamic dispatch's CALL
-     * kind), so an algorithm failure publishes the invoking op's FAILURE
+     * parameter is the invoking op's own event kind label, so an
+     * algorithm failure publishes the invoking op's FAILURE
      * event under its own kind.
      */
     public static Object stdlib(String kind, String fn, String opKey, String digest,

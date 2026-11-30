@@ -113,7 +113,7 @@ int deal_platform_on_mutator_thread(void);
 /* Monotonic nanoseconds; the pump slice and the queue bound use this clock. */
 int64_t deal_platform_monotonic_ns(void);
 
-/* Realtime nanoseconds since the Unix epoch; `std/time.nowMillis` reads it. */
+/* Realtime nanoseconds since the Unix epoch; `Date.now` reads it. */
 int64_t deal_platform_realtime_ns(void);
 
 /* -- buffered standard streams (R1, R9) ---------------------------------- */

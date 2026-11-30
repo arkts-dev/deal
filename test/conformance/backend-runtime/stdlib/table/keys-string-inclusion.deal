@@ -1,13 +1,13 @@
-// @spec: Standard library declarations — std/table.d.deal
-// @description: std/table.keys returns exactly the string keys of a table: every string key appears exactly once in the result
+// @spec: Standard library builtins
+// @description: Object.keys returns exactly the string keys of a table: every string key appears exactly once in the result
 // @expected: runtime-ok
 // @features: stdlib, table
 
-import * as tables from "std/table";
+
 
 export function test_table_keys_string_inclusion(): null {
   let t: Record<string, unknown> = { alpha: 1, beta: "b", gamma: null };
-  let ks: string[] = tables.keys(t);
+  let ks: string[] = Object.keys(t);
   if (ks.length !== 3) {
     throw { name: "TEST_FAIL", message: "keys length mismatch" };
   }

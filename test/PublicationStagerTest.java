@@ -55,7 +55,7 @@ public class PublicationStagerTest {
         testIrDumpsStagedAndTransactional();
         testOutOfCheckoutCopiesResolveDistributionHome();
         testMissingJsonRuntimeIsTransactional();
-        testRetiredJsonModuleRejectedTransactionally();
+
         testPublishMoveFailureRestoresAndReports();
         testStagingFailureReportsPinnedDiagnostic();
         testDeleteRetiredFailureToleratedAndRecovered();
@@ -223,7 +223,7 @@ public class PublicationStagerTest {
             outputDir.toAbsolutePath().normalize(),
             false, dumpIr, sourceMap, sourceMap, backend,
             (Map<String, String>) null,
-            List.of(srcDir.toAbsolutePath().normalize()), null, report,
+            List.of(srcDir.toAbsolutePath().normalize()), report,
             ConformanceHarnessMetadata.invocation());
         if (capturedErr != null) {
             PrintStream originalErr = System.err;
@@ -370,9 +370,7 @@ public class PublicationStagerTest {
             check(first, "the fresh-root LuaJIT compile succeeds");
             Set<String> expected = new LinkedHashSet<>(List.of(
                 "main.lua", "main.deal.map.json", "lib.deal.map.json",
-                "deal/runtime.lua", "deal/json.lua",
-                "std/console.lua", "std/string.lua", "std/table.lua",
-                "std/math.lua", "std/time.lua"));
+                "deal/runtime.lua", "deal/json.lua"));
             check(treePaths(out).equals(expected),
                 "the fresh root contains exactly the one project artifact, "
                     + "its default per-source sidecars and the complete "
@@ -413,10 +411,10 @@ public class PublicationStagerTest {
             writeText(src.resolve("main.deal"),
                 "export function main(): void { return ; }\n");
 
-            // Pre-populate the live root with a stale stdlib copy, a
+            // Pre-populate the live root with obsolete nested output, a
             // stale runtime pair, and an obsolete module artifact.
-            writeText(out.resolve("std/console.lua"),
-                "stale stdlib bytes\n");
+            writeText(out.resolve("obsolete/helper.lua"),
+                "stale nested artifact\n");
             writeText(out.resolve("deal/runtime.lua"),
                 "stale runtime bytes\n");
             writeText(out.resolve("deal/json.lua"),
@@ -431,10 +429,11 @@ public class PublicationStagerTest {
             check(!published.containsKey("obsolete.lua"),
                 "the stale obsolete module artifact is gone: "
                     + published.keySet());
+            check(!published.containsKey("obsolete/helper.lua"),
+                "the obsolete nested output is gone");
             check(published.containsKey("deal/runtime.lua")
-                    && published.containsKey("deal/json.lua")
-                    && published.containsKey("std/console.lua"),
-                "the runtime and stdlib copies were re-staged fresh: "
+                    && published.containsKey("deal/json.lua"),
+                "the runtime copies were re-staged fresh: "
                     + published.keySet());
             check(Arrays.equals(published.get("deal/runtime.lua"),
                     Files.readAllBytes(Path.of("deal/runtime.lua"))),
@@ -443,13 +442,7 @@ public class PublicationStagerTest {
             check(Arrays.equals(published.get("deal/json.lua"),
                     Files.readAllBytes(Path.of("deal/json.lua"))),
                 "the internal JSON copy was re-staged fresh without requiring a JSON call");
-            check(Arrays.equals(published.get("std/console.lua"),
-                    Files.readAllBytes(Path.of("std/console.lua"))),
-                "the stdlib copy was re-staged fresh from the resolved "
-                    + "surface (no stale bytes survive)");
-            check(!new String(published.get("std/console.lua"),
-                    StandardCharsets.UTF_8).contains("stale"),
-                "the stale stdlib bytes are replaced");
+
         } finally {
             deleteTree(base);
         }
@@ -711,8 +704,7 @@ public class PublicationStagerTest {
                 "-- distribution runtime marker\n");
             writeText(dist.resolve("deal/json.lua"),
                 "-- distribution internal JSON marker\n");
-            writeText(dist.resolve("std/console.lua"),
-                "-- distribution console marker\n");
+
 
             Path src = base.resolve("proj");
             writeText(src.resolve("main.deal"),
@@ -731,47 +723,7 @@ public class PublicationStagerTest {
                             dist.resolve("deal/runtime.lua"))),
                     "the staged runtime bytes equal the distribution's "
                         + "bytes (never the checkout's)");
-                check(Arrays.equals(published.get("std/console.lua"),
-                        Files.readAllBytes(
-                            dist.resolve("std/console.lua"))),
-                    "the staged stdlib bytes equal the distribution's "
-                        + "bytes (never the checkout's)");
 
-                check(Arrays.equals(published.get("deal/json.lua"),
-                        Files.readAllBytes(dist.resolve("deal/json.lua"))),
-                    "internal JSON algorithms resolve from the distribution runtime tier");
-
-                // Project-local surface precedence: a project-local
-                // std/ override stages its own bytes even with the
-                // distribution present.
-                Path overrideSrc = base.resolve("proj-override");
-                writeText(overrideSrc.resolve("main.deal"),
-                    "export function main(): void { return ; }\n");
-                writeText(overrideSrc.resolve("std/console.lua"),
-                    "-- project-local console marker\n");
-                writeText(overrideSrc.resolve("deal/json.lua"),
-                    "-- forbidden project-local JSON runtime shadow\n");
-                Path overrideOut = base.resolve("out-override");
-                boolean overrideOk = compileProject(overrideSrc,
-                    overrideOut, Backend.LUAJIT, false, false, null);
-                check(overrideOk, "the project-local override compiles");
-                Map<String, byte[]> overridePublished =
-                    treeBytes(overrideOut);
-                check(Arrays.equals(
-                        overridePublished.get("std/console.lua"),
-                        Files.readAllBytes(overrideSrc.resolve(
-                            "std/console.lua"))),
-                    "the project-local std/ override stages its own bytes "
-                        + "(project surface wins over the distribution)");
-                check(Arrays.equals(
-                        overridePublished.get("deal/runtime.lua"),
-                        Files.readAllBytes(
-                            dist.resolve("deal/runtime.lua"))),
-                    "the runtime still resolves from the distribution "
-                        + "(no project-local runtime tier is pinned)");
-                check(Arrays.equals(overridePublished.get("deal/json.lua"),
-                        Files.readAllBytes(dist.resolve("deal/json.lua"))),
-                    "a project-local JSON runtime cannot shadow the distribution algorithms");
             } finally {
                 System.clearProperty(DistributionHome.DEAL_HOME_PROPERTY);
             }
@@ -780,47 +732,7 @@ public class PublicationStagerTest {
         }
     }
 
-    private static void testRetiredJsonModuleRejectedTransactionally() throws Exception {
-        Path base = tempDir("pub-retired-json-");
-        try {
-            Path src = base.resolve("src");
-            Path out = base.resolve("out");
-            writeText(src.resolve("std/json.d.deal"),
-                "export function parse(text:string):unknown;\n"
-                    + "export function stringify(value:unknown):string|undefined;\n");
-            writeText(src.resolve("std/json.lua"), "error('retired JSON wrapper executed')\n");
-            writeText(src.resolve("std/json.js"), "throw Error('retired JSON wrapper executed');\n");
-            for (Backend backend : List.of(Backend.JS, Backend.LUAJIT, Backend.JVM, Backend.LLVM)) {
-                writeText(src.resolve("main.deal"),
-                    "export function main():void { let value:number=JSON.parse(\"1\");"
-                        + "JSON.stringify(value); return ; }\n");
-                check(compileProject(src, out, backend, false, false, null),
-                    backend + " builtin JSON remains compilable with stray retired resources");
-                Map<String, byte[]> prior = treeBytes(out);
-                check(prior.keySet().stream().noneMatch(path -> path.startsWith("std/json.")),
-                    backend + " never stages a retired JSON wrapper");
-                for (String member : List.of("parse", "stringify")) {
-                    writeText(src.resolve("main.deal"),
-                        "import * as json from \"std/json\";\n"
-                            + "export function main():void { json." + member
-                            + (member.equals("parse") ? "(\"1\");" : "(1);")
-                            + " return ; }\n");
-                    StringBuilder errors = new StringBuilder();
-                    check(!compileProject(src, out, backend, false, false, errors),
-                        backend + " rejects the retired " + member + " import");
-                    check(errors.toString().contains("E2003")
-                            && errors.toString().contains("Not a spec-listed stdlib module"),
-                        backend + " rejects retired JSON before local declaration lookup: " + errors);
-                    checkTreeEquals(prior, treeBytes(out),
-                        backend + " rejected JSON import preserves the complete previous publication");
-                    check(staleSiblings(out).isEmpty(),
-                        backend + " rejected JSON import leaves no transaction residue");
-                }
-            }
-        } finally {
-            deleteTree(base);
-        }
-    }
+
 
     private static void testMissingJsonRuntimeIsTransactional() throws Exception {
         Path base = tempDir("pub-missing-json-");
@@ -828,12 +740,6 @@ public class PublicationStagerTest {
             Path dist = base.resolve("distribution");
             writeText(dist.resolve("deal/runtime.lua"),
                 Files.readString(Path.of("deal/runtime.lua")));
-            for (String module : List.of("console", "string", "table", "math", "time")) {
-                for (String extension : List.of("lua", "d.deal")) {
-                    String name = "std/" + module + "." + extension;
-                    writeText(dist.resolve(name), Files.readString(Path.of(name)));
-                }
-            }
             Path src = base.resolve("src");
             writeText(src.resolve("main.deal"), "export function main(): void { return ; }\n");
             writeText(base.resolve("out/keep.txt"), "prior publication\n");

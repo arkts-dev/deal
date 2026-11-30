@@ -119,7 +119,7 @@ public final class Main {
         // Exact-v1.6 location (D1): entry validation, ancestor-manifest
         // discovery, strict UTF-8 read/decode, strict parse, override
         // validation, root/externals conversion, effective backend and
-        // output, the pinned stdlib surface, and the deployment identity.
+        // output and the deployment identity.
         // The CLI overrides are the raw strings — the locator owns their
         // validation (a valid alias lua|luajit|jvm|js|llvm overrides the
         // manifest backend; the trimmed CLI output overrides the manifest
@@ -151,8 +151,6 @@ public final class Main {
             System.out.println("Module roots: " + context.configuredModuleRoots().stream()
                 .map(r -> r.configuredText() + " -> " + r.absoluteNormalizedPath())
                 .toList());
-            System.out.println("Stdlib surface: "
-                + describeStdlibSurface(context));
             if (dumpIr) {
                 System.out.println("IR dump: enabled");
             }
@@ -177,7 +175,7 @@ public final class Main {
         // Run compilation. The context is the single configuration
         // authority: the backend, the output root (created only in the
         // orchestrator's write phase), the module roots, the externals
-        // declarations, the stdlib surface, and the deployment identity.
+        // declarations and the deployment identity.
         // The orchestrator writes the structured diagnostics document for
         // every compilation — successful or failed — when
         // --diagnostics-json is set; manifest-configuration failures are
@@ -345,8 +343,6 @@ public final class Main {
             System.out.println("Output: " + outputDir);
             System.out.println("Native product: " + productPath(context,
                 entryFile, productOverride));
-            System.out.println("Stdlib surface: "
-                + describeStdlibSurface(context));
         }
 
         CompilerInvocation invocation = CompilerProfileProvider.resolve(
@@ -442,14 +438,6 @@ public final class Main {
                 + product + "'");
             return 1;
         }
-    }
-
-    /** Report the resolver's selected stdlib tier and path. */
-    private static String describeStdlibSurface(ProjectContext context) {
-        return DistributionHome.forManifestDirectory(context.manifestDirectory())
-            .resolveStdlibSurface()
-            .map(surface -> surface.tier() + " " + surface.pathText())
-            .orElse("none");
     }
 
     /**

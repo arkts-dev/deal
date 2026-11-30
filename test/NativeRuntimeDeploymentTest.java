@@ -40,7 +40,7 @@ import java.util.stream.Stream;
  *       {@code Runtime library not found: <path>} result and publishes
  *       nothing;</li>
  *   <li>{@code tools/build-release.sh} requires and copies exactly this set and
- *       still ships the existing runtime, driver and stdlib assets.</li>
+ *       still ships the runtime and driver assets.</li>
  * </ol>
  */
 public final class NativeRuntimeDeploymentTest {
@@ -65,15 +65,10 @@ public final class NativeRuntimeDeploymentTest {
         "deal/native/main.c"
     );
 
-    /** The runtime, driver and stdlib assets every distribution still carries. */
+    /** The runtime and driver assets every distribution carries. */
     private static final List<String> EXISTING_ASSETS = List.of(
         "deal/runtime.lua", "deal/json.lua", "deal/runtime.js",
-        "deal/lua_async_export_driver.lua",
-        "std/console.d.deal", "std/console.lua", "std/console.js",
-        "std/string.d.deal", "std/string.lua", "std/string.js",
-        "std/table.d.deal", "std/table.lua", "std/table.js",
-        "std/math.d.deal", "std/math.lua", "std/math.js",
-        "std/time.d.deal", "std/time.lua", "std/time.js"
+        "deal/lua_async_export_driver.lua"
     );
 
     private static int passed;
@@ -166,7 +161,7 @@ public final class NativeRuntimeDeploymentTest {
         System.out.println("-- every runtime name resolves classpath-first --");
         Path project = Files.createDirectories(scratch.resolve("project"));
         DistributionHome checkoutHome =
-            DistributionHome.forManifestDirectory(project.toString());
+            DistributionHome.current();
         for (String relativeName : PINNED_SET) {
             Optional<DistributionHome.ResolvedSource> resolved =
                 checkoutHome.resolveRuntimeSource(relativeName);
@@ -175,8 +170,10 @@ public final class NativeRuntimeDeploymentTest {
             if (resolved.isEmpty()) {
                 continue;
             }
-            check(!resolved.get().tier().equals(DistributionHome.TIER_PROJECT_LOCAL),
-                "no runtime name uses the project-local tier: " + relativeName);
+            check(List.of(DistributionHome.TIER_CLASSPATH_RESOURCES,
+                    DistributionHome.TIER_DISTRIBUTION_HOME,
+                    DistributionHome.TIER_CWD_FALLBACK).contains(resolved.get().tier()),
+                "each runtime name uses a documented runtime tier: " + relativeName);
         }
 
         // Classpath-first: a staged resource distribution wins over the checkout.
@@ -187,8 +184,7 @@ public final class NativeRuntimeDeploymentTest {
         try (URLClassLoader loader = new URLClassLoader(
                 new URL[] {scratch.resolve("staged-classpath").toUri().toURL()},
                 NativeRuntimeDeploymentTest.class.getClassLoader())) {
-            DistributionHome classpathHome = DistributionHome.forManifestDirectory(
-                project.toString(), loader);
+            DistributionHome classpathHome = DistributionHome.withResources(loader);
             Optional<DistributionHome.ResolvedSource> resolved =
                 classpathHome.resolveRuntimeSource("deal/native/memory.c");
             check(resolved.isPresent(), "the staged resource resolves");
@@ -208,12 +204,17 @@ public final class NativeRuntimeDeploymentTest {
         Files.write(shadow.resolve("memory.c"),
             "/* project-local copy */\n".getBytes(StandardCharsets.UTF_8));
         DistributionHome shadowHome =
-            DistributionHome.forManifestDirectory(project.toString());
+            DistributionHome.current();
         Optional<DistributionHome.ResolvedSource> shadowed =
             shadowHome.resolveRuntimeSource("deal/native/memory.c");
-        check(shadowed.isPresent()
-                && !shadowed.get().tier().equals(DistributionHome.TIER_PROJECT_LOCAL),
-            "a project-local runtime copy is outside the pinned tier order");
+        check(shadowed.isPresent(), "runtime resolves despite the project-local copy");
+        if (shadowed.isPresent()) {
+            try (InputStream stream = shadowed.get().open()) {
+                NativeCompiler.requireSameBytes(
+                    Files.readAllBytes(REPO.resolve("deal/native/memory.c")),
+                    stream.readAllBytes(), "the project-local copy cannot shadow runtime bytes");
+            }
+        }
     }
 
     private static void testDeploymentPathWritesTheSetByteForByte(Path scratch)
@@ -254,7 +255,7 @@ public final class NativeRuntimeDeploymentTest {
      * compiled classes only), resolving the set is the pinned E6000 result.
      */
     private static void resolveMissingProbe() {
-        DistributionHome home = DistributionHome.forManifestDirectory(".");
+        DistributionHome home = DistributionHome.current();
         try {
             NativeRuntime.resolve(home);
             System.out.println("resolved");
@@ -352,18 +353,13 @@ public final class NativeRuntimeDeploymentTest {
             "the packaging step byte-compares every shipped runtime copy with "
                 + "its checkout file");
         for (String asset : EXISTING_ASSETS) {
-            boolean required = asset.startsWith("std/")
-                ? script.contains("STDLIB_MODULES=(console string table math time)")
-                    && script.contains("std/$module.d.deal")
-                    && script.contains("std/$module.lua")
-                    && script.contains("std/$module.js")
-                : script.contains(asset);
-            check(required, "the existing runtime/stdlib asset set is still "
+            boolean required = script.contains(asset);
+            check(required, "the runtime asset set is still "
                 + "required: " + asset);
         }
         check(script.contains("install -m 755 tools/deal-launcher.sh dist/bin/deal"),
             "the launcher is still installed");
-        check(script.contains("javac --release 25"),
+        check(script.contains("javac --release 21"),
             "the distribution is still compiled from the production classes");
     }
 
