@@ -1,24 +1,24 @@
-module @test/ir-goldens/fixtures/functions.deal:5:1-16:1
-  function add: number @test/ir-goldens/fixtures/functions.deal:5:1-9:8
-    param a: number @test/ir-goldens/fixtures/functions.deal:5:14-5:23
+module @test/ir-goldens/fixtures/functions.deal:5:1-15:1
+  function add: number @test/ir-goldens/fixtures/functions.deal:5:1-7:1
+    param a: number @test/ir-goldens/fixtures/functions.deal:5:14-5:22
       [boundary: param-entry]
-    param b: number @test/ir-goldens/fixtures/functions.deal:5:25-5:34
+    param b: number @test/ir-goldens/fixtures/functions.deal:5:25-5:33
       [boundary: param-entry]
     body
-      return @test/ir-goldens/fixtures/functions.deal:6:5-7:1
+      return @test/ir-goldens/fixtures/functions.deal:6:5-6:17
         [boundary: return]
         binary + : number @test/ir-goldens/fixtures/functions.deal:6:12-6:16
           ident a : number @test/ir-goldens/fixtures/functions.deal:6:12-6:12
           ident b : number @test/ir-goldens/fixtures/functions.deal:6:16-6:16
-  function greet: string @test/ir-goldens/fixtures/functions.deal:9:1-13:8
-    param name: string @test/ir-goldens/fixtures/functions.deal:9:16-9:28
+  function greet: string @test/ir-goldens/fixtures/functions.deal:9:1-11:1
+    param name: string @test/ir-goldens/fixtures/functions.deal:9:16-9:27
       [boundary: param-entry]
     body
-      return @test/ir-goldens/fixtures/functions.deal:10:5-11:1
+      return @test/ir-goldens/fixtures/functions.deal:10:5-10:28
         [boundary: return]
         binary + : string @test/ir-goldens/fixtures/functions.deal:10:12-10:27
           literal "Hello, " : string @test/ir-goldens/fixtures/functions.deal:10:12-10:20
           ident name : string @test/ir-goldens/fixtures/functions.deal:10:24-10:27
-  function noop: void @test/ir-goldens/fixtures/functions.deal:13:1-16:1
+  function noop: void @test/ir-goldens/fixtures/functions.deal:13:1-15:1
     body
-      return @test/ir-goldens/fixtures/functions.deal:14:5-15:1
+      return @test/ir-goldens/fixtures/functions.deal:14:5-14:11

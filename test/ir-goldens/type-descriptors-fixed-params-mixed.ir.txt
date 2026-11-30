@@ -1,10 +1,10 @@
-module @test/ir-goldens/fixtures/type-descriptors-fixed-params-mixed.deal:4:1-5:1
-  function describe: null @test/ir-goldens/fixtures/type-descriptors-fixed-params-mixed.deal:4:1-5:1
-    param label: string @test/ir-goldens/fixtures/type-descriptors-fixed-params-mixed.deal:4:19-4:32
+module @test/ir-goldens/fixtures/type-descriptors-fixed-params-mixed.deal:4:1-4:73
+  function describe: null @test/ir-goldens/fixtures/type-descriptors-fixed-params-mixed.deal:4:1-4:73
+    param label: string @test/ir-goldens/fixtures/type-descriptors-fixed-params-mixed.deal:4:19-4:31
       [boundary: param-entry]
-    param values: [number] @test/ir-goldens/fixtures/type-descriptors-fixed-params-mixed.deal:4:34-4:50
+    param values: [number] @test/ir-goldens/fixtures/type-descriptors-fixed-params-mixed.deal:4:34-4:49
       [boundary: param-entry]
     body
-      return @test/ir-goldens/fixtures/type-descriptors-fixed-params-mixed.deal:4:60-4:73
+      return @test/ir-goldens/fixtures/type-descriptors-fixed-params-mixed.deal:4:60-4:71
         [boundary: return]
         literal null : null @test/ir-goldens/fixtures/type-descriptors-fixed-params-mixed.deal:4:67-4:70

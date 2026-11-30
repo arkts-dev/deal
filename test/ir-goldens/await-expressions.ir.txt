@@ -1,50 +1,50 @@
-module @test/ir-goldens/fixtures/await-expressions.deal:6:1-20:1
-  async function add: number @test/ir-goldens/fixtures/await-expressions.deal:6:1-10:5
-    param a: number @test/ir-goldens/fixtures/await-expressions.deal:6:20-6:29
+module @test/ir-goldens/fixtures/await-expressions.deal:6:1-19:1
+  async function add: number @test/ir-goldens/fixtures/await-expressions.deal:6:1-8:1
+    param a: number @test/ir-goldens/fixtures/await-expressions.deal:6:20-6:28
       [boundary: param-entry]
-    param b: number @test/ir-goldens/fixtures/await-expressions.deal:6:31-6:40
+    param b: number @test/ir-goldens/fixtures/await-expressions.deal:6:31-6:39
       [boundary: param-entry]
     body
-      return @test/ir-goldens/fixtures/await-expressions.deal:7:5-8:1
+      return @test/ir-goldens/fixtures/await-expressions.deal:7:5-7:17
         [boundary: async-completion]
         binary + : number @test/ir-goldens/fixtures/await-expressions.deal:7:12-7:16
           ident a : number @test/ir-goldens/fixtures/await-expressions.deal:7:12-7:12
           ident b : number @test/ir-goldens/fixtures/await-expressions.deal:7:16-7:16
-  async function compute: number @test/ir-goldens/fixtures/await-expressions.deal:10:1-15:5
-    param x: number @test/ir-goldens/fixtures/await-expressions.deal:10:24-10:33
+  async function compute: number @test/ir-goldens/fixtures/await-expressions.deal:10:1-13:1
+    param x: number @test/ir-goldens/fixtures/await-expressions.deal:10:24-10:32
       [boundary: param-entry]
-    param y: number @test/ir-goldens/fixtures/await-expressions.deal:10:35-10:44
+    param y: number @test/ir-goldens/fixtures/await-expressions.deal:10:35-10:43
       [boundary: param-entry]
     body
-      let r: number @test/ir-goldens/fixtures/await-expressions.deal:11:5-12:10
+      let r: number @test/ir-goldens/fixtures/await-expressions.deal:11:5-11:36
         [boundary: var-annotation]
         await : number @test/ir-goldens/fixtures/await-expressions.deal:11:21-11:35
           call : number @test/ir-goldens/fixtures/await-expressions.deal:11:27-11:35
             ident add : async(number,number)->number @test/ir-goldens/fixtures/await-expressions.deal:11:27-11:29
             ident x : number @test/ir-goldens/fixtures/await-expressions.deal:11:31-11:31
             ident y : number @test/ir-goldens/fixtures/await-expressions.deal:11:34-11:34
-      return @test/ir-goldens/fixtures/await-expressions.deal:12:5-13:1
+      return @test/ir-goldens/fixtures/await-expressions.deal:12:5-12:13
         [boundary: async-completion]
         ident r : number @test/ir-goldens/fixtures/await-expressions.deal:12:12-12:12
-  async function chain: number @test/ir-goldens/fixtures/await-expressions.deal:15:1-20:1
-    param a: number @test/ir-goldens/fixtures/await-expressions.deal:15:22-15:31
+  async function chain: number @test/ir-goldens/fixtures/await-expressions.deal:15:1-19:1
+    param a: number @test/ir-goldens/fixtures/await-expressions.deal:15:22-15:30
       [boundary: param-entry]
     body
-      let b: number @test/ir-goldens/fixtures/await-expressions.deal:16:5-17:7
+      let b: number @test/ir-goldens/fixtures/await-expressions.deal:16:5-16:36
         [boundary: var-annotation]
         await : number @test/ir-goldens/fixtures/await-expressions.deal:16:21-16:35
           call : number @test/ir-goldens/fixtures/await-expressions.deal:16:27-16:35
             ident add : async(number,number)->number @test/ir-goldens/fixtures/await-expressions.deal:16:27-16:29
             ident a : number @test/ir-goldens/fixtures/await-expressions.deal:16:31-16:31
             literal 1.0 : number @test/ir-goldens/fixtures/await-expressions.deal:16:34-16:34
-      let c: number @test/ir-goldens/fixtures/await-expressions.deal:17:5-18:10
+      let c: number @test/ir-goldens/fixtures/await-expressions.deal:17:5-17:36
         [boundary: var-annotation]
         await : number @test/ir-goldens/fixtures/await-expressions.deal:17:21-17:35
           call : number @test/ir-goldens/fixtures/await-expressions.deal:17:27-17:35
             ident add : async(number,number)->number @test/ir-goldens/fixtures/await-expressions.deal:17:27-17:29
             ident b : number @test/ir-goldens/fixtures/await-expressions.deal:17:31-17:31
             literal 2.0 : number @test/ir-goldens/fixtures/await-expressions.deal:17:34-17:34
-      return @test/ir-goldens/fixtures/await-expressions.deal:18:5-19:1
+      return @test/ir-goldens/fixtures/await-expressions.deal:18:5-18:27
         [boundary: async-completion]
         await : number @test/ir-goldens/fixtures/await-expressions.deal:18:12-18:26
           call : number @test/ir-goldens/fixtures/await-expressions.deal:18:18-18:26

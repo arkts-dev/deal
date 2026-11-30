@@ -6737,7 +6737,7 @@ public class ProductionDispatchTest {
                 "try-return-catch-fallthrough-reject",
                 Map.of("src/main.deal", QUIET_SUBJECT_ENTRY,
                     "src/subject.deal", TRY_RETURN_CATCH_FALLTHROUGH_REJECT),
-                "E5002", "src/subject.deal", 1, 8, 2, 2, null);
+                "E5002", "src/subject.deal", 1, 8, 1, 58, null);
 
             // The legal control completes normally on every target.
             Path legal = Files.createTempDirectory("production-legal-try-");

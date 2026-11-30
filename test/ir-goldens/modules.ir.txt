@@ -1,23 +1,23 @@
-module @test/ir-goldens/fixtures/modules.deal:4:1-14:1
-  import * as Lib from "./lib/modules-helper" @test/ir-goldens/fixtures/modules.deal:4:1-6:8
+module @test/ir-goldens/fixtures/modules.deal:4:1-13:1
+  import * as Lib from "./lib/modules-helper" @test/ir-goldens/fixtures/modules.deal:4:1-4:44
     [boundary: import]
-  function compute: number @test/ir-goldens/fixtures/modules.deal:6:1-10:6
-    param x: number @test/ir-goldens/fixtures/modules.deal:6:18-6:27
+  function compute: number @test/ir-goldens/fixtures/modules.deal:6:1-8:1
+    param x: number @test/ir-goldens/fixtures/modules.deal:6:18-6:26
       [boundary: param-entry]
     body
-      return @test/ir-goldens/fixtures/modules.deal:7:5-8:1
+      return @test/ir-goldens/fixtures/modules.deal:7:5-7:17
         [boundary: return]
         binary + : number @test/ir-goldens/fixtures/modules.deal:7:12-7:16
           ident x : number @test/ir-goldens/fixtures/modules.deal:7:12-7:12
           literal 1.0 : number @test/ir-goldens/fixtures/modules.deal:7:16-7:16
-  export @test/ir-goldens/fixtures/modules.deal:10:1-14:1
+  export @test/ir-goldens/fixtures/modules.deal:10:1-13:1
     [boundary: export]
-    function run: number @test/ir-goldens/fixtures/modules.deal:10:8-14:1
+    function run: number @test/ir-goldens/fixtures/modules.deal:10:8-13:1
       body
-        let base: number @test/ir-goldens/fixtures/modules.deal:11:5-12:10
+        let base: number @test/ir-goldens/fixtures/modules.deal:11:5-11:26
           [boundary: var-annotation]
           literal 10.0 : number @test/ir-goldens/fixtures/modules.deal:11:24-11:25
-        return @test/ir-goldens/fixtures/modules.deal:12:5-13:1
+        return @test/ir-goldens/fixtures/modules.deal:12:5-12:25
           [boundary: return]
           call : number @test/ir-goldens/fixtures/modules.deal:12:12-12:24
             ident compute : (number)->number @test/ir-goldens/fixtures/modules.deal:12:12-12:18

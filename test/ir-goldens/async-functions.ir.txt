@@ -1,39 +1,39 @@
-module @test/ir-goldens/fixtures/async-functions.deal:7:1-25:1
-  async function identity: number @test/ir-goldens/fixtures/async-functions.deal:7:1-11:5
-    param x: number @test/ir-goldens/fixtures/async-functions.deal:7:25-7:34
+module @test/ir-goldens/fixtures/async-functions.deal:7:1-24:1
+  async function identity: number @test/ir-goldens/fixtures/async-functions.deal:7:1-9:1
+    param x: number @test/ir-goldens/fixtures/async-functions.deal:7:25-7:33
       [boundary: param-entry]
     body
-      return @test/ir-goldens/fixtures/async-functions.deal:8:5-9:1
+      return @test/ir-goldens/fixtures/async-functions.deal:8:5-8:13
         [boundary: async-completion]
         ident x : number @test/ir-goldens/fixtures/async-functions.deal:8:12-8:12
-  async function maybe: ?number @test/ir-goldens/fixtures/async-functions.deal:11:1-18:5
-    param x: number @test/ir-goldens/fixtures/async-functions.deal:11:22-11:31
+  async function maybe: ?number @test/ir-goldens/fixtures/async-functions.deal:11:1-16:1
+    param x: number @test/ir-goldens/fixtures/async-functions.deal:11:22-11:30
       [boundary: param-entry]
     body
-      if @test/ir-goldens/fixtures/async-functions.deal:12:5-15:10
+      if @test/ir-goldens/fixtures/async-functions.deal:12:5-14:5
         binary === : boolean @test/ir-goldens/fixtures/async-functions.deal:12:9-12:15
           ident x : number @test/ir-goldens/fixtures/async-functions.deal:12:9-12:9
           literal 0.0 : number @test/ir-goldens/fixtures/async-functions.deal:12:15-12:15
         block @test/ir-goldens/fixtures/async-functions.deal:12:18-14:5
-          return @test/ir-goldens/fixtures/async-functions.deal:13:9-14:5
+          return @test/ir-goldens/fixtures/async-functions.deal:13:9-13:20
             [boundary: async-completion]
             literal null : null @test/ir-goldens/fixtures/async-functions.deal:13:16-13:19
-      return @test/ir-goldens/fixtures/async-functions.deal:15:5-16:1
+      return @test/ir-goldens/fixtures/async-functions.deal:15:5-15:13
         [boundary: async-completion]
         ident x : number @test/ir-goldens/fixtures/async-functions.deal:15:12-15:12
-  async function compute: number @test/ir-goldens/fixtures/async-functions.deal:18:1-22:5
-    param a: number @test/ir-goldens/fixtures/async-functions.deal:18:24-18:33
+  async function compute: number @test/ir-goldens/fixtures/async-functions.deal:18:1-20:1
+    param a: number @test/ir-goldens/fixtures/async-functions.deal:18:24-18:32
       [boundary: param-entry]
-    param b: number @test/ir-goldens/fixtures/async-functions.deal:18:35-18:44
+    param b: number @test/ir-goldens/fixtures/async-functions.deal:18:35-18:43
       [boundary: param-entry]
     body
-      return @test/ir-goldens/fixtures/async-functions.deal:19:5-20:1
+      return @test/ir-goldens/fixtures/async-functions.deal:19:5-19:17
         [boundary: async-completion]
         binary + : number @test/ir-goldens/fixtures/async-functions.deal:19:12-19:16
           ident a : number @test/ir-goldens/fixtures/async-functions.deal:19:12-19:12
           ident b : number @test/ir-goldens/fixtures/async-functions.deal:19:16-19:16
-  async function noAwait: number @test/ir-goldens/fixtures/async-functions.deal:22:1-25:1
+  async function noAwait: number @test/ir-goldens/fixtures/async-functions.deal:22:1-24:1
     body
-      return @test/ir-goldens/fixtures/async-functions.deal:23:5-24:1
+      return @test/ir-goldens/fixtures/async-functions.deal:23:5-23:13
         [boundary: async-completion]
         literal 5.0 : number @test/ir-goldens/fixtures/async-functions.deal:23:12-23:12

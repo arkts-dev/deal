@@ -1,39 +1,39 @@
-module @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:4:1-8:1
-  async function a: number @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:4:1-5:5
+module @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:4:1-7:145
+  async function a: number @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:4:1-4:49
     body
-      return @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:4:39-4:49
+      return @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:4:39-4:47
         [boundary: async-completion]
         literal 1.0 : number @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:4:46-4:46
-  async function b: number @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:5:1-6:5
+  async function b: number @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:5:1-5:49
     body
-      return @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:5:39-5:49
+      return @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:5:39-5:47
         [boundary: async-completion]
         literal 2.0 : number @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:5:46-5:46
-  async function c: number @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:6:1-7:6
+  async function c: number @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:6:1-6:49
     body
-      return @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:6:39-6:49
+      return @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:6:39-6:47
         [boundary: async-completion]
         literal 3.0 : number @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:6:46-6:46
-  export @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:7:1-8:1
+  export @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:7:1-7:145
     [boundary: export]
-    async function f: number @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:7:8-8:1
+    async function f: number @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:7:8-7:145
       body
-        let x: number @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:7:46-7:75
+        let x: number @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:7:46-7:71
           [boundary: var-annotation]
           await : number @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:7:62-7:70
             call : number @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:7:68-7:70
               ident a : async()->number @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:7:68-7:68
-        let y: number @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:7:73-7:102
+        let y: number @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:7:73-7:98
           [boundary: var-annotation]
           await : number @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:7:89-7:97
             call : number @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:7:95-7:97
               ident b : async()->number @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:7:95-7:95
-        let z: number @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:7:100-7:132
+        let z: number @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:7:100-7:125
           [boundary: var-annotation]
           await : number @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:7:116-7:124
             call : number @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:7:122-7:124
               ident c : async()->number @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:7:122-7:122
-        return @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:7:127-7:145
+        return @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:7:127-7:143
           [boundary: async-completion]
           binary + : number @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:7:134-7:142
             binary + : number @test/ir-goldens/fixtures/async-await-async-multiple-awaits.deal:7:134-7:138

@@ -13,6 +13,7 @@ import java.util.Map;
 public final class SymbolTable {
 
     private final SymbolTable parent;
+    private boolean frozen;
     // Preserve definition order across JVM restarts and JDK versions.
     private final Map<String, Symbol> symbols = new LinkedHashMap<>();
 
@@ -22,6 +23,22 @@ public final class SymbolTable {
 
     public SymbolTable(SymbolTable parent) {
         this.parent = parent;
+    }
+
+    /** Detached read-only scope graph for published frontend snapshots. */
+    public static SymbolTable immutableCopy(SymbolTable source, Map<SymbolTable,SymbolTable> copies) {
+        if (source == null) return null;
+        SymbolTable existing = copies.get(source);
+        if (existing != null) return existing;
+        SymbolTable copy = new SymbolTable(immutableCopy(source.parent, copies));
+        copies.put(source, copy);
+        copy.symbols.putAll(source.symbols);
+        copy.frozen = true;
+        return copy;
+    }
+
+    private void requireMutable() {
+        if (frozen) throw new UnsupportedOperationException("Immutable source scope");
     }
 
     public SymbolTable parent() {
@@ -34,6 +51,7 @@ public final class SymbolTable {
      *
      */
     public void define(String name, Symbol symbol) {
+        requireMutable();
         if (symbols.containsKey(name)) {
             throw new IllegalStateException(
                 "Redeclaration of '" + name + "' in the same scope");
@@ -46,6 +64,7 @@ public final class SymbolTable {
      * Use only for internal adjustments (e.g. narrowing).
      */
     void defineReplace(String name, Symbol symbol) {
+        requireMutable();
         symbols.put(name, symbol);
     }
 
@@ -54,6 +73,7 @@ public final class SymbolTable {
      * when an import is removed in favor of a declaration.
      */
     public void remove(String name) {
+        requireMutable();
         symbols.remove(name);
     }
 

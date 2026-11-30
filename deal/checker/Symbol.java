@@ -89,6 +89,7 @@ public sealed interface Symbol
      */
     record ClassSymbol(String name, List<ClassField> fields, String modulePath,
                        CanonicalClassIdentity identity, DiagnosticRange declarationRange) implements Symbol {
+        public ClassSymbol { fields = List.copyOf(fields); }
         /** Synthetic/provider-only symbols have no declaration range to assert. */
         public ClassSymbol(String name, List<ClassField> fields, String modulePath,
                            CanonicalClassIdentity identity) {
@@ -119,8 +120,9 @@ public sealed interface Symbol
                         Map<String, FunctionSymbol> functionSymbols)
             implements Symbol {
         public ModuleSymbol {
-            classSymbols = classSymbols == null ? Map.of() : classSymbols;
-            functionSymbols = functionSymbols == null ? Map.of() : functionSymbols;
+            exports = Map.copyOf(exports);
+            classSymbols = classSymbols == null ? Map.of() : Map.copyOf(classSymbols);
+            functionSymbols = functionSymbols == null ? Map.of() : Map.copyOf(functionSymbols);
         }
 
         /** The declaration-surface-free import symbol (retained constructors). */

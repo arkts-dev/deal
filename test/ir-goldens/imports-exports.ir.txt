@@ -1,10 +1,10 @@
-module @test/ir-goldens/fixtures/imports-exports.deal:5:1-10:1
-  import * as Lib from "./lib/modules-helper" @test/ir-goldens/fixtures/imports-exports.deal:5:1-7:6
+module @test/ir-goldens/fixtures/imports-exports.deal:5:1-9:1
+  import * as Lib from "./lib/modules-helper" @test/ir-goldens/fixtures/imports-exports.deal:5:1-5:44
     [boundary: import]
-  export @test/ir-goldens/fixtures/imports-exports.deal:7:1-10:1
+  export @test/ir-goldens/fixtures/imports-exports.deal:7:1-9:1
     [boundary: export]
-    function greet: string @test/ir-goldens/fixtures/imports-exports.deal:7:8-10:1
+    function greet: string @test/ir-goldens/fixtures/imports-exports.deal:7:8-9:1
       body
-        return @test/ir-goldens/fixtures/imports-exports.deal:8:5-9:1
+        return @test/ir-goldens/fixtures/imports-exports.deal:8:5-8:19
           [boundary: return]
           literal "Hello" : string @test/ir-goldens/fixtures/imports-exports.deal:8:12-8:18

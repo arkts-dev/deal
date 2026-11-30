@@ -1,26 +1,26 @@
-module @test/ir-goldens/fixtures/async-await-async-throw-catch.deal:4:1-5:1
-  export @test/ir-goldens/fixtures/async-await-async-throw-catch.deal:4:1-5:1
+module @test/ir-goldens/fixtures/async-await-async-throw-catch.deal:4:1-4:189
+  export @test/ir-goldens/fixtures/async-await-async-throw-catch.deal:4:1-4:189
     [boundary: export]
-    async function f: string @test/ir-goldens/fixtures/async-await-async-throw-catch.deal:4:8-5:1
+    async function f: string @test/ir-goldens/fixtures/async-await-async-throw-catch.deal:4:8-4:189
       body
-        try @test/ir-goldens/fixtures/async-await-async-throw-catch.deal:4:46-4:189
+        try @test/ir-goldens/fixtures/async-await-async-throw-catch.deal:4:46-4:187
           block @test/ir-goldens/fixtures/async-await-async-throw-catch.deal:4:50-4:123
-            throw @test/ir-goldens/fixtures/async-await-async-throw-catch.deal:4:52-4:106
+            throw @test/ir-goldens/fixtures/async-await-async-throw-catch.deal:4:52-4:99
               object : Error @test/ir-goldens/fixtures/async-await-async-throw-catch.deal:4:58-4:98
                 [boundary: class-construct]
                 literal "E_TEST" : string @test/ir-goldens/fixtures/async-await-async-throw-catch.deal:4:66-4:73
                 literal "test error" : string @test/ir-goldens/fixtures/async-await-async-throw-catch.deal:4:85-4:96
-            return @test/ir-goldens/fixtures/async-await-async-throw-catch.deal:4:101-4:123
+            return @test/ir-goldens/fixtures/async-await-async-throw-catch.deal:4:101-4:121
               [boundary: async-completion]
               literal "unreachable" : string @test/ir-goldens/fixtures/async-await-async-throw-catch.deal:4:108-4:120
         catch e @test/ir-goldens/fixtures/async-await-async-throw-catch.deal:4:135-4:187
           block @test/ir-goldens/fixtures/async-await-async-throw-catch.deal:4:135-4:187
-            let error: Error @test/ir-goldens/fixtures/async-await-async-throw-catch.deal:4:137-4:173
+            let error: Error @test/ir-goldens/fixtures/async-await-async-throw-catch.deal:4:137-4:166
               [boundary: var-annotation]
               assert as Error @test/ir-goldens/fixtures/async-await-async-throw-catch.deal:4:156-4:165
                 [boundary: assertion]
                 ident e : unknown @test/ir-goldens/fixtures/async-await-async-throw-catch.deal:4:156-4:156
-            return @test/ir-goldens/fixtures/async-await-async-throw-catch.deal:4:168-4:187
+            return @test/ir-goldens/fixtures/async-await-async-throw-catch.deal:4:168-4:185
               [boundary: async-completion]
               member .name : string @test/ir-goldens/fixtures/async-await-async-throw-catch.deal:4:175-4:184
                 ident error : Error @test/ir-goldens/fixtures/async-await-async-throw-catch.deal:4:175-4:179

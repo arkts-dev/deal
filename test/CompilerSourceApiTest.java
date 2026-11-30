@@ -1,0 +1,356 @@
+package deal.test;
+
+import deal.amend.*;
+import deal.ast.*;
+import deal.checker.*;
+import deal.types.Type;
+import java.util.*;
+
+/** Executable embedding-shaped consumers of the public compiler source contract. */
+@SuppressWarnings("unchecked")
+public final class CompilerSourceApiTest {
+    private static int checks;
+    private static final ModuleResolver NONE=new ModuleResolver(){
+        public Map<String,Type> resolveModule(String p,String f,Set<String>s)throws ModuleNotFoundException{throw new ModuleNotFoundException(p);}
+        public Symbol.ClassSymbol resolveClassSymbol(String n,String p,String f)throws ModuleNotFoundException{throw new ModuleNotFoundException(p);}
+    };
+    static void require(boolean b,Object message){checks++;if(!b)throw new AssertionError(message);}
+    static SourceSnapshot check(String text){return check(Map.of("main.deal",text));}
+    static SourceSnapshot check(Map<String,String> text){var s=SourceAnalysis.check(text,NONE);require(s.diagnostics().isEmpty(),s.diagnostics());return s;}
+    static BindingRef binding(SourceSnapshot s,String name){return s.references().stream().filter(r->r.kind()==ReferenceKind.DECLARATION)
+        .filter(r->name.equals(name(s.node(r.occurrence())))).map(r->r.target().orElseThrow()).findFirst().orElseThrow();}
+    static String name(Object n){return switch(n){case FunctionDeclaration x->x.name();case ClassDeclaration x->x.name();case ClassField x->x.name();case Parameter x->x.name();case VariableDeclaration x->x.name();case ImportDeclaration x->x.alias();default->null;};}
+    @SuppressWarnings("unchecked") static <N>NodeRef<N> node(SourceSnapshot s,Class<N> cls){return (NodeRef<N>)s.nodes().keySet().stream().filter(r->cls.isInstance(s.node(r))).findFirst().orElseThrow();}
+    static void accepted(TransformResult r){require(r.accepted(),r.diagnostics());}
+    public static void main(String[] args) throws Exception {
+        basic();rename();fragments();assembly();printer();modules();effects();splicing();callbacks();rebindings();visibility();replacementForms();dependencySnapshots();unicodeOrigins();qualifiersAndEffects();adversarialEdits();effectOperations();printerCorpus();runtime();
+        System.out.println("CompilerSourceApiTest: "+checks+" checks passed");
+    }
+    private static void basic(){
+        String text="class State { ns: number[]; } function probe(state: State): number { let own = true ? state : state; return own.ns.slice().length; }";
+        var s=check(text);require(s.revision().equals(check(text).revision()),"deterministic revision");
+        require(s.references().stream().anyMatch(r->r.kind()==ReferenceKind.FIELD&&r.target().filter(binding(s,"ns")::equals).isPresent()),"conditional alias exact field");
+        require(s.references().stream().filter(r->s.node(r.occurrence()) instanceof IdentifierExpr id&&id.name().equals("state")).allMatch(r->r.target().filter(binding(s,"state")::equals).isPresent()),"parameter targets");
+        try{s.modules().clear();throw new AssertionError("mutable modules");}catch(UnsupportedOperationException expected){checks++;}
+        try{s.modules().get("main.deal").ast().statements().clear();throw new AssertionError("mutable ast");}catch(UnsupportedOperationException expected){checks++;}
+        try{s.modules().get("main.deal").checks().symbolTable().remove("State");throw new AssertionError("mutable scopes");}catch(UnsupportedOperationException expected){checks++;}
+        var foreign=check(text+"\n");
+        try{foreign.node(node(s,ClassDeclaration.class));throw new AssertionError("foreign handle");}catch(IllegalArgumentException expected){checks++;}
+    }
+    private static void rename(){
+        var s=check("class State { ns: number[]; } function probe(state: State): number { let own = true ? state : state; return own.ns.length; }");
+        var r=SourceTransform.apply(s,List.of(new SourceEdit.Rename(binding(s,"ns"),"f_p_ns")));accepted(r);
+        require(r.snapshot().modules().get("main.deal").source().contains("own.f_p_ns.length"),"field uses renamed");
+        require(r.bindings().containsKey(binding(s,"ns")),"binding mapping");
+        var capture=check("function f(x: number): number { { let y: number = 1; return x + y; } }");
+        var bad=SourceTransform.apply(capture,List.of(new SourceEdit.Rename(binding(capture,"x"),"y")));
+        require(!bad.accepted()&&bad.snapshot()==capture,"type-compatible capture rejected atomically");
+        var literal=check("class S { field: string; } function f(s: S): S { return { field: \"field\" }; }");
+        var changed=SourceTransform.apply(literal,List.of(new SourceEdit.Rename(binding(literal,"field"),"other")));accepted(changed);
+        require(changed.snapshot().modules().get("main.deal").source().contains("other: \"field\""),"contextual keys, not string values");
+    }
+    private static void fragments(){
+        var base=check("class State { ns: number[]; }");
+        Type state=base.binding(binding(base,"State")).type();
+        var context=new FragmentContext(base,"main.deal",Map.of("state",state),Map.of());
+        var input=new FragmentInput("hole.deal","state.ns.slice().length",FragmentKind.EXPRESSION,Optional.of(Type.Number.INSTANCE));
+        var r=SourceAnalysis.checkFragment(input,context);require(r.snapshot().diagnostics().isEmpty(),r.snapshot().diagnostics());
+        require(r.root().isPresent()&&r.snapshot().node(r.root().get()) instanceof MemberAccessExpr,"fragment expression root");
+        var bad=SourceAnalysis.checkFragment(new FragmentInput("bad.deal","state.missing",FragmentKind.EXPRESSION,Optional.of(Type.Number.INSTANCE)),context);
+        require(!bad.snapshot().diagnostics().isEmpty(),"bad fragment rejected");
+        require(bad.snapshot().diagnostics().stream().anyMatch(d->d.file().equals("bad.deal")),"authored diagnostic origin");
+        var block=SourceAnalysis.checkFragment(new FragmentInput("body.deal","return state.ns.length;",FragmentKind.STATEMENTS,Optional.of(Type.Number.INSTANCE)),context);
+        require(block.snapshot().diagnostics().isEmpty(),block.snapshot().diagnostics());
+        var type=SourceAnalysis.checkFragment(new FragmentInput("type.deal","((x: number) => number)[]",FragmentKind.TYPE,Optional.empty()),context);
+        require(type.snapshot().diagnostics().isEmpty(),type.snapshot().diagnostics());
+    }
+    private static void assembly(){
+        var base=check("class AppState {} function main(): void {}");
+        var donor=check("class Part { ns: number[]; } function helper(x: number): number { return x + 1; }");
+        NodeRef<ClassField> field=node(donor,ClassField.class);
+        NodeRef<FunctionDeclaration> helper=node(donor,FunctionDeclaration.class);
+        @SuppressWarnings("unchecked")NodeRef<StatementNode> statement=(NodeRef<StatementNode>)(NodeRef<?>)helper;
+        var r=SourceTransform.apply(base,List.of(
+            new SourceEdit.InsertFields(node(base,ClassDeclaration.class),0,List.of(new Replacement<>(donor,field,Map.of()))),
+            new SourceEdit.InsertStatements(node(base,ProgramNode.class),1,List.of(new Replacement<>(donor,statement,Map.of())))));
+        accepted(r);require(r.bindings().containsKey(binding(donor,"ns")),"inserted field mapped");
+        require(r.bindings().containsKey(binding(donor,"helper")),"inserted helper mapped");
+        var free=check("function dependency(): number { return 1; } function helper(): number { return dependency(); }");
+        @SuppressWarnings("unchecked")NodeRef<StatementNode> h=(NodeRef<StatementNode>)(NodeRef<?>)free.binding(binding(free,"helper")).declaration();
+        var reject=SourceTransform.apply(base,List.of(new SourceEdit.InsertStatements(node(base,ProgramNode.class),1,List.of(new Replacement<>(free,h,Map.of())))));
+        require(!reject.accepted()&&reject.snapshot()==base,"unmapped free dependency rejected");
+    }
+    private static void printer(){
+        var s=check("function f(): number { let fs: ((x: number) => number)[] = [(x: number): number => x + 1]; return fs[0](2); }");
+        var printed=SourcePrinter.print(s,node(s,ProgramNode.class),new PrintContext(Map.of(),Map.of()));
+        require(printed.source().equals(s.modules().get("main.deal").source()),"exact checked spelling");
+        require(!printed.origins().isEmpty()&&printed.origins().stream().allMatch(o->o.input().isPresent()),"authored token origins");
+        String built=SourcePrinter.print(s.modules().get("main.deal").ast()).source();
+        check(built);
+    }
+    private static void splicing(){
+        var base=check("function main(): void { console.log(\"old\"); }");
+        var donor=check("function body(): void { console.log(\"new\"); console.log(\"tail\"); }");
+        NodeRef<ExpressionStatement> target=node(base,ExpressionStatement.class);
+        @SuppressWarnings("unchecked")NodeRef<StatementNode> statement=(NodeRef<StatementNode>)(NodeRef<?>)node(donor,ExpressionStatement.class);
+        var r=SourceTransform.apply(base,List.of(new SourceEdit.Statement((NodeRef<StatementNode>)(NodeRef<?>)target,new Replacement<>(donor,statement,Map.of()))));
+        accepted(r);require(r.snapshot().modules().get("main.deal").source().contains("console.log(\"new\");"),"complete statement replacement");
+        var removed=SourceTransform.apply(base,List.of(new SourceEdit.Remove(target)));accepted(removed);
+        require(!removed.snapshot().modules().get("main.deal").source().contains("old"),"statement removal");
+        var ordered=check("function first(): number { return 1; } function second(): number { return 2; }");
+        String source=ordered.modules().get("main.deal").source();
+        Object first=ordered.node(ordered.binding(binding(ordered,"first")).declaration());
+        Span span=((FunctionDeclaration)first).span();
+        require(source.substring(span.startScalarOffset(),span.endScalarOffset()).equals("function first(): number { return 1; }"),"declaration excludes following token");
+        var escaped=check("function f(): string { return \"\\uD800\\u0000😀\"; }");
+        check(SourcePrinter.print(escaped.modules().get("main.deal").ast()).source());
+        var optional=check("class S { n: number; } function f(s: S | null): number | undefined { return s?.n; }");
+        check(SourcePrinter.print(optional.modules().get("main.deal").ast()).source());
+        var presence=check("class S { n?: number; } function f(s: S): boolean { return Object.hasOwn(s, \"n\"); }");
+        check(SourcePrinter.print(presence.modules().get("main.deal").ast()).source());
+    }
+    private static void callbacks(){
+        var s=check("class Row { n: number; } class State { rows: Row[]; } function f(state: State): number[] { return state.rows.map((row: Row): number => { row.n = 1; return row.n; }); }");
+        var effect=EffectAnalysis.summarize(s,Set.of(binding(s,"f"))).get(binding(s,"f"));
+        require(effect.writes().stream().anyMatch(p->p.steps().contains(new PathStep.Field(binding(s,"n")))),"callback writes borrowed element: "+effect);
+        require(effect.unknowns().isEmpty(),"resolved callback complete: "+effect.unknowns());
+        var alias=check("class Row { n: number; } function mutate(row: Row): void { row.n = 1; } function f(row: Row): void { let fn = mutate; fn(row); }");
+        var result=EffectAnalysis.summarize(alias,Set.of(binding(alias,"f"))).get(binding(alias,"f"));
+        require(result.writes().stream().anyMatch(p->p.steps().contains(new PathStep.Field(binding(alias,"n")))),"function alias substitution");
+        require(result.unknowns().isEmpty(),"known alias target");
+    }
+    private static void rebindings(){
+        var base=check("function target(): number { return 7; } function main(): void {}");
+        var donor=check("function source(): number { return 1; } function helper(): number { return source(); }");
+        NodeRef<StatementNode> helper=(NodeRef<StatementNode>)(NodeRef<?>)donor.binding(binding(donor,"helper")).declaration();
+        var r=SourceTransform.apply(base,List.of(new SourceEdit.InsertStatements(node(base,ProgramNode.class),1,
+            List.of(new Replacement<>(donor,helper,Map.of(binding(donor,"source"),binding(base,"target")))))));
+        accepted(r);require(r.snapshot().modules().get("main.deal").source().contains("return target();"),"explicit free rebinding");
+        NodeRef<StatementNode> dependency=(NodeRef<StatementNode>)(NodeRef<?>)donor.binding(binding(donor,"source")).declaration();
+        var merged=SourceTransform.apply(base,List.of(new SourceEdit.InsertStatements(node(base,ProgramNode.class),1,
+            List.of(new Replacement<>(donor,helper,Map.of(binding(donor,"source"),binding(donor,"source"))),new Replacement<>(donor,dependency,Map.of())))));
+        accepted(merged);require(merged.bindings().containsKey(binding(donor,"source")),"forward inserted dependency allocated");
+        var imports=check(Map.of("a.deal","export class State { n: number; } export function f(s: State): number { return s.n; }",
+            "b.deal","import * as A from \"./a\"; function call(s: A.State): number { return A.f(s); }"));
+        var renamed=SourceTransform.apply(imports,List.of(new SourceEdit.Rename(binding(imports,"A"),"Provider")));accepted(renamed);
+        require(renamed.snapshot().modules().get("b.deal").source().contains("Provider.State"),"import alias in annotations");
+        var presence=check("class S { n?: number; } function f(s: S): boolean { return Object.hasOwn(s, \"n\"); }");
+        var field=SourceTransform.apply(presence,List.of(new SourceEdit.Rename(binding(presence,"n"),"other")));accepted(field);
+        require(field.snapshot().modules().get("main.deal").source().contains("Object.hasOwn(s, \"other\")"),"presence key bound to field");
+        var collision=SourceTransform.apply(base,List.of(new SourceEdit.Rename(binding(base,"target"),"main")));
+        require(!collision.accepted()&&collision.snapshot()==base,"declaration collision atomic");
+    }
+    private static void visibility(){
+        var s=check("function f(x: number): number { { let y: number = x; let x: number = 2; return y + x; } }");
+        var outer=binding(s,"x");
+        var use=s.references().stream().filter(r->s.node(r.occurrence()) instanceof IdentifierExpr i&&i.name().equals("x")).findFirst().orElseThrow();
+        require(use.target().filter(outer::equals).isPresent(),"producer-owned declaration-order binding");
+        var r=SourceTransform.apply(s,List.of(new SourceEdit.Rename(outer,"outer")));accepted(r);
+        require(r.snapshot().modules().get("main.deal").source().contains("let y: number = outer; let x"),"rename avoids later shadow");
+        var malformed=SourceAnalysis.check(Map.of("main.deal","function broken(): number { return missing; } function good(): number { return 1; }"),NONE);
+        require(!malformed.diagnostics().isEmpty(),"independent errors retained");
+        var facts=EffectAnalysis.summarize(malformed,Set.of(binding(malformed,"good")));
+        require(facts.get(binding(malformed,"good")).unknowns().isEmpty(),"unrelated error does not poison valid facts");
+        var recursive=check("function f(x: number): number { if (x === 0) { return 0; } return f(x - 1); }");
+        require(EffectAnalysis.summarize(recursive,Set.of(binding(recursive,"f"))).get(binding(recursive,"f")).unknowns().stream().anyMatch(u->u.kind()==UnknownKind.ANALYSIS_LIMIT),"bounded recursive summary explicit");
+        var loop=check("class Row { n: number; } function f(rows: Row[]): void { for (let row of rows) { row.n = 1; } }");
+        var result=EffectAnalysis.summarize(loop,Set.of(binding(loop,"f"))).get(binding(loop,"f"));
+        require(result.writes().stream().anyMatch(p->p.steps().contains(new PathStep.Element())&&p.steps().contains(new PathStep.Field(binding(loop,"n")))),"loop element origin");
+        var top=SourceAnalysis.check(Map.of("main.deal","let x: number = 1;"),NONE);
+        require(top.diagnostics().stream().anyMatch(d->d.code().equals("E1049")),"module shape checked");
+    }
+    private static void replacementForms(){
+        var base=check("function f(): number { return 10 * 2; }");
+        NodeRef<ExpressionNode> literal=(NodeRef<ExpressionNode>)(NodeRef<?>)node(base,LiteralExpr.class);
+        var donor=check("function g(): number { return 1 + 2; }");
+        NodeRef<ExpressionNode> sum=(NodeRef<ExpressionNode>)(NodeRef<?>)node(donor,BinaryExpr.class);
+        var r=SourceTransform.apply(base,List.of(new SourceEdit.Expression(literal,new Replacement<>(donor,sum,Map.of()))));accepted(r);
+        require(r.snapshot().modules().get("main.deal").source().contains("(1 + 2) * 2"),"replacement precedence preserved");
+        require(r.origins().stream().anyMatch(o->o.input().isEmpty()),"synthesized precedence tokens have empty input origins");
+        var sources=new LinkedHashMap<String,String>();
+        sources.put("a.deal","export function target(): number { return 3; }");
+        sources.put("b.deal","import * as A from \"./a\"; function main(): void {}");
+        sources.put("c.deal","export function target(): number { return 4; }");
+        var closure=check(sources);
+        var helpers=check("function dep(): number { return 0; } function helper(): number { return dep(); }");
+        NodeRef<StatementNode> h=(NodeRef<StatementNode>)(NodeRef<?>)helpers.binding(binding(helpers,"helper")).declaration();
+        NodeRef<ProgramNode> module=(NodeRef<ProgramNode>)closure.nodes().keySet().stream().filter(n->n.module().equals("b.deal")&&closure.node(n) instanceof ProgramNode).findFirst().orElseThrow();
+        var insert=SourceTransform.apply(closure,List.of(new SourceEdit.InsertStatements(module,1,List.of(new Replacement<>(helpers,h,Map.of(binding(helpers,"dep"),binding(closure,"target")))))));
+        accepted(insert);require(insert.snapshot().modules().get("b.deal").source().contains("A.target()"),"cross-module rebinding uses import spelling");
+        var retarget=SourceTransform.apply(insert.snapshot(),List.of(new SourceEdit.RetargetImport(binding(insert.snapshot(),"A"),"./c")));
+        accepted(retarget);require(retarget.snapshot().modules().get("b.deal").source().contains("\"./c\""),"retarget import atomically");
+    }
+    private static void adversarialEdits(){
+        var base=check("function f(x: number): number { return x + 1; }");
+        var foreign=check("function g(): number { return 3; }");
+        var stale=SourceTransform.apply(base,List.of(new SourceEdit.Remove(node(foreign,FunctionDeclaration.class))));
+        require(!stale.accepted()&&stale.snapshot()==base,"stale edit rollback");
+        var overlap=SourceTransform.apply(base,List.of(new SourceEdit.Remove(node(base,FunctionDeclaration.class)),new SourceEdit.Remove(node(base,ReturnStatement.class))));
+        require(!overlap.accepted()&&overlap.snapshot()==base,"overlapping edits rollback");
+        var shadow=check("function f(x: number): number { { let x: number = 2; return x; } }");
+        var deletion=SourceTransform.apply(shadow,List.of(new SourceEdit.Remove(node(shadow,VariableDeclaration.class))));
+        require(!deletion.accepted()&&deletion.snapshot()==shadow,"removal cannot capture surviving reference into outer binding");
+        var badName=SourceTransform.apply(base,List.of(new SourceEdit.Rename(binding(base,"x"),"x; injected")));
+        require(!badName.accepted()&&badName.snapshot()==base,"invalid spelling rejected");
+        var invalidIndex=SourceTransform.apply(base,List.of(new SourceEdit.InsertStatements(node(base,Block.class),99,List.of())));
+        require(!invalidIndex.accepted(),"invalid base insertion index");
+        var unchanged=SourceTransform.apply(base,List.of());accepted(unchanged);
+        require(unchanged.bindings().size()==2,"all surviving bindings mapped without edits");
+        var closure=check("function f(): number { let callback = (): number => 1; return callback(); }");
+        var closureResult=SourceTransform.apply(closure,List.of());accepted(closureResult);
+        BindingRef arrow=closure.references().stream().filter(r->r.kind()==ReferenceKind.DECLARATION&&closure.node(r.occurrence()) instanceof FunctionExpr).findFirst().orElseThrow().target().orElseThrow();
+        require(closureResult.bindings().containsKey(arrow),"anonymous callable binding mapped");
+        var contextual=SourceTransform.apply(base,List.of(new SourceEdit.Rename(binding(base,"x"),"from")));accepted(contextual);
+        var annotated=check("class S { value: number; } function f(): void {}");
+        var donor=SourceAnalysis.checkFragment(new FragmentInput("type.deal","number | null",FragmentKind.TYPE,Optional.empty()),new FragmentContext(annotated,"main.deal",Map.of(),Map.of()));
+        NodeRef<TypeNode> target=(NodeRef<TypeNode>)(NodeRef<?>)node(annotated,NamedType.class);
+        NodeRef<TypeNode> replacement=(NodeRef<TypeNode>)(NodeRef<?>)donor.root().orElseThrow();
+        var annotation=SourceTransform.apply(annotated,List.of(new SourceEdit.Annotation(target,new Replacement<>(donor.snapshot(),replacement,Map.of()))));accepted(annotation);
+        require(annotation.snapshot().modules().get("main.deal").source().contains("(number | null)"),"annotation replacement");
+        var empty=check("");
+        NodeRef<StatementNode> declaration=(NodeRef<StatementNode>)(NodeRef<?>)node(foreign,FunctionDeclaration.class);
+        var inserted=SourceTransform.apply(empty,List.of(new SourceEdit.InsertStatements(node(empty,ProgramNode.class),0,List.of(new Replacement<>(foreign,declaration,Map.of())))));accepted(inserted);
+        require(inserted.bindings().containsKey(binding(foreign,"g")),"empty module insertion");
+    }
+    private static void effectOperations(){
+        var source=check("class Row { n: number; } function f(rows: Row[], flag: boolean): Row[] { let own = rows.slice(); if (flag) { own = rows.concat([]); } else { own = rows.filter((row: Row): boolean => row.n > 0); } while (flag) { own.push(rows[0]); break; } let removed = own.splice(0, 1); let last = own.pop(); if (last !== undefined) { last.n += 1; } return removed; }");
+        var summary=EffectAnalysis.summarize(source,Set.of(binding(source,"f"))).get(binding(source,"f"));
+        require(summary.unknowns().isEmpty(),"known copy/filter/splice/pop effects: "+summary.unknowns());
+        require(summary.returns().stream().anyMatch(p->p.root() instanceof HeapRoot.Allocation),"splice fresh result");
+        require(summary.writes().stream().anyMatch(p->p.root() instanceof HeapRoot.Binding&&p.steps().contains(new PathStep.Field(binding(source,"n")))),"popped shallow element remains borrowed");
+        var dynamic=check("function f(first: () => void, flag: boolean): void { let fn = (): void => {}; if (flag) { fn = first; } fn(); }");
+        require(EffectAnalysis.summarize(dynamic,Set.of(binding(dynamic,"f"))).get(binding(dynamic,"f")).unknowns().stream().anyMatch(u->u.kind()==UnknownKind.UNRESOLVED_CALL),"mixed resolved/unresolved target remains unknown");
+        var keys=check("function f(value: Record<string, unknown>): string[] { let keys = Object.keys(value); delete value[keys[0]]; return keys; }");
+        var keyEffects=EffectAnalysis.summarize(keys,Set.of(binding(keys,"f"))).get(binding(keys,"f"));
+        require(!keyEffects.reads().isEmpty()&&!keyEffects.writes().isEmpty(),"Record reflection and deletion effects");
+        var json=check("function f(text: string): unknown { return JSON.parse(text); }");
+        require(EffectAnalysis.summarize(json,Set.of(binding(json,"f"))).get(binding(json,"f")).unknowns().stream().anyMatch(u->u.kind()==UnknownKind.UNSUPPORTED),"recursive parse interior explicit");
+    }
+    private static void printerCorpus() throws Exception {
+        int count=0;
+        try(var paths=java.nio.file.Files.walk(java.nio.file.Path.of("test/conformance"))){
+            for(var path:paths.filter(p->p.toString().endsWith(".deal")).sorted().toList()){
+                var lex=new deal.lexer.Lexer(java.nio.file.Files.readString(path),path.toString()).tokenize();
+                var parsed=new deal.parser.Parser(lex.tokens(),path.toString()).parse();
+                if(!lex.diagnostics().isEmpty()||!parsed.diagnostics().isEmpty())continue;
+                String text=SourcePrinter.print(parsed.program()).source();
+                var emitted=new deal.lexer.Lexer(text,path.toString()).tokenize();
+                var reparsed=new deal.parser.Parser(emitted.tokens(),path.toString()).parse();
+                require(emitted.diagnostics().isEmpty()&&reparsed.diagnostics().isEmpty(),path+": "+reparsed.diagnostics());
+                count++;
+            }
+        }
+        require(count>=1463,"printer corpus unexpectedly reduced: "+count);
+        int snapshots=0;
+        try(var paths=java.nio.file.Files.walk(java.nio.file.Path.of("test/conformance"))){
+            for(var path:paths.filter(p->p.toString().endsWith(".deal")).sorted().toList()){
+                var snapshot=SourceAnalysis.check(Map.of(path.toString(),java.nio.file.Files.readString(path)),NONE);
+                require(snapshot.diagnostics()!=null,"recovery snapshot diagnostics: "+path);
+                for(var ref:snapshot.nodes().keySet())require(snapshot.node(ref)!=null,"recovery node: "+path);
+                snapshots++;
+            }
+        }
+        require(snapshots>=1518,"snapshot recovery corpus unexpectedly reduced: "+snapshots);
+    }
+    private static void runtime() throws Exception {
+        String text="class State { ns: number[]; } export function main(): void { let state: State = { ns: [1, 2] }; let own = state.ns.slice(); let alias = own; alias.push(3); let fs: ((x: number) => number)[] = [(x: number): number => x + 1]; console.log(`${state.ns.length}:${own.length}:${fs[0](2)}`); }";
+        var original=check(text);
+        var changed=SourceTransform.apply(original,List.of(new SourceEdit.Rename(binding(original,"ns"),"f_part_ns")));accepted(changed);
+        var root=java.nio.file.Files.createTempDirectory("deal-source-api-");
+        try {
+            CompositionProductionTest.execute(changed.snapshot().modules().get("main.deal").source(),"2:3:3\n",root,null,
+                List.of(deal.codegen.Backend.JS,deal.codegen.Backend.LUAJIT,deal.codegen.Backend.JVM,deal.codegen.Backend.LLVM));
+            checks++;
+        } finally { CompositionProductionTest.remove(root); }
+    }
+    private static void dependencySnapshots(){
+        var state=new java.util.concurrent.atomic.AtomicReference<Type>(Type.Number.INSTANCE);
+        ModuleResolver provider=new ModuleResolver(){
+            public Map<String,Type> resolveModule(String p,String f,Set<String> progress){return Map.of("value",new Type.Func(List.of(),state.get()));}
+            public Symbol.ClassSymbol resolveClassSymbol(String n,String p,String f){return null;}
+        };
+        Map<String,String> input=Map.of("main.deal","import * as Host from \"host\"; function f(): number { return Host.value(); }");
+        var first=SourceAnalysis.check(input,provider);require(first.diagnostics().isEmpty(),first.diagnostics());
+        state.set(Type.String.INSTANCE);
+        var second=SourceAnalysis.check(input,provider);require(!first.revision().equals(second.revision()),"provider interface included in digest");
+        var changed=SourceTransform.apply(first,List.of(new SourceEdit.Rename(binding(first,"f"),"renamed")));accepted(changed);
+        require(changed.snapshot().diagnostics().isEmpty(),"transform uses frozen dependency, not live provider");
+        var closure=check(Map.of("a.deal","export class State { n: number; }","main.deal","function f(): void {}"));
+        Type type=closure.binding(binding(closure,"State")).type();
+        var fragment=SourceAnalysis.checkFragment(new FragmentInput("literal.deal","{ n: 4 }",FragmentKind.EXPRESSION,Optional.of(type)),
+            new FragmentContext(closure,"main.deal",Map.of(),Map.of("A","./a")));
+        require(fragment.snapshot().diagnostics().isEmpty(),fragment.snapshot().diagnostics());
+        var declarations=SourceAnalysis.checkFragment(new FragmentInput("helpers.deal","function helper(): number { return 1; } function other(): number { return helper(); }",FragmentKind.DECLARATIONS,Optional.empty()),
+            new FragmentContext(closure,"main.deal",Map.of(),Map.of()));
+        require(declarations.snapshot().diagnostics().isEmpty(),declarations.snapshot().diagnostics());
+        require(declarations.snapshot().node(declarations.root().orElseThrow()) instanceof ProgramNode,"declaration list root");
+    }
+    private static void unicodeOrigins(){
+        var s=check("// 😀\\r\\nfunction f(value: number): string { let text: string = \"😀\"; return `${text}:${value}`; }".replace("\\r\\n","\r\n"));
+        var changed=SourceTransform.apply(s,List.of(new SourceEdit.Rename(binding(s,"value"),"renamed")));accepted(changed);
+        require(changed.snapshot().modules().get("main.deal").source().contains("${renamed}"),"template rename after supplementary source");
+        String output=changed.snapshot().modules().get("main.deal").source();
+        require(changed.origins().stream().anyMatch(o->o.output().startScalarOffset()>=0&&output.substring(o.output().startScalarOffset(),o.output().endScalarOffset()).equals("renamed")&&o.input().isPresent()),"template token origin");
+        require(changed.origins().stream().allMatch(o->o.output().endScalarOffset()<=output.length()),"UTF-16 offsets in source bounds");
+        var fragment=SourceAnalysis.checkFragment(new FragmentInput("unicode-hole.deal","\"😀\" + missing",FragmentKind.EXPRESSION,Optional.of(Type.String.INSTANCE)),new FragmentContext(check("function f(): void {}"),"main.deal",Map.of(),Map.of()));
+        require(fragment.snapshot().diagnostics().stream().anyMatch(d->d.file().equals("unicode-hole.deal")&&d.range().startScalarOffset()==7),"UTF-16 diagnostic remap after supplementary char");
+    }
+    private static void qualifiersAndEffects(){
+        var base=check("class S {} function f(): void {}");
+        var donor=check("class T { readonly items: readonly number[]; }");
+        var inserted=SourceTransform.apply(base,List.of(new SourceEdit.InsertFields(node(base,ClassDeclaration.class),0,
+            List.of(new Replacement<>(donor,node(donor,ClassField.class),Map.of())))));accepted(inserted);
+        require(inserted.snapshot().modules().get("main.deal").source().contains("readonly items: readonly number[]"),"field and storage readonly preserved");
+        require(((ClassField)inserted.snapshot().node(inserted.snapshot().binding(inserted.bindings().get(binding(donor,"items"))).declaration())).readonly(),"inserted readonly field");
+        var removed=SourceTransform.apply(inserted.snapshot(),List.of(new SourceEdit.Remove(node(inserted.snapshot(),ClassField.class))));accepted(removed);
+        require(!removed.snapshot().modules().get("main.deal").source().contains("readonly"),"remove includes field qualifier");
+        var invalid=SourceAnalysis.checkFragment(new FragmentInput("bad-body.deal","let x: number = missing; return x;",FragmentKind.STATEMENTS,Optional.of(Type.Number.INSTANCE)),new FragmentContext(base,"main.deal",Map.of(),Map.of()));
+        require(invalid.snapshot().diagnostics().stream().allMatch(d->d.excerpt()!=null&&d.occurrence()!=null),"fragment retains diagnostic snapshot evidence");
+        require(invalid.snapshot().diagnostics().stream().filter(d->d.file().equals("bad-body.deal")).allMatch(d->d.excerpt().sourceLength()=="let x: number = missing; return x;".length()),"authored excerpt geometry");
+        var captured=check("class Row { n: number; } function f(row: Row): () => number { let read = (): number => row.n; return read; }");
+        var capture=EffectAnalysis.summarize(captured,Set.of(binding(captured,"f"))).get(binding(captured,"f"));
+        require(capture.escapes().stream().anyMatch(p->p.root() instanceof HeapRoot.Binding b&&b.binding().equals(binding(captured,"row"))),"returned closure escapes captured receiver");
+        var exceptional=check("class Row { n: number; } function f(first: Row, middle: Row, last: Row, mayThrow: () => void): void { let current = first; try { current = middle; mayThrow(); current = last; } catch (error) { current.n = 1; } }");
+        var caught=EffectAnalysis.summarize(exceptional,Set.of(binding(exceptional,"f"))).get(binding(exceptional,"f"));
+        require(caught.writes().stream().anyMatch(p->p.root() instanceof HeapRoot.Binding b&&b.binding().equals(binding(exceptional,"middle"))&&p.steps().contains(new PathStep.Field(binding(exceptional,"n")))),"catch retains intermediate overwritten alias");
+        var thrown=check("function f(error: Error): void { try { throw error; } catch (caught) { let same = caught as Error; same.message = \"changed\"; } }");
+        var thrownEffects=EffectAnalysis.summarize(thrown,Set.of(binding(thrown,"f"))).get(binding(thrown,"f"));
+        require(thrownEffects.writes().stream().anyMatch(p->p.root() instanceof HeapRoot.Binding b&&b.binding().equals(binding(thrown,"error"))&&!p.steps().isEmpty()),"catch aliases thrown Error identity");
+        var update=check("function f(x: number): number { x += 2; return x++; }");
+        var renamed=SourceTransform.apply(update,List.of(new SourceEdit.Rename(binding(update,"x"),"value")));accepted(renamed);
+        require(renamed.snapshot().modules().get("main.deal").source().contains("value += 2; return value++"),"compound/update spelling retained");
+        var callback=check("class Row { n: number; } function f(rows: Row[]): void { let current: Row = { n: 0 }; rows.map((row: Row): number => { current.n = 1; current = row; return row.n; }); }");
+        var summary=EffectAnalysis.summarize(callback,Set.of(binding(callback,"f"))).get(binding(callback,"f"));
+        require(summary.writes().stream().anyMatch(p->p.root() instanceof HeapRoot.Binding b&&b.binding().equals(binding(callback,"rows"))&&p.steps().contains(new PathStep.Field(binding(callback,"n")))),"callback repeated invocation propagates previous element alias");
+        var receiver=check("class Row { n: number; } function f(rows: Row[], alternate: Row[]): Row[] { return rows.concat(rows = alternate); }");
+        var effects=EffectAnalysis.summarize(receiver,Set.of(binding(receiver,"f"))).get(binding(receiver,"f"));
+        require(effects.reads().stream().anyMatch(p->p.root() instanceof HeapRoot.Binding b&&b.binding().equals(binding(receiver,"rows"))&&p.steps().contains(new PathStep.Element())),"method receiver captured before argument assignment");
+    }
+    private static void effects(){
+        var s=check("class State { ns: number[]; } function read(state: State): number { let own = state; return own.ns.slice().length; } "
+            +"function mutate(state: State): number { let own = state.ns.slice(); let other = own; other.push(3); return other.length; } "
+            +"function concat(state: State): number { let own = state.ns.concat([3]); own.push(4); return own.length; }");
+        var facts=EffectAnalysis.summarize(s,Set.of(binding(s,"read"),binding(s,"mutate"),binding(s,"concat")));
+        var read=facts.get(binding(s,"read"));
+        require(read.reads().stream().anyMatch(p->p.steps().contains(new PathStep.Field(binding(s,"ns")))),"method receiver read recorded");
+        for(String name:List.of("mutate","concat")) {
+            var effect=facts.get(binding(s,name));
+            require(effect.writes().stream().anyMatch(p->p.root() instanceof HeapRoot.Allocation),"fresh alias mutation: "+effect);
+            require(effect.writes().stream().noneMatch(p->p.root() instanceof HeapRoot.Binding b&&b.binding().equals(binding(s,"state"))&&!p.steps().isEmpty()),"no borrowed write: "+effect);
+            require(effect.unknowns().isEmpty(),"known fresh operations: "+effect.unknowns());
+        }
+        var borrowed=check("class Row { n: number; } class State { rows: Row[]; } function helper(row: Row): void { row.n = 9; } function f(state: State): void { let own = state.rows.slice(); helper(own[0]); }");
+        var effect=EffectAnalysis.summarize(borrowed,Set.of(binding(borrowed,"f"))).get(binding(borrowed,"f"));
+        require(effect.writes().stream().anyMatch(p->p.root() instanceof HeapRoot.Binding&&p.steps().contains(new PathStep.Field(binding(borrowed,"n")))),"shallow copy retains borrowed element writes: "+effect);
+        var unknown=check("function f(callback: () => void): void { callback(); }");
+        require(!EffectAnalysis.summarize(unknown,Set.of(binding(unknown,"f"))).get(binding(unknown,"f")).unknowns().isEmpty(),"dynamic callback not proof of safety");
+    }
+    private static void modules(){
+        var sources=Map.of("a.deal","export class State { n: number; } export function inc(s: State): number { return s.n + 1; }",
+            "b.deal","import * as A from \"./a\"; function f(s: A.State): number { return A.inc(s); }");
+        var s=check(sources);
+        require(s.references().stream().anyMatch(r->r.kind()==ReferenceKind.CALL&&r.target().filter(binding(s,"inc")::equals).isPresent()),"imported function identity");
+        var r=SourceTransform.apply(s,List.of(new SourceEdit.Rename(binding(s,"inc"),"increment")));accepted(r);
+        require(r.snapshot().modules().get("b.deal").source().contains("A.increment(s)"),"imported callee renamed");
+    }
+}

@@ -3299,10 +3299,10 @@ public class ProductionProjectEmissionTest {
                 check(range.origin() == RangeOrigin.SOURCE
                         && range.file().endsWith("src/app.deal")
                         && range.startLine() == line && range.startColumn() == 8
-                        && range.endLine() == line + 1 && range.endColumn() == 7
+                        && range.endLine() == line && range.endColumn() == 8 + declarationText.length()
                         && range.startScalarOffset() == offset
-                        && range.endScalarOffset() == offset + declarationText.length() + 7
-                        && range.scalarLength() == declarationText.length() + 7,
+                        && range.endScalarOffset() == offset + declarationText.length()
+                        && range.scalarLength() == declarationText.length(),
                     "the corrupted " + helper + " failure keeps its independently "
                         + "located explicit function range; got " + range);
                 check(range.equals(target.span().range()),

@@ -1,0 +1,350 @@
+package deal.amend;
+
+import deal.ast.*;
+import deal.types.Type;
+import java.util.*;
+
+/** Bounded, conservative interprocedural may-effect and heap-origin analysis. */
+public final class EffectAnalysis {
+    private EffectAnalysis() {}
+    private static final int CALL_LIMIT=32, PATH_LIMIT=24, LOOP_LIMIT=32;
+
+    public static Map<BindingRef,EffectSummary> summarize(SourceSnapshot source,Set<BindingRef> roots) {
+        Snapshot snapshot=SourceAnalysis.snapshot(source);var out=new LinkedHashMap<BindingRef,EffectSummary>();
+        var ordered=new TreeSet<BindingRef>(Comparator.comparing(BindingRef::module).thenComparingLong(BindingRef::id));
+        ordered.addAll(roots);
+        for(BindingRef root:ordered) {
+            snapshot.binding(root);var analysis=new Analysis(snapshot);Object declaration=snapshot.node(snapshot.binding(root).declaration());
+            analysis.invoke(declaration,List.of(),new State(),List.of(),new LinkedHashSet<>());
+            out.put(root,analysis.result());
+        }
+        return Collections.unmodifiableMap(out);
+    }
+    private static final class State {
+        final Map<BindingRef,Set<AccessPath>> variables=new LinkedHashMap<>();
+        final Map<AccessPath,Set<AccessPath>> heap=new LinkedHashMap<>();
+        State copy(){var s=new State();variables.forEach((k,v)->s.variables.put(k,new LinkedHashSet<>(v)));heap.forEach((k,v)->s.heap.put(k,new LinkedHashSet<>(v)));return s;}
+        void join(State other){
+            var bindings=new LinkedHashSet<>(variables.keySet());bindings.addAll(other.variables.keySet());
+            for(BindingRef key:bindings){
+                AccessPath original=new AccessPath(new HeapRoot.Binding(key),List.of());
+                var joined=new LinkedHashSet<>(variables.getOrDefault(key,Set.of(original)));
+                joined.addAll(other.variables.getOrDefault(key,Set.of(original)));variables.put(key,joined);
+            }
+            // An absent heap slot represents its borrowed path, not an empty set.
+            var keys=new LinkedHashSet<>(heap.keySet());keys.addAll(other.heap.keySet());
+            for(AccessPath key:keys){
+                Set<AccessPath> left=heap.get(key),right=other.heap.get(key);
+                if(left==null)left=new LinkedHashSet<>(key.root() instanceof HeapRoot.Binding?Set.of(key):Set.of());
+                if(right==null)right=key.root() instanceof HeapRoot.Binding?Set.of(key):Set.of();
+                var joined=new LinkedHashSet<>(left);joined.addAll(right);heap.put(key,joined);
+            }
+        }
+        @Override public boolean equals(Object other){return other instanceof State s&&variables.equals(s.variables)&&heap.equals(s.heap);}
+        @Override public int hashCode(){return Objects.hash(variables,heap);}
+    }
+    private static final class Analysis {
+        final Snapshot source;
+        final Set<AccessPath> reads=new LinkedHashSet<>(),writes=new LinkedHashSet<>(),escapes=new LinkedHashSet<>(),returns=new LinkedHashSet<>();
+        final Set<CallTarget> calls=new LinkedHashSet<>();
+        final Set<Alias> aliases=new LinkedHashSet<>();final Set<Unknown> unknowns=new LinkedHashSet<>();
+        final Map<NodeRef<?>,Set<AccessPath>> results=new LinkedHashMap<>();
+        final Map<BindingRef,Set<AccessPath>> captures=new LinkedHashMap<>();
+        final List<State> exceptionalStates=new ArrayList<>();
+        final List<Set<AccessPath>> thrownValues=new ArrayList<>();
+        int remaining=100_000;
+        boolean admit(Object node){if(remaining-- > 0)return true;unknown(node,UnknownKind.ANALYSIS_LIMIT);return false;}
+        void observe(State state){for(State exceptional:exceptionalStates)exceptional.join(state);}
+        Analysis(Snapshot source){this.source=source;}
+        EffectSummary result(){return new EffectSummary(reads,writes,calls,escapes,returns,aliases,unknowns);}
+        AccessPath binding(BindingRef binding){return new AccessPath(new HeapRoot.Binding(binding),List.of());}
+        void unknown(Object n,UnknownKind kind){unknowns.add(new Unknown(source.ref(n),kind));}
+        Set<AccessPath> union(Set<AccessPath> a,Set<AccessPath> b){var result=new LinkedHashSet<>(a);result.addAll(b);return result;}
+        Set<AccessPath> step(Set<AccessPath> roots,PathStep step,Object at){
+            var out=new LinkedHashSet<AccessPath>();for(AccessPath path:roots){
+                if(path.steps().size()>=PATH_LIMIT){unknown(at,UnknownKind.ANALYSIS_LIMIT);continue;}
+                var steps=new ArrayList<>(path.steps());steps.add(step);out.add(new AccessPath(path.root(),steps));
+            }return out;
+        }
+        Set<AccessPath> dereference(Set<AccessPath> paths,State state){
+            var out=new LinkedHashSet<AccessPath>();
+            for(AccessPath path:paths){
+                Set<AccessPath> values=state.heap.get(path);if(values==null)out.add(path);else out.addAll(values);
+                for(var entry:state.heap.entrySet())if(overlaps(path,entry.getKey()))out.addAll(entry.getValue());
+            }return out;
+        }
+        boolean overlaps(AccessPath left,AccessPath right){
+            if(!left.root().equals(right.root())||left.steps().size()!=right.steps().size())return false;
+            for(int i=0;i<left.steps().size();i++)if(!(left.steps().get(i) instanceof PathStep.Element)
+                &&!(right.steps().get(i) instanceof PathStep.Element)&&!left.steps().get(i).equals(right.steps().get(i)))return false;
+            return true;
+        }
+        void alias(Object at,AccessPath slot,Set<AccessPath> targets){if(!targets.isEmpty())aliases.add(new Alias(source.ref(at),slot,targets));}
+        boolean aggregate(Type t){return t instanceof Type.Array||t instanceof Type.Class||t instanceof Type.Func||t instanceof Type.Nullable||t instanceof Type.Table||t==Type.Unknown.INSTANCE;}
+        Set<AccessPath> allocation(Object at,List<NodeRef<CallExpr>> context){return Set.of(new AccessPath(new HeapRoot.Allocation(source.ref(at),context),List.of()));}
+        List<Parameter> parameters(Object n){return n instanceof FunctionDeclaration f?f.params():n instanceof FunctionExpr f?f.params():List.of();}
+        Block body(Object n){return n instanceof FunctionDeclaration f?f.body():n instanceof FunctionExpr f?f.body():null;}
+        Set<AccessPath> invoke(Object declaration,List<Set<AccessPath>> arguments,State state,List<NodeRef<CallExpr>> context,Set<NodeRef<?>> active){
+            if(!admit(declaration))return Set.of();
+            Block body=body(declaration);
+            if(declaration instanceof FunctionDeclaration function && function.isExternal())body=null;
+            if(body==null){unknown(declaration,UnknownKind.UNRESOLVED_CALL);arguments.forEach(this::escape);return Set.of();}
+            if(context.size()>=CALL_LIMIT||!active.add(source.ref(declaration))){unknown(declaration,UnknownKind.ANALYSIS_LIMIT);arguments.forEach(this::escape);return Set.of();}
+            Span declarationSpan=SourceSyntax.span(declaration);
+            if(source.engine.diagnostics.stream().anyMatch(d->d.severity().equals("error")&&d.file().equals(declarationSpan.file())
+                &&d.range().startScalarOffset()>=declarationSpan.startScalarOffset()&&d.range().startScalarOffset()<declarationSpan.endScalarOffset()))
+                unknown(declaration,UnknownKind.UNRESOLVED_TYPE);
+            List<Parameter> params=parameters(declaration);
+            for(int i=0;i<params.size();i++) {
+                BindingRef b=source.declarations.get(params.get(i));
+                if(b==null){unknown(params.get(i),UnknownKind.UNRESOLVED_TYPE);continue;}
+                Set<AccessPath> value=i<arguments.size()?arguments.get(i):Set.of(binding(b));
+                state.variables.put(b,new LinkedHashSet<>(value));alias(params.get(i),binding(b),value);
+            }
+            var returned=new LinkedHashSet<AccessPath>();statement(body,state,context,active,returned);
+            active.remove(source.ref(declaration));return Set.copyOf(returned);
+        }
+        void statement(Object node,State state,List<NodeRef<CallExpr>> context,Set<NodeRef<?>> active,Set<AccessPath> returned){
+            if(!admit(node))return;
+            observe(state);
+            switch(node) {
+                case Block n -> {for(StatementNode child:n.statements()) {statement(child,state,context,active,returned);if(child instanceof ReturnStatement||child instanceof ThrowStatement||child instanceof BreakStatement||child instanceof ContinueStatement)break;}}
+                case VariableDeclaration n -> {
+                    Set<AccessPath> value=expression(n.initializer(),state,context,active);BindingRef target=source.declarations.get(n);
+                    if(target!=null){state.variables.put(target,new LinkedHashSet<>(value));alias(n,binding(target),value);}
+                }
+                case FunctionDeclaration n -> {BindingRef b=source.declarations.get(n);if(b!=null){state.variables.put(b,Set.of(binding(b)));capture(n,b,state);}}
+                case ClassDeclaration ignored -> { }
+                case ExpressionStatement n -> expression(n.expr(),state,context,active);
+                case ReturnStatement n -> {Set<AccessPath> values=n.expr().map(e->expression(e,state,context,active)).orElse(Set.of());returned.addAll(values);if(context.isEmpty()){returns.addAll(values);escape(values,state);}}
+                case ThrowStatement n -> {
+                    Set<AccessPath> value=expression(n.expr(),state,context,active);escape(value,state);
+                    for(Set<AccessPath> thrown:thrownValues)thrown.addAll(value);
+                }
+                case DeleteStatement n -> writes.addAll(storage(n.target(),state,context,active));
+                case IfStatement n -> {
+                    expression(n.condition(),state,context,active);State left=state.copy(),right=state.copy();statement(n.thenBlock(),left,context,active,returned);
+                    n.elseBranch().ifPresent(branch->statement(branch instanceof Either.Left<IfStatement,Block> l?l.value():((Either.Right<IfStatement,Block>)branch).value(),right,context,active,returned));
+                    state.join(left);state.join(right);
+                }
+                case WhileStatement n -> loop(n,n.condition(),null,n.body(),state,context,active,returned);
+                case ForOfStatement n -> {
+                    Set<AccessPath> items=expression(n.iterable(),state,context,active);Set<AccessPath> elements=step(items,new PathStep.Element(),n);reads.addAll(elements);
+                    BindingRef b=source.declarations.get(n);if(b!=null)state.variables.put(b,dereference(elements,state));
+                    loop(n,null,null,n.body(),state,context,active,returned);
+                }
+                case TryStatement n -> {
+                    State before=state.copy();var thrown=new LinkedHashSet<AccessPath>();
+                    exceptionalStates.add(before);thrownValues.add(thrown);statement(n.tryBlock(),state,context,active,returned);
+                    exceptionalStates.remove(exceptionalStates.size()-1);thrownValues.remove(thrownValues.size()-1);
+                    // Catch joins all potentially throwing prefixes, including overwritten aliases.
+                    before.join(state);BindingRef b=source.declarations.get(n);
+                    if(b!=null){thrown.add(binding(b));before.variables.put(b,thrown);alias(n,binding(b),thrown);}
+                    statement(n.catchBlock(),before,context,active,returned);state.join(before);
+                }
+                case ExportDeclaration n -> statement(n.declaration(),state,context,active,returned);
+                case ImportDeclaration ignored -> { }
+                case BreakStatement ignored -> { }
+                case ContinueStatement ignored -> { }
+                default -> unknown(node,UnknownKind.UNSUPPORTED);
+            }
+            observe(state);
+        }
+        void loop(Object at,ExpressionNode condition,ExpressionNode update,Block body,State state,List<NodeRef<CallExpr>> context,Set<NodeRef<?>> active,Set<AccessPath> returned){
+            for(int i=0;i<LOOP_LIMIT;i++) {
+                State prior=state.copy(),iteration=state.copy();
+                if(condition!=null)expression(condition,iteration,context,active);
+                statement(body,iteration,context,active,returned);if(update!=null)expression(update,iteration,context,active);
+                state.join(iteration);if(state.equals(prior))return;
+            }unknown(at,UnknownKind.ANALYSIS_LIMIT);
+        }
+        Set<AccessPath> storage(ExpressionNode expr,State state,List<NodeRef<CallExpr>> context,Set<NodeRef<?>> active){
+            if(expr instanceof IdentifierExpr){BindingRef b=source.target(expr);return b==null?Set.of():Set.of(binding(b));}
+            if(expr instanceof MemberAccessExpr n){
+                Set<AccessPath> roots=expression(n.object(),state,context,active);BindingRef field=source.target(n);
+                return step(roots,field==null?new PathStep.Key(n.field()):new PathStep.Field(field),n);
+            }
+            if(expr instanceof IndexExpr n){Set<AccessPath> roots=expression(n.array(),state,context,active);expression(n.index(),state,context,active);
+                PathStep key=n.index() instanceof LiteralExpr l&&l.value() instanceof LiteralValue.StringLiteral s?new PathStep.Key(s.value()):new PathStep.Element();return step(roots,key,n);}
+            unknown(expr,UnknownKind.UNSUPPORTED);expression(expr,state,context,active);return Set.of();
+        }
+        Set<AccessPath> expression(ExpressionNode node,State state,List<NodeRef<CallExpr>> context,Set<NodeRef<?>> active){
+            if(!admit(node))return Set.of();
+            observe(state);
+            if(source.typeOf(node)==Type.Error.INSTANCE)unknown(node,UnknownKind.UNRESOLVED_TYPE);
+            Set<AccessPath> value=switch(node) {
+                case IdentifierExpr n -> {BindingRef target=source.target(n);
+                    if(target==null){if(source.typeOf(n)==Type.Error.INSTANCE)unknown(n,UnknownKind.UNRESOLVED_TYPE);yield Set.of();}
+                    AccessPath slot=binding(target);reads.add(slot);yield state.variables.getOrDefault(target,Set.of(slot));
+                }
+                case LiteralExpr ignored -> Set.of();
+                case MemberAccessExpr n -> {
+                    BindingRef target=source.target(n);
+                    if(target!=null&&source.node(source.binding(target).declaration()) instanceof FunctionDeclaration){expression(n.object(),state,context,active);yield Set.of(binding(target));}
+                    Set<AccessPath> slots=storage(n,state,context,active);reads.addAll(slots);yield dereference(slots,state);
+                }
+                case IndexExpr n -> {Set<AccessPath> slots=storage(n,state,context,active);reads.addAll(slots);yield dereference(slots,state);}
+                case AssignmentExpr n -> {
+                    Set<AccessPath> slots=storage(n.target(),state,context,active);
+                    if(n.operator()!=AssignmentOperator.ASSIGN)reads.addAll(slots);
+                    Set<AccessPath> result=expression(n.value(),state,context,active);writes.addAll(slots);
+                    if(n.target() instanceof IdentifierExpr&&source.target(n.target())!=null)state.variables.put(source.target(n.target()),new LinkedHashSet<>(result));
+                    else for(AccessPath slot:slots) {
+                        if(!state.heap.containsKey(slot))state.heap.put(slot,new LinkedHashSet<>(Set.of(slot)));
+                        state.heap.get(slot).addAll(result);
+                        if(slot.root() instanceof HeapRoot.Binding)escape(result,state);
+                    }
+                    for(AccessPath slot:slots)alias(n,slot,result);yield result;
+                }
+                case ArrayLiteralExpr n -> {
+                    Set<AccessPath> roots=allocation(n,context),items=new LinkedHashSet<>();
+                    for(ExpressionNode e:n.elements())items.addAll(expression(e,state,context,active));
+                    for(AccessPath slot:step(roots,new PathStep.Element(),n)){state.heap.put(slot,items);alias(n,slot,items);}yield roots;
+                }
+                case ObjectLiteralExpr n -> {
+                    Set<AccessPath> roots=allocation(n,context);
+                    for(Property p:n.properties()) {
+                        if(p.key()!=null)expression(p.key(),state,context,active);Set<AccessPath> v=expression(p.value(),state,context,active);
+                        BindingRef field=source.target(p);PathStep key=field!=null?new PathStep.Field(field):p.staticName()!=null?new PathStep.Key(p.staticName()):new PathStep.Element();
+                        for(AccessPath slot:step(roots,key,p)){state.heap.put(slot,v);alias(p,slot,v);}
+                    }yield roots;
+                }
+                case FunctionExpr n -> {
+                    BindingRef b=source.declarations.get(n);
+                    if(b==null)yield Set.of();
+                    capture(n,b,state);yield Set.of(binding(b));
+                }
+                case CallExpr n -> call(n,state,context,active);
+                case ConditionalExpr n -> {
+                    expression(n.condition(),state,context,active);State left=state.copy(),right=state.copy();
+                    Set<AccessPath> l=expression(n.consequent(),left,context,active),r=expression(n.alternate(),right,context,active);
+                    state.join(left);state.join(right);yield union(l,r);
+                }
+                case BinaryExpr n -> {Set<AccessPath> l=expression(n.left(),state,context,active);State branch=state.copy();Set<AccessPath> r=expression(n.right(),branch,context,active);state.join(branch);
+                    yield n.op()==BinaryOp.COALESCE?union(l,r):Set.of();}
+                case UnaryExpr n -> {expression(n.expr(),state,context,active);yield Set.of();}
+                case AssertionExpr n -> expression(n.value(),state,context,active);
+                case InstanceofExpr n -> {expression(n.value(),state,context,active);yield Set.of();}
+                case OptionalGuardExpr n -> expression(n.value(),state,context,active);
+                case OptionalChainExpr n -> {State branch=state.copy();Set<AccessPath> result=expression(n.expression(),branch,context,active);state.join(branch);yield result;}
+                case AwaitExpression n -> expression(n.callee(),state,context,active);
+                case TemplateLiteralExpr n -> {for(ExpressionNode part:n.parts())expression(part,state,context,active);yield Set.of();}
+                case HasExpr n -> {Set<AccessPath> roots=expression(n.object(),state,context,active);expression(n.key(),state,context,active);reads.addAll(step(roots,new PathStep.Element(),n));yield Set.of();}
+            };
+            results.computeIfAbsent(source.ref(node),k->new LinkedHashSet<>()).addAll(value);
+            if(aggregate(source.typeOf(node)))for(AccessPath slot:value)alias(node,slot,value);
+            observe(state);
+            return value;
+        }
+        Set<AccessPath> call(CallExpr call,State state,List<NodeRef<CallExpr>> context,Set<NodeRef<?>> active){
+            CallTarget target=source.resolvedCall(source.ref(call));calls.add(target);
+            Set<AccessPath> callee=expression(call.callee(),state,context,active);
+            var arguments=new ArrayList<Set<AccessPath>>();for(ExpressionNode arg:call.args())arguments.add(expression(arg,state,context,active));
+            List<NodeRef<CallExpr>> nested=new ArrayList<>(context);nested.add(source.ref(call));
+            if(target.dispatch()==Dispatch.INTRINSIC&&target.complete())return intrinsic(call,target.intrinsicId().orElseThrow(),arguments,state,nested,active);
+            var candidates=new LinkedHashSet<BindingRef>();
+            if(target.dispatch()==Dispatch.STATIC)candidates.addAll(target.candidates());
+            for(AccessPath path:callee)if(path.root() instanceof HeapRoot.Binding b&&path.steps().isEmpty())candidates.add(b.binding());
+            Set<AccessPath> result=new LinkedHashSet<>();boolean complete=!candidates.isEmpty();
+            for(AccessPath path:callee)if(!(path.root() instanceof HeapRoot.Binding b&&path.steps().isEmpty()
+                &&body(source.node(source.binding(b.binding()).declaration()))!=null))complete=false;
+            State before=state.copy();
+            for(BindingRef candidate:candidates){
+                Object declaration=source.node(source.binding(candidate).declaration());
+                if(body(declaration)!=null){State branch=before.copy();result.addAll(invoke(declaration,arguments,branch,nested,active));state.join(branch);}
+                else complete=false;
+            }
+            if(!complete){unknown(call,UnknownKind.UNRESOLVED_CALL);arguments.forEach(a->escape(a,state));escape(callee,state);}
+            return result;
+        }
+        Set<AccessPath> intrinsic(CallExpr call,String id,List<Set<AccessPath>> arguments,State state,List<NodeRef<CallExpr>> context,Set<NodeRef<?>> active){
+            String method=id.substring(id.lastIndexOf('.')+1);
+            Set<AccessPath> receiver=call.callee() instanceof MemberAccessExpr m?results.getOrDefault(source.ref(m.object()),Set.of()):Set.of();
+            boolean array=id.startsWith("Array.prototype.");
+            Set<AccessPath> elements=array?step(receiver,new PathStep.Element(),call):Set.of();
+            if(array)reads.addAll(elements);
+            if(array&&Set.of("push","pop","splice").contains(method)) {
+                writes.addAll(elements);writes.addAll(step(receiver,new PathStep.Key("length"),call));
+                if(method.equals("push")&&!arguments.isEmpty())for(AccessPath slot:elements){
+                    if(!state.heap.containsKey(slot))state.heap.put(slot,new LinkedHashSet<>(Set.of(slot)));
+                    state.heap.get(slot).addAll(arguments.get(0));alias(call,slot,state.heap.get(slot));
+                    if(slot.root() instanceof HeapRoot.Binding)escape(arguments.get(0),state);
+                }
+                if(method.equals("splice")) {
+                    Set<AccessPath> fresh=allocation(call,context),items=dereference(elements,state);
+                    for(AccessPath slot:step(fresh,new PathStep.Element(),call)){state.heap.put(slot,new LinkedHashSet<>(items));alias(call,slot,items);}
+                    return fresh;
+                }
+                return method.equals("pop")?dereference(elements,state):Set.of();
+            }
+            if(id.equals("Object.keys")||id.equals("JSON.stringify")||id.equals("Object.hasOwn"))
+                arguments.forEach(a->reads.addAll(step(a,new PathStep.Element(),call)));
+            if(array&&Set.of("slice","concat","filter","toSorted","map").contains(method)||id.equals("Array.from")||id.equals("Object.keys")||id.equals("JSON.parse")) {
+                Set<AccessPath> fresh=allocation(call,context),items=new LinkedHashSet<>();
+                if(array)items.addAll(dereference(elements,state));
+                if(method.equals("concat")&&!arguments.isEmpty())reads.addAll(step(arguments.get(0),new PathStep.Element(),call));
+                if(id.equals("JSON.parse")) {
+                    unknown(call,UnknownKind.UNSUPPORTED); // recursive decoded interior has no finite exact alias expansion
+                }
+                if(method.equals("concat")&&!arguments.isEmpty())items.addAll(dereference(step(arguments.get(0),new PathStep.Element(),call),state));
+                int callback=method.equals("map")||method.equals("filter")||method.equals("toSorted")?0:id.equals("Array.from")?1:-1;
+                if(id.equals("Array.from")&&!arguments.isEmpty()){Set<AccessPath> slots=step(arguments.get(0),new PathStep.Element(),call);reads.addAll(slots);items.addAll(dereference(slots,state));}
+                if(callback>=0&&callback<arguments.size()) {
+                    Set<AccessPath> mapped=callback(call,arguments.get(callback),method.equals("toSorted")?List.of(items,items):List.of(items,Set.of(),receiver),state,context,active);
+                    if(method.equals("map")||id.equals("Array.from"))items=mapped;
+                }
+                for(AccessPath slot:step(fresh,new PathStep.Element(),call)){state.heap.put(slot,new LinkedHashSet<>(items));alias(call,slot,items);}return fresh;
+            }
+            if(array&&Set.of("forEach","some","every","find","findIndex").contains(method)&&!arguments.isEmpty()) {
+                Set<AccessPath> items=dereference(elements,state);callback(call,arguments.get(0),List.of(items,Set.of(),receiver),state,context,active);
+                return method.equals("find")?items:Set.of();
+            }
+            if(id.equals("JSON.stringify"))unknown(call,UnknownKind.UNSUPPORTED); // recursively reached paths, not only one level
+            if(id.equals("console.log")||id.equals("console.error")){arguments.forEach(a->escape(a,state));unknown(call,UnknownKind.UNSUPPORTED);}
+            else if(!(id.startsWith("Math.")||id.startsWith("Number.")||id.startsWith("String.")||id.startsWith("String.prototype.")
+                ||id.equals("String")||id.equals("Number")||id.equals("JSON.stringify")||id.equals("Object.hasOwn")||id.equals("Array.isArray")
+                ||array&&Set.of("includes","indexOf","lastIndexOf","join").contains(method)))unknown(call,UnknownKind.UNSUPPORTED);
+            return Set.of();
+        }
+        void capture(Object node,BindingRef binding,State state){
+            var locals=new HashSet<BindingRef>();SourceSyntax.walk(node,child->{BindingRef local=source.declarations.get(child);if(local!=null)locals.add(local);});
+            var captured=new LinkedHashSet<AccessPath>();SourceSyntax.walk(node,child->{BindingRef target=source.target(child);
+                if(target!=null&&!locals.contains(target)){captured.add(binding(target));captured.addAll(state.variables.getOrDefault(target,Set.of(binding(target))));}});
+            captures.computeIfAbsent(binding,k->new LinkedHashSet<>()).addAll(captured);alias(node,binding(binding),captured);
+        }
+        void escapeCaptures(Set<AccessPath> paths){
+            for(AccessPath path:paths)if(path.root() instanceof HeapRoot.Binding b)
+                escapes.addAll(captures.getOrDefault(b.binding(),Set.of()));
+        }
+        void escape(Set<AccessPath> paths){escapes.addAll(paths);escapeCaptures(paths);}
+        void escape(Set<AccessPath> paths,State state){
+            var reachable=new LinkedHashSet<>(paths);boolean changed;
+            do{
+                changed=false;
+                for(var entry:state.heap.entrySet())if(reachable.stream().anyMatch(p->p.root().equals(entry.getKey().root())
+                    &&entry.getKey().steps().size()>=p.steps().size()&&entry.getKey().steps().subList(0,p.steps().size()).equals(p.steps())))
+                    changed|=reachable.addAll(entry.getValue());
+            }while(changed);
+            escape(reachable);
+        }
+        Set<AccessPath> callback(Object at,Set<AccessPath> paths,List<Set<AccessPath>> arguments,State state,List<NodeRef<CallExpr>> context,Set<NodeRef<?>> active){
+            var out=new LinkedHashSet<AccessPath>();boolean complete=!paths.isEmpty();
+            for(AccessPath path:paths) {
+                if(path.root() instanceof HeapRoot.Binding b&&path.steps().isEmpty()) {
+                    Object declaration=source.node(source.binding(b.binding()).declaration());
+                    if(body(declaration)!=null){
+                        boolean stable=false;
+                        for(int iteration=0;iteration<LOOP_LIMIT;iteration++){
+                            State prior=state.copy(),invocation=state.copy();
+                            out.addAll(invoke(declaration,arguments,invocation,context,active));state.join(invocation);
+                            if(state.equals(prior)){stable=true;break;}
+                        }
+                        if(!stable)unknown(at,UnknownKind.ANALYSIS_LIMIT);
+                        continue;
+                    }
+                }complete=false;
+            }
+            if(!complete){unknown(at,UnknownKind.UNRESOLVED_CALL);arguments.forEach(a->escape(a,state));}return out;
+        }
+    }
+}

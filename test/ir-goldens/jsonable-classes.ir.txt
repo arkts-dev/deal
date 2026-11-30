@@ -1,44 +1,44 @@
-module @test/ir-goldens/fixtures/jsonable-classes.deal:6:1-35:1
+module @test/ir-goldens/fixtures/jsonable-classes.deal:6:1-34:1
   class Point @test/ir-goldens/fixtures/jsonable-classes.deal:6:1-9:1
-    field x: number @test/ir-goldens/fixtures/jsonable-classes.deal:7:5-8:5
-    field y: number @test/ir-goldens/fixtures/jsonable-classes.deal:8:5-9:1
+    field x: number @test/ir-goldens/fixtures/jsonable-classes.deal:7:5-7:14
+    field y: number @test/ir-goldens/fixtures/jsonable-classes.deal:8:5-8:14
   class User @test/ir-goldens/fixtures/jsonable-classes.deal:11:1-15:1
-    field name: string @test/ir-goldens/fixtures/jsonable-classes.deal:12:5-13:7
-    field age?: number @test/ir-goldens/fixtures/jsonable-classes.deal:13:5-14:10
-    field active: boolean @test/ir-goldens/fixtures/jsonable-classes.deal:14:5-15:1
+    field name: string @test/ir-goldens/fixtures/jsonable-classes.deal:12:5-12:17
+    field age?: number @test/ir-goldens/fixtures/jsonable-classes.deal:13:5-13:17
+    field active: boolean @test/ir-goldens/fixtures/jsonable-classes.deal:14:5-14:20
   class Config @test/ir-goldens/fixtures/jsonable-classes.deal:17:1-22:1
-    field title: string @test/ir-goldens/fixtures/jsonable-classes.deal:18:5-19:9
-    field count: number @test/ir-goldens/fixtures/jsonable-classes.deal:19:5-20:9
-    field ratio: number @test/ir-goldens/fixtures/jsonable-classes.deal:20:5-21:11
-    field enabled: boolean @test/ir-goldens/fixtures/jsonable-classes.deal:21:5-22:1
-  function makePoint: Point @test/ir-goldens/fixtures/jsonable-classes.deal:24:1-28:8
-    param x: number @test/ir-goldens/fixtures/jsonable-classes.deal:24:20-24:29
+    field title: string @test/ir-goldens/fixtures/jsonable-classes.deal:18:5-18:18
+    field count: number @test/ir-goldens/fixtures/jsonable-classes.deal:19:5-19:18
+    field ratio: number @test/ir-goldens/fixtures/jsonable-classes.deal:20:5-20:18
+    field enabled: boolean @test/ir-goldens/fixtures/jsonable-classes.deal:21:5-21:21
+  function makePoint: Point @test/ir-goldens/fixtures/jsonable-classes.deal:24:1-26:1
+    param x: number @test/ir-goldens/fixtures/jsonable-classes.deal:24:20-24:28
       [boundary: param-entry]
-    param y: number @test/ir-goldens/fixtures/jsonable-classes.deal:24:31-24:40
+    param y: number @test/ir-goldens/fixtures/jsonable-classes.deal:24:31-24:39
       [boundary: param-entry]
     body
-      return @test/ir-goldens/fixtures/jsonable-classes.deal:25:5-26:1
+      return @test/ir-goldens/fixtures/jsonable-classes.deal:25:5-25:26
         [boundary: return]
         object : @test/ir-goldens/fixtures/jsonable-classes.deal/Point @test/ir-goldens/fixtures/jsonable-classes.deal:25:12-25:25
           [boundary: class-construct]
           ident x : number @test/ir-goldens/fixtures/jsonable-classes.deal:25:17-25:17
           ident y : number @test/ir-goldens/fixtures/jsonable-classes.deal:25:23-25:23
-  function decodePoint: Point @test/ir-goldens/fixtures/jsonable-classes.deal:28:1-32:8
-    param text: string @test/ir-goldens/fixtures/jsonable-classes.deal:28:22-28:34
+  function decodePoint: Point @test/ir-goldens/fixtures/jsonable-classes.deal:28:1-30:1
+    param text: string @test/ir-goldens/fixtures/jsonable-classes.deal:28:22-28:33
       [boundary: param-entry]
     body
-      return @test/ir-goldens/fixtures/jsonable-classes.deal:29:5-30:1
+      return @test/ir-goldens/fixtures/jsonable-classes.deal:29:5-29:28
         [boundary: return]
         call : @test/ir-goldens/fixtures/jsonable-classes.deal/Point @test/ir-goldens/fixtures/jsonable-classes.deal:29:12-29:27
           member .parse : (string)->unknown @test/ir-goldens/fixtures/jsonable-classes.deal:29:12-29:21
             [boundary: table-read]
             ident JSON : record @test/ir-goldens/fixtures/jsonable-classes.deal:29:12-29:15
           ident text : string @test/ir-goldens/fixtures/jsonable-classes.deal:29:23-29:26
-  function encodePoint: string @test/ir-goldens/fixtures/jsonable-classes.deal:32:1-35:1
-    param point: Point @test/ir-goldens/fixtures/jsonable-classes.deal:32:22-32:34
+  function encodePoint: string @test/ir-goldens/fixtures/jsonable-classes.deal:32:1-34:1
+    param point: Point @test/ir-goldens/fixtures/jsonable-classes.deal:32:22-32:33
       [boundary: param-entry]
     body
-      return @test/ir-goldens/fixtures/jsonable-classes.deal:33:5-34:1
+      return @test/ir-goldens/fixtures/jsonable-classes.deal:33:5-33:43
         [boundary: return]
         assert as string @test/ir-goldens/fixtures/jsonable-classes.deal:33:12-33:42
           [boundary: assertion]

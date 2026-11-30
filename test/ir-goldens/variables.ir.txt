@@ -1,22 +1,22 @@
-module @test/ir-goldens/fixtures/variables.deal:5:1-12:1
-  function main: null @test/ir-goldens/fixtures/variables.deal:5:1-12:1
+module @test/ir-goldens/fixtures/variables.deal:5:1-11:1
+  function main: null @test/ir-goldens/fixtures/variables.deal:5:1-11:1
     body
-      let x: number @test/ir-goldens/fixtures/variables.deal:6:5-7:7
+      let x: number @test/ir-goldens/fixtures/variables.deal:6:5-6:24
         [boundary: var-annotation]
         literal 100.0 : number @test/ir-goldens/fixtures/variables.deal:6:21-6:23
-      let y: number @test/ir-goldens/fixtures/variables.deal:7:5-8:7
+      let y: number @test/ir-goldens/fixtures/variables.deal:7:5-7:16
         literal 200.0 : number @test/ir-goldens/fixtures/variables.deal:7:13-7:15
-      let z: [number] @test/ir-goldens/fixtures/variables.deal:8:5-9:5
+      let z: [number] @test/ir-goldens/fixtures/variables.deal:8:5-8:32
         [boundary: var-annotation]
         array : [number] @test/ir-goldens/fixtures/variables.deal:8:23-8:31
           literal 1.0 : number @test/ir-goldens/fixtures/variables.deal:8:24-8:24
           literal 2.0 : number @test/ir-goldens/fixtures/variables.deal:8:27-8:27
           literal 3.0 : number @test/ir-goldens/fixtures/variables.deal:8:30-8:30
-      expr-stmt @test/ir-goldens/fixtures/variables.deal:9:5-9:11
+      expr-stmt @test/ir-goldens/fixtures/variables.deal:9:5-9:12
         assign = : number @test/ir-goldens/fixtures/variables.deal:9:5-9:11
           [boundary: assignment]
           ident x : number @test/ir-goldens/fixtures/variables.deal:9:5-9:5
           literal 500.0 : number @test/ir-goldens/fixtures/variables.deal:9:9-9:11
-      return @test/ir-goldens/fixtures/variables.deal:10:5-11:1
+      return @test/ir-goldens/fixtures/variables.deal:10:5-10:16
         [boundary: return]
         literal null : null @test/ir-goldens/fixtures/variables.deal:10:12-10:15

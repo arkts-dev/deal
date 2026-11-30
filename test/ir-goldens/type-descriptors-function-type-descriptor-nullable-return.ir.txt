@@ -1,26 +1,26 @@
-module @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-nullable-return.deal:4:1-9:1
-  function maybe: ?number @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-nullable-return.deal:4:1-5:6
-    param x: number @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-nullable-return.deal:4:16-4:25
+module @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-nullable-return.deal:4:1-8:1
+  function maybe: ?number @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-nullable-return.deal:4:1-4:84
+    param x: number @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-nullable-return.deal:4:16-4:24
       [boundary: param-entry]
     body
-      if @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-nullable-return.deal:4:44-4:79
+      if @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-nullable-return.deal:4:44-4:72
         binary === : boolean @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-nullable-return.deal:4:48-4:54
           ident x : number @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-nullable-return.deal:4:48-4:48
           literal 0.0 : number @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-nullable-return.deal:4:54-4:54
         block @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-nullable-return.deal:4:57-4:72
-          return @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-nullable-return.deal:4:59-4:72
+          return @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-nullable-return.deal:4:59-4:70
             [boundary: return]
             literal null : null @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-nullable-return.deal:4:66-4:69
-      return @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-nullable-return.deal:4:74-4:84
+      return @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-nullable-return.deal:4:74-4:82
         [boundary: return]
         ident x : number @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-nullable-return.deal:4:81-4:81
-  export @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-nullable-return.deal:5:1-9:1
+  export @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-nullable-return.deal:5:1-8:1
     [boundary: export]
-    function main: null @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-nullable-return.deal:5:8-9:1
+    function main: null @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-nullable-return.deal:5:8-8:1
       body
-        let f: (number)->?number @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-nullable-return.deal:6:1-7:6
+        let f: (number)->?number @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-nullable-return.deal:6:1-6:44
           [boundary: var-annotation]
           ident maybe : (number)->?number @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-nullable-return.deal:6:39-6:43
-        return @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-nullable-return.deal:7:1-8:1
+        return @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-nullable-return.deal:7:1-7:12
           [boundary: return]
           literal null : null @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-nullable-return.deal:7:8-7:11

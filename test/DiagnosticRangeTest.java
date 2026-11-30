@@ -751,11 +751,11 @@ public class DiagnosticRangeTest {
             "program span offsets (" + prog.startScalarOffset() + ","
                 + prog.endScalarOffset() + ") != (0,11)");
         check(prog.startLine() == 1 && prog.startColumn() == 1
-                && prog.endLine() == 1 && prog.endColumn() == 12,
-            "program span positions must stay (1,1)-(1,12)");
+                && prog.endLine() == 1 && prog.endColumn() == 11,
+            "program span ends at its consumed semicolon, not EOF");
 
         // Statement span: spanBetween(Token,Token) — let start to the
-        // consumed ';'/'EOF' end. Lexeme scalar counts recomputed
+        // consumed ';' end. Lexeme scalar counts recomputed
         // independently.
         check(ScalarSourceCursor.scalarCount("let") == 3, "scalarCount(\"let\") != 3");
         check(ScalarSourceCursor.scalarCount("42") == 2, "scalarCount(\"42\") != 2");
@@ -788,8 +788,8 @@ public class DiagnosticRangeTest {
             "UNKNOWN-input program span offsets (" + uprog.startScalarOffset() + ","
                 + uprog.endScalarOffset() + ") != UNKNOWN");
         check(uprog.startLine() == 1 && uprog.startColumn() == 1
-                && uprog.endLine() == 1 && uprog.endColumn() == 12,
-            "UNKNOWN-input program span positions must stay (1,1)-(1,12)");
+                && uprog.endLine() == 1 && uprog.endColumn() == 11,
+            "UNKNOWN-input program span ends at its consumed semicolon");
 
         // Mixed: known start offset, UNKNOWN end offset -> the known start
         // propagates, the end stays UNKNOWN, hasScalarOffsets() is false.
@@ -838,12 +838,12 @@ public class DiagnosticRangeTest {
             + two.diagnostics());
         Span twospan = two.program().span();
         check(twospan.hasScalarOffsets(), "two-statement program span must have offsets");
-        check(twospan.startScalarOffset() == 5 && twospan.endScalarOffset() == 9,
+        check(twospan.startScalarOffset() == 5 && twospan.endScalarOffset() == 10,
             "two-statement program span offsets (" + twospan.startScalarOffset() + ","
-                + twospan.endScalarOffset() + ") != (5,9)");
+                + twospan.endScalarOffset() + ") != (5,10)");
         check(twospan.startLine() == 2 && twospan.startColumn() == 3
-                && twospan.endLine() == 3 && twospan.endColumn() == 1,
-            "two-statement program span positions must stay (2,3)-(3,1)");
+                && twospan.endLine() == 3 && twospan.endColumn() == 2,
+            "two-statement program includes its final consumed semicolon");
     }
 
     private static void testPeekPseudoEof() {

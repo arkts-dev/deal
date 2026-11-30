@@ -1,32 +1,32 @@
-module @test/ir-goldens/fixtures/calls.deal:4:1-16:1
-  function add: number @test/ir-goldens/fixtures/calls.deal:4:1-8:8
-    param a: number @test/ir-goldens/fixtures/calls.deal:4:14-4:23
+module @test/ir-goldens/fixtures/calls.deal:4:1-15:1
+  function add: number @test/ir-goldens/fixtures/calls.deal:4:1-6:1
+    param a: number @test/ir-goldens/fixtures/calls.deal:4:14-4:22
       [boundary: param-entry]
-    param b: number @test/ir-goldens/fixtures/calls.deal:4:25-4:34
+    param b: number @test/ir-goldens/fixtures/calls.deal:4:25-4:33
       [boundary: param-entry]
     body
-      return @test/ir-goldens/fixtures/calls.deal:5:5-6:1
+      return @test/ir-goldens/fixtures/calls.deal:5:5-5:17
         [boundary: return]
         binary + : number @test/ir-goldens/fixtures/calls.deal:5:12-5:16
           ident a : number @test/ir-goldens/fixtures/calls.deal:5:12-5:12
           ident b : number @test/ir-goldens/fixtures/calls.deal:5:16-5:16
-  function double: number @test/ir-goldens/fixtures/calls.deal:8:1-12:8
-    param x: number @test/ir-goldens/fixtures/calls.deal:8:17-8:26
+  function double: number @test/ir-goldens/fixtures/calls.deal:8:1-10:1
+    param x: number @test/ir-goldens/fixtures/calls.deal:8:17-8:25
       [boundary: param-entry]
     body
-      return @test/ir-goldens/fixtures/calls.deal:9:5-10:1
+      return @test/ir-goldens/fixtures/calls.deal:9:5-9:21
         [boundary: return]
         call : number @test/ir-goldens/fixtures/calls.deal:9:12-9:20
           ident add : (number,number)->number @test/ir-goldens/fixtures/calls.deal:9:12-9:14
           ident x : number @test/ir-goldens/fixtures/calls.deal:9:16-9:16
           ident x : number @test/ir-goldens/fixtures/calls.deal:9:19-9:19
-  function main: null @test/ir-goldens/fixtures/calls.deal:12:1-16:1
+  function main: null @test/ir-goldens/fixtures/calls.deal:12:1-15:1
     body
-      let r: number @test/ir-goldens/fixtures/calls.deal:13:5-14:10
+      let r: number @test/ir-goldens/fixtures/calls.deal:13:5-13:30
         [boundary: var-annotation]
         call : number @test/ir-goldens/fixtures/calls.deal:13:21-13:29
           ident double : (number)->number @test/ir-goldens/fixtures/calls.deal:13:21-13:26
           literal 5.0 : number @test/ir-goldens/fixtures/calls.deal:13:28-13:28
-      return @test/ir-goldens/fixtures/calls.deal:14:5-15:1
+      return @test/ir-goldens/fixtures/calls.deal:14:5-14:16
         [boundary: return]
         literal null : null @test/ir-goldens/fixtures/calls.deal:14:12-14:15

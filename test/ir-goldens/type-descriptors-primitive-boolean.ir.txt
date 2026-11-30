@@ -1,9 +1,9 @@
-module @test/ir-goldens/fixtures/type-descriptors-primitive-boolean.deal:4:1-5:1
-  function f: null @test/ir-goldens/fixtures/type-descriptors-primitive-boolean.deal:4:1-5:1
+module @test/ir-goldens/fixtures/type-descriptors-primitive-boolean.deal:4:1-4:58
+  function f: null @test/ir-goldens/fixtures/type-descriptors-primitive-boolean.deal:4:1-4:58
     body
-      let x: boolean @test/ir-goldens/fixtures/type-descriptors-primitive-boolean.deal:4:22-4:50
+      let x: boolean @test/ir-goldens/fixtures/type-descriptors-primitive-boolean.deal:4:22-4:43
         [boundary: var-annotation]
         literal true : boolean @test/ir-goldens/fixtures/type-descriptors-primitive-boolean.deal:4:39-4:42
-      return @test/ir-goldens/fixtures/type-descriptors-primitive-boolean.deal:4:45-4:58
+      return @test/ir-goldens/fixtures/type-descriptors-primitive-boolean.deal:4:45-4:56
         [boundary: return]
         literal null : null @test/ir-goldens/fixtures/type-descriptors-primitive-boolean.deal:4:52-4:55

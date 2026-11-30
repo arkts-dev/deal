@@ -1,7 +1,7 @@
-module @test/ir-goldens/fixtures/arrays.deal:4:1-11:1
-  function main: null @test/ir-goldens/fixtures/arrays.deal:4:1-11:1
+module @test/ir-goldens/fixtures/arrays.deal:4:1-10:1
+  function main: null @test/ir-goldens/fixtures/arrays.deal:4:1-10:1
     body
-      let a: [number] @test/ir-goldens/fixtures/arrays.deal:5:5-6:7
+      let a: [number] @test/ir-goldens/fixtures/arrays.deal:5:5-5:38
         [boundary: var-annotation]
         array : [number] @test/ir-goldens/fixtures/arrays.deal:5:23-5:37
           literal 1.0 : number @test/ir-goldens/fixtures/arrays.deal:5:24-5:24
@@ -9,19 +9,19 @@ module @test/ir-goldens/fixtures/arrays.deal:4:1-11:1
           literal 3.0 : number @test/ir-goldens/fixtures/arrays.deal:5:30-5:30
           literal 4.0 : number @test/ir-goldens/fixtures/arrays.deal:5:33-5:33
           literal 5.0 : number @test/ir-goldens/fixtures/arrays.deal:5:36-5:36
-      let x: number @test/ir-goldens/fixtures/arrays.deal:6:5-7:7
+      let x: number @test/ir-goldens/fixtures/arrays.deal:6:5-6:25
         [boundary: var-annotation]
         index [] : number @test/ir-goldens/fixtures/arrays.deal:6:21-6:24
           ident a : [number] @test/ir-goldens/fixtures/arrays.deal:6:21-6:21
           literal 0.0 : number @test/ir-goldens/fixtures/arrays.deal:6:23-6:23
-      let y: number @test/ir-goldens/fixtures/arrays.deal:7:5-8:7
+      let y: number @test/ir-goldens/fixtures/arrays.deal:7:5-7:25
         [boundary: var-annotation]
         index [] : number @test/ir-goldens/fixtures/arrays.deal:7:21-7:24
           ident a : [number] @test/ir-goldens/fixtures/arrays.deal:7:21-7:21
           literal 2.0 : number @test/ir-goldens/fixtures/arrays.deal:7:23-7:23
-      let empty: [number] @test/ir-goldens/fixtures/arrays.deal:8:5-9:10
+      let empty: [number] @test/ir-goldens/fixtures/arrays.deal:8:5-8:29
         [boundary: var-annotation]
         array : [number] @test/ir-goldens/fixtures/arrays.deal:8:27-8:28
-      return @test/ir-goldens/fixtures/arrays.deal:9:5-10:1
+      return @test/ir-goldens/fixtures/arrays.deal:9:5-9:16
         [boundary: return]
         literal null : null @test/ir-goldens/fixtures/arrays.deal:9:12-9:15

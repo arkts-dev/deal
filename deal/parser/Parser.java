@@ -356,6 +356,7 @@ public final class Parser {
             skipRejectedClassMember();
             return null;
         }
+        Token fieldStart = peek();
         boolean readonly = peek().lexeme().equals("readonly") && isPropertyName(peek(1));
         if (readonly) advance();
         if (!isPropertyName(peek())) {
@@ -392,7 +393,7 @@ public final class Parser {
         // Class fields require their ';'.
         checkTerminator(diagCountBefore);
 
-        Span sp = spanBetween(nameToken, previousOrCurrent());
+        Span sp = spanBetween(fieldStart, previousOrCurrent());
         return new ClassField(sp, nameToken.lexeme(), optional, nullable, type, readonly);
     }
 
@@ -841,7 +842,7 @@ public final class Parser {
         if (expr == null) { synchronize(); return null; }
 
         optionalSemicolon();
-        return new ExpressionStatement(expr.span(), expr);
+        return new ExpressionStatement(spanBetween(expr.span(), spanOf(previous())), expr);
     }
 
     // =======================================================================
@@ -2356,7 +2357,7 @@ public final class Parser {
 
     private Token previousOrCurrent() {
         if (pos == 0) return peek();
-        return tokens.get(Math.min(pos, tokens.size() - 1));
+        return tokens.get(Math.min(pos - 1, tokens.size() - 1));
     }
 
     private boolean match(TokenType type) {

@@ -1,0 +1,313 @@
+package deal.amend;
+
+import deal.ast.*;
+import deal.checker.*;
+import deal.diagnostics.*;
+import deal.identity.CanonicalModuleIdentity;
+import deal.lexer.Lexer;
+import deal.parser.Parser;
+import deal.semantic.CanonicalTypeText;
+import deal.types.Type;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.*;
+
+/** Frontend-only, supplied-source analysis. No filesystem reads or execution. */
+public final class SourceAnalysis {
+    private SourceAnalysis() {}
+
+    public static SourceSnapshot check(Map<String,String> sources, ModuleResolver resolver) {
+        Objects.requireNonNull(resolver, "resolver");
+        var engine = new Engine(sources, resolver);
+        for (String module : new TreeSet<>(engine.sources.keySet())) engine.check(module);
+        return new Snapshot(engine);
+    }
+
+    public static FragmentResult checkFragment(FragmentInput input, FragmentContext context) {
+        var base = snapshot(context.declarations());
+        if (!base.modules.containsKey(context.module())) throw new IllegalArgumentException("Unknown context module");
+        String module = context.module();
+        String original = base.modules.get(module).source();
+        context.variables().keySet().forEach(SourcePrinter::identifier);
+        context.imports().keySet().forEach(SourcePrinter::identifier);
+        String name = "fragment";
+        while (original.contains(name)) name += "_";
+        StringBuilder prefix = new StringBuilder();
+        new TreeMap<>(context.imports()).forEach((alias,path) -> prefix.append("import * as ")
+            .append(alias).append(" from ").append(SourcePrinter.quote(path)).append(";\n"));
+        Snapshot typing=base;
+        if(!context.imports().isEmpty()) {
+            var contextSources=base.sources();contextSources.put(module,prefix+original);
+            typing=(Snapshot)check(contextSources,base.engine.external);
+        }
+        final Snapshot typeContext=typing;
+        String params = String.join(", ", new TreeMap<>(context.variables()).entrySet().stream()
+            .map(e -> e.getKey() + ": " + typeText(e.getValue(), typeContext, module)).toList());
+        String expected = input.expected().map(t -> typeText(t, typeContext, module)).orElse("unknown");
+        String head = switch (input.kind()) {
+            case DECLARATIONS -> "";
+            case TYPE -> "function " + name + "(): ";
+            case EXPRESSION -> "function " + name + "(" + params + "): " + expected + " { return ";
+            case STATEMENTS -> "function " + name + "(" + params + "): "
+                + input.expected().map(t -> typeText(t, typeContext, module)).orElse("void") + " {\n";
+        };
+        String tail = switch (input.kind()) {
+            case DECLARATIONS -> "";
+            case TYPE -> " { let fragmentError: Error = { name: \"Fragment\", message: \"type\" }; throw fragmentError; }";
+            case EXPRESSION -> "; }";
+            case STATEMENTS -> "\n}";
+        };
+        // Keep the declaring module identity: no copied classes or invented nominal identities.
+        String text = input.kind()==FragmentKind.DECLARATIONS
+            ? prefix+input.text()+"\n"+original : prefix + original + "\n" + head + input.text() + tail;
+        var sources = base.sources();
+        sources.put(module, text);
+        int start = input.kind()==FragmentKind.DECLARATIONS?prefix.length():(prefix + original + "\n" + head).length();
+        int end = start + input.text().length();
+        Engine engine=new Engine(sources,base.engine.external);
+        engine.fragmentOrigins=new FragmentOrigins(module,input.sourceId(),start,end,input.text());
+        for(String path:new TreeSet<>(engine.sources.keySet()))engine.check(path);
+        Snapshot checked=new Snapshot(engine);
+        Optional<NodeRef<?>> root = checked.nodes.entrySet().stream()
+            .filter(e -> e.getKey().module().equals(module))
+            .filter(e -> {
+                Object n = checked.node(e.getKey());
+                int a = SourceSyntax.start(n, text), b = SourceSyntax.end(n, text);
+                return switch (input.kind()) {
+                    case EXPRESSION -> n instanceof ExpressionNode && a >= start && b <= end;
+                    case TYPE -> n instanceof TypeNode && a >= start && b <= end;
+                    case STATEMENTS -> n instanceof Block && a < start && b > end;
+                    case DECLARATIONS -> n instanceof ProgramNode;
+                };
+            }).max(Comparator.comparingInt(e -> e.getValue().scalarLength())).map(Map.Entry::getKey);
+        return new FragmentResult(checked, root);
+    }
+
+    static String typeText(Type type, Snapshot source, String module) {
+        if (type instanceof Type.Class cls) {
+            var symbols = source.modules.get(module).checks().symbolTable();
+            for (var entry : symbols.symbols().entrySet()) {
+                if (entry.getValue() instanceof Symbol.ClassSymbol c && c.identity().equals(cls.identity()))
+                    return entry.getKey();
+                if (entry.getValue() instanceof Symbol.ModuleSymbol m)
+                    for (var c : m.classSymbols().values()) if (c.identity().equals(cls.identity()))
+                        return entry.getKey() + "." + c.name();
+            }
+            throw new IllegalArgumentException("Type has no accessible source spelling: " + cls.name());
+        }
+        if (type instanceof Type.Array a)
+            return (a.readonly() ? "readonly " : "") + "(" + typeText(a.element(),source,module) + ")[]";
+        if (type instanceof Type.Nullable n)
+            return "(" + typeText(n.inner(),source,module) + ")" + (n.admitsNull()?" | null":"")
+                + (n.admitsUndefined()?" | undefined":"");
+        if (type instanceof Type.Func f)
+            return "(" + String.join(", ", java.util.stream.IntStream.range(0,f.paramTypes().size())
+                .mapToObj(i -> "p"+i+": "+typeText(f.paramTypes().get(i),source,module)).toList()) + ") => "
+                + (f.isAsync()?"Promise<":"") + typeText(f.returnType(),source,module) + (f.isAsync()?">":"");
+        return CanonicalTypeText.render(type);
+    }
+
+    static Snapshot snapshot(SourceSnapshot source) {
+        if (!(source instanceof Snapshot snapshot)) throw new IllegalArgumentException("Foreign snapshot implementation");
+        return snapshot;
+    }
+    static CompilerDiagnostic defect(String message, String module) {
+        return CompilerDiagnostic.error(DiagnosticCode.E6005, message, Span.synthetic(module));
+    }
+    private static String typeFingerprint(Type type){
+        if(type==null)return "absent";
+        if(type==Type.Error.INSTANCE)return "checker-error";
+        if(type instanceof Type.Class cls)return "class:"+cls.identity()+":"+cls.providerModule();
+        if(type instanceof Type.Array array)return "array:"+array.readonly()+":"+typeFingerprint(array.element());
+        if(type instanceof Type.Nullable nullable)return "nullish:"+nullable.admitsNull()+":"+nullable.admitsUndefined()+":"+typeFingerprint(nullable.inner());
+        if(type instanceof Type.Func function)return "function:"+function.isAsync()+":"+function.paramTypes().stream().map(SourceAnalysis::typeFingerprint).toList()+":"+typeFingerprint(function.returnType());
+        return type.getClass().getName()+":"+CanonicalTypeText.render(type);
+    }
+    static String digest(String text) {
+        try {
+            // Hash code units, not replacement-encoded UTF-8: lone surrogates are legal values.
+            var digest = MessageDigest.getInstance("SHA-256");
+            for (int i=0;i<text.length();i++) { char c=text.charAt(i); digest.update((byte)(c>>>8));digest.update((byte)c); }
+            return HexFormat.of().formatHex(digest.digest());
+        } catch (NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+    }
+
+    record FragmentOrigins(String module, String sourceId, int start, int end, String text) {}
+
+    static final class Engine implements ModuleResolver {
+        final Map<String,String> sources = new TreeMap<>();
+        final Map<String,SourceModule> modules = new LinkedHashMap<>();
+        final Map<String,NameResolver> resolvers = new HashMap<>();
+        final List<CompilerDiagnostic> diagnostics = new ArrayList<>();
+        final Set<String> active = new HashSet<>();
+        final FrozenResolver external;
+        FragmentOrigins fragmentOrigins;
+        Engine(Map<String,String> sources, ModuleResolver external) {
+            if(!(external instanceof FrozenResolver))
+                external.diagnosticSources().forEach((k,v)->this.sources.put(Objects.requireNonNull(k),Objects.requireNonNull(v)));
+            sources.forEach((k,v) -> this.sources.put(Objects.requireNonNull(k),Objects.requireNonNull(v)));
+            this.external = external instanceof FrozenResolver f ? f.copy() : new FrozenResolver(external);
+        }
+        SourceModule check(String module) {
+            if (modules.containsKey(module)) return modules.get(module);
+            if (!active.add(module)) return null;
+            try {
+                String text = sources.get(module);
+                var lex = new Lexer(text,module).tokenize();
+                var parse = new Parser(lex.tokens(),module).parse();
+                var ast = (ProgramNode) SourceSyntax.freeze(parse.program());
+                diagnostics.addAll(deal.module.ModuleShapeValidator.validate(ast,module,module.endsWith(".d.deal")));
+                var exports=new deal.module.ExportExtractor(module,module.endsWith(".d.deal"));
+                exports.extract(ast);diagnostics.addAll(exports.diagnostics());
+                var names = new NameResolver(module,this);
+                var symbols = names.resolve(ast);
+                var checks = TypeChecker.check(module,symbols,names,ast);
+                diagnostics.addAll(lex.diagnostics()); diagnostics.addAll(parse.diagnostics());
+                diagnostics.addAll(names.diagnostics()); diagnostics.addAll(checks.diagnostics());
+                var result = new SourceModule(text,ast,checks);
+                modules.put(module,result); resolvers.put(module,names);
+                return result;
+            } finally { active.remove(module); }
+        }
+        String target(String spec, String importer) {
+            if (sources.containsKey(spec)) return spec;
+            String resolved = Path.of(importer).resolveSibling(spec).normalize().toString().replace('\\','/');
+            for (String candidate : List.of(resolved,resolved+".deal",resolved+".d.deal",spec+".deal",spec+".d.deal"))
+                if (sources.containsKey(candidate)) return candidate;
+            return null;
+        }
+        SourceModule imported(String path,String from) throws ModuleNotFoundException {
+            String target=target(path,from);
+            if (target==null) return null;
+            if (active.contains(target)) throw new ModuleNotFoundException("Circular import: " + target);
+            return check(target);
+        }
+        Map<String,Symbol> exports(SourceModule module) {
+            var out=new LinkedHashMap<String,Symbol>();
+            for (var statement: module.ast().statements()) if(statement instanceof ExportDeclaration e) {
+                String name=SourceSyntax.name(e.declaration());
+                if(name!=null) { Symbol symbol=module.checks().symbolTable().resolve(name); if(symbol!=null) out.put(name,symbol); }
+            }
+            return out;
+        }
+        @Override public Map<String,Type> resolveModule(String path,String from,Set<String> progress) throws ModuleNotFoundException {
+            SourceModule m=imported(path,from); if(m==null)return external.resolveModule(path,from,progress);
+            var out=new LinkedHashMap<String,Type>(); exports(m).forEach((n,s)->out.put(n,symbolType(s)));return Map.copyOf(out);
+        }
+        @Override public Map<String,Symbol.ClassSymbol> resolveModuleClassSymbols(String path,String from,Set<String> progress) throws ModuleNotFoundException {
+            SourceModule m=imported(path,from);if(m==null)return external.resolveModuleClassSymbols(path,from,progress);
+            var out=new LinkedHashMap<String,Symbol.ClassSymbol>();exports(m).forEach((n,s)->{if(s instanceof Symbol.ClassSymbol c)out.put(n,c);});return Map.copyOf(out);
+        }
+        @Override public Map<String,Symbol.FunctionSymbol> resolveModuleFunctionSymbols(String path,String from,Set<String> progress) throws ModuleNotFoundException {
+            SourceModule m=imported(path,from);if(m==null)return external.resolveModuleFunctionSymbols(path,from,progress);
+            var out=new LinkedHashMap<String,Symbol.FunctionSymbol>();exports(m).forEach((n,s)->{if(s instanceof Symbol.FunctionSymbol f)out.put(n,f);});return Map.copyOf(out);
+        }
+        @Override public Symbol.ClassSymbol resolveClassSymbol(String name,String path,String from) throws ModuleNotFoundException {
+            String target=sources.containsKey(path)?path:target(path,from);
+            if(target!=null){SourceModule m=check(target);Symbol s=m==null?null:m.checks().symbolTable().resolve(name);return s instanceof Symbol.ClassSymbol c?c:null;}
+            return external.resolveClassSymbol(name,path,from);
+        }
+        @Override public Symbol.ClassSymbol resolveClassSymbol(String name,CanonicalModuleIdentity identity,String from) throws ModuleNotFoundException {
+            for(String module:sources.keySet()) {
+                SourceModule m=modules.get(module);
+                if(m!=null)for(Symbol s:m.checks().symbolTable().symbols().values())
+                    if(s instanceof Symbol.ClassSymbol c && c.name().equals(name)&&c.identity().moduleIdentity().equals(identity))return c;
+            }
+            return external.resolveClassSymbol(name,identity,from);
+        }
+        @Override public Type resolveTypeNodeInModule(TypeNode type,String module,String from) throws ModuleNotFoundException {
+            if(sources.containsKey(module)){check(module);NameResolver n=resolvers.get(module);return n==null?null:n.resolveTypeNode(type);}
+            return external.resolveTypeNodeInModule(type,module,from);
+        }
+        @Override public Symbol.ClassSymbol resolveTypeNodeClassSymbolInModule(TypeNode type,String module,String from) throws ModuleNotFoundException {
+            if(sources.containsKey(module)){check(module);NameResolver n=resolvers.get(module);return n==null?null:n.resolveTypeNodeClassSymbol(type);}
+            return external.resolveTypeNodeClassSymbolInModule(type,module,from);
+        }
+        @Override public Map<String,String> diagnosticSources(){return Map.copyOf(sources);}
+    }
+
+    static Type symbolType(Symbol symbol) {
+        return switch(symbol) {
+            case Symbol.VariableSymbol s -> s.type();
+            case Symbol.FunctionSymbol s -> s.funcType();
+            case Symbol.ClassSymbol s -> new Type.Class(s.name(),s.identity(),s.modulePath());
+            case Symbol.IntrinsicSymbol s -> s.type();
+            case Symbol.ModuleSymbol ignored -> Type.Error.INSTANCE;
+        };
+    }
+
+    /** Captures each provider answer once; the published snapshot never calls its live provider. */
+    static final class FrozenResolver implements ModuleResolver {
+        final ModuleResolver provider;
+        final Map<String,Map<String,Type>> exports=new TreeMap<>();
+        final Map<String,Map<String,Symbol.ClassSymbol>> classes=new TreeMap<>();
+        final Map<String,Map<String,Symbol.FunctionSymbol>> functions=new TreeMap<>();
+        final Map<String,Symbol.ClassSymbol> exact=new TreeMap<>();
+        final Map<String,Type> types=new TreeMap<>();
+        final Set<String> missing=new HashSet<>();
+        boolean sealed;
+        FrozenResolver(ModuleResolver provider){this.provider=provider;}
+        FrozenResolver copy(){
+            var copy=new FrozenResolver(provider);
+            copy.exports.putAll(exports);copy.classes.putAll(classes);copy.functions.putAll(functions);
+            copy.exact.putAll(exact);copy.types.putAll(types);copy.missing.addAll(missing);copy.sealed=sealed;
+            return copy;
+        }
+        String key(String a,String b){return a.length()+":"+a+b;}
+        void available(String key) throws ModuleNotFoundException {
+            if(sealed || missing.contains(key))throw new ModuleNotFoundException("Unavailable frozen dependency: "+key);
+        }
+        @Override public Map<String,Type> resolveModule(String p,String f,Set<String> s)throws ModuleNotFoundException{
+            String k=key(p,f);if(exports.containsKey(k))return exports.get(k);available(k);
+            try{var result=Map.copyOf(provider.resolveModule(p,f,s));exports.put(k,result);return result;}
+            catch(ModuleNotFoundException e){missing.add(k);throw e;}
+        }
+        @Override public Map<String,Symbol.ClassSymbol> resolveModuleClassSymbols(String p,String f,Set<String> s)throws ModuleNotFoundException{
+            String k=key(p,f);if(classes.containsKey(k))return classes.get(k);available(k);
+            var result=new TreeMap<String,Symbol.ClassSymbol>();
+            provider.resolveModuleClassSymbols(p,f,s).forEach((name,symbol)->result.put(name,freeze(symbol)));
+            classes.put(k,Map.copyOf(result));return classes.get(k);
+        }
+        @Override public Map<String,Symbol.FunctionSymbol> resolveModuleFunctionSymbols(String p,String f,Set<String> s)throws ModuleNotFoundException{
+            String k=key(p,f);if(functions.containsKey(k))return functions.get(k);available(k);
+            var result=new TreeMap<String,Symbol.FunctionSymbol>();
+            provider.resolveModuleFunctionSymbols(p,f,s).forEach((name,symbol)->result.put(name,freeze(symbol)));
+            functions.put(k,Map.copyOf(result));return functions.get(k);
+        }
+        @Override public Symbol.ClassSymbol resolveClassSymbol(String n,String p,String f)throws ModuleNotFoundException{
+            String k="class:"+key(n,key(p,f));if(exact.containsKey(k))return exact.get(k);available(k);
+            var result=freeze(provider.resolveClassSymbol(n,p,f));exact.put(k,result);return result;
+        }
+        @Override public Symbol.ClassSymbol resolveClassSymbol(String n,CanonicalModuleIdentity p,String f)throws ModuleNotFoundException{
+            String k="identity:"+key(n,key(p.toString(),f));if(exact.containsKey(k))return exact.get(k);available(k);
+            var result=freeze(provider.resolveClassSymbol(n,p,f));exact.put(k,result);return result;
+        }
+        @Override public Type resolveTypeNodeInModule(TypeNode n,String p,String f)throws ModuleNotFoundException{
+            String k="type:"+key(n.toString(),key(p,f));if(types.containsKey(k))return types.get(k);available(k);
+            var result=provider.resolveTypeNodeInModule(n,p,f);types.put(k,result);return result;
+        }
+        @Override public Symbol.ClassSymbol resolveTypeNodeClassSymbolInModule(TypeNode n,String p,String f)throws ModuleNotFoundException{
+            String k="type-class:"+key(n.toString(),key(p,f));if(exact.containsKey(k))return exact.get(k);available(k);
+            var result=freeze(provider.resolveTypeNodeClassSymbolInModule(n,p,f));exact.put(k,result);return result;
+        }
+        private static Symbol.ClassSymbol freeze(Symbol.ClassSymbol symbol){
+            if(symbol==null)return null;
+            return new Symbol.ClassSymbol(symbol.name(),symbol.fields().stream().map(f->(ClassField)SourceSyntax.freeze(f)).toList(),
+                symbol.modulePath(),symbol.identity(),symbol.declarationRange());
+        }
+        private static Symbol.FunctionSymbol freeze(Symbol.FunctionSymbol symbol){
+            return new Symbol.FunctionSymbol(symbol.name(),symbol.funcType(),
+                (FunctionDeclaration)SourceSyntax.freeze(symbol.declaration()),symbol.declaringModulePath());
+        }
+        String fingerprint(){
+            var result=new StringBuilder();
+            exports.forEach((k,v)->{result.append(k);new TreeMap<>(v).forEach((n,t)->result.append(n).append(typeFingerprint(t)));});
+            classes.forEach((k,v)->{result.append(k);new TreeMap<>(v).forEach((n,c)->result.append(n).append(c));});
+            functions.forEach((k,v)->{result.append(k);new TreeMap<>(v).forEach((n,f)->result.append(n).append(typeFingerprint(f.funcType())).append(f.declaration()));});
+            result.append(exact);
+            types.forEach((k,v)->result.append(k).append(typeFingerprint(v)));
+            return result.append(new TreeSet<>(missing)).toString();
+        }
+    }
+}

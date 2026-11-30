@@ -135,6 +135,7 @@ public final class TypeChecker {
     private boolean insideAsyncFunction = false;
     private CallExpr directAwaitCallee = null;
     private CallExpr directBuiltinCall = null;
+    private final Map<IdentifierExpr,Symbol> resolvedBindings = new java.util.IdentityHashMap<>();
 
     // -- Current function return type (for return checking) --
     private Type currentReturnType = null;
@@ -238,7 +239,8 @@ public final class TypeChecker {
             Set.copyOf(checker.narrowedReads),
             Map.copyOf(checker.instanceofTargets),
             Map.copyOf(checker.assignmentReads),
-            Map.copyOf(checker.declaredReadTypes)
+            Map.copyOf(checker.declaredReadTypes),
+            Map.copyOf(checker.resolvedBindings)
         );
     }
 
@@ -1854,6 +1856,7 @@ public final class TypeChecker {
     private Type checkIdentifier(IdentifierExpr id) {
         if (id.name().equals("undefined")) return Type.Undefined.INSTANCE;
         Symbol sym = resolveVisibleBinding(id.name());
+        if (sym != null) resolvedBindings.put(id, sym);
         if (sym == null) {
             if (Set.of("parseInt", "parseFloat", "isNaN", "isFinite", "Boolean", "BigInt", "Symbol", "RegExp", "Map", "Set",
                     "Promise", "window", "document", "globalThis", "process", "fetch", "setTimeout", "setInterval", "require").contains(id.name())) {

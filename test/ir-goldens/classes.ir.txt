@@ -1,8 +1,8 @@
 module @test/ir-goldens/fixtures/classes.deal:4:1-13:1
   class Point @test/ir-goldens/fixtures/classes.deal:4:1-7:1
-    field x: number @test/ir-goldens/fixtures/classes.deal:5:5-6:5
-    field y: number @test/ir-goldens/fixtures/classes.deal:6:5-7:1
+    field x: number @test/ir-goldens/fixtures/classes.deal:5:5-5:14
+    field y: number @test/ir-goldens/fixtures/classes.deal:6:5-6:14
   class User @test/ir-goldens/fixtures/classes.deal:9:1-13:1
-    field name: string @test/ir-goldens/fixtures/classes.deal:10:5-11:7
-    field age?: number @test/ir-goldens/fixtures/classes.deal:11:5-12:10
-    field active: boolean @test/ir-goldens/fixtures/classes.deal:12:5-13:1
+    field name: string @test/ir-goldens/fixtures/classes.deal:10:5-10:17
+    field age?: number @test/ir-goldens/fixtures/classes.deal:11:5-11:17
+    field active: boolean @test/ir-goldens/fixtures/classes.deal:12:5-12:20

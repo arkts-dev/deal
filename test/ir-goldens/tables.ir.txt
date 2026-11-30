@@ -1,18 +1,18 @@
-module @test/ir-goldens/fixtures/tables.deal:4:1-9:1
-  function main: null @test/ir-goldens/fixtures/tables.deal:4:1-9:1
+module @test/ir-goldens/fixtures/tables.deal:4:1-8:1
+  function main: null @test/ir-goldens/fixtures/tables.deal:4:1-8:1
     body
-      let t: record @test/ir-goldens/fixtures/tables.deal:5:5-6:7
+      let t: record @test/ir-goldens/fixtures/tables.deal:5:5-5:64
         [boundary: var-annotation]
         object : record @test/ir-goldens/fixtures/tables.deal:5:38-5:63
           literal "val1" : string @test/ir-goldens/fixtures/tables.deal:5:46-5:51
           literal 42.0 : number @test/ir-goldens/fixtures/tables.deal:5:60-5:61
-      let v: string @test/ir-goldens/fixtures/tables.deal:6:5-7:10
+      let v: string @test/ir-goldens/fixtures/tables.deal:6:5-6:37
         [boundary: var-annotation]
         assert as string @test/ir-goldens/fixtures/tables.deal:6:21-6:36
           [boundary: assertion]
           member .key1 : unknown @test/ir-goldens/fixtures/tables.deal:6:21-6:26
             [boundary: table-read]
             ident t : record @test/ir-goldens/fixtures/tables.deal:6:21-6:21
-      return @test/ir-goldens/fixtures/tables.deal:7:5-8:1
+      return @test/ir-goldens/fixtures/tables.deal:7:5-7:16
         [boundary: return]
         literal null : null @test/ir-goldens/fixtures/tables.deal:7:12-7:15

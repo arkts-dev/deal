@@ -1085,12 +1085,12 @@ public class ClosureLoweringTest {
                 check(range.origin() == RangeOrigin.SOURCE
                         && "test.deal".equals(range.file())
                         && range.startLine() == 1 && range.startColumn() == 1
-                        && range.endLine() == 4 && range.endColumn() == 2
+                        && range.endLine() == 3 && range.endColumn() == 2
                         && range.startScalarOffset() == 0
-                        && range.endScalarOffset() == 37
-                        && range.scalarLength() == 37,
+                        && range.endScalarOffset() == 36
+                        && range.scalarLength() == 36,
                     "the function-signature failure carries the function declaration's "
-                        + "own exact SOURCE range test.deal 1:1-4:2 [0,37) length 37; got "
+                        + "own exact SOURCE range test.deal 1:1-3:2 [0,36) length 36; got "
                         + range);
                 check(range.equals(function.span().range()),
                     "the range is exactly the function declaration's own span conversion; "

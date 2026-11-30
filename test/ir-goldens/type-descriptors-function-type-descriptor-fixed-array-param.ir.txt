@@ -1,20 +1,20 @@
-module @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-fixed-array-param.deal:4:1-9:1
-  function describe: null @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-fixed-array-param.deal:4:1-5:6
-    param label: string @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-fixed-array-param.deal:4:19-4:32
+module @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-fixed-array-param.deal:4:1-8:1
+  function describe: null @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-fixed-array-param.deal:4:1-4:73
+    param label: string @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-fixed-array-param.deal:4:19-4:31
       [boundary: param-entry]
-    param values: [number] @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-fixed-array-param.deal:4:34-4:50
+    param values: [number] @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-fixed-array-param.deal:4:34-4:49
       [boundary: param-entry]
     body
-      return @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-fixed-array-param.deal:4:60-4:73
+      return @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-fixed-array-param.deal:4:60-4:71
         [boundary: return]
         literal null : null @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-fixed-array-param.deal:4:67-4:70
-  export @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-fixed-array-param.deal:5:1-9:1
+  export @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-fixed-array-param.deal:5:1-8:1
     [boundary: export]
-    function main: null @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-fixed-array-param.deal:5:8-9:1
+    function main: null @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-fixed-array-param.deal:5:8-8:1
       body
-        let f: (string,[number])->null @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-fixed-array-param.deal:6:3-7:8
+        let f: (string,[number])->null @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-fixed-array-param.deal:6:3-6:62
           [boundary: var-annotation]
           ident describe : (string,[number])->null @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-fixed-array-param.deal:6:54-6:61
-        return @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-fixed-array-param.deal:7:3-8:1
+        return @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-fixed-array-param.deal:7:3-7:14
           [boundary: return]
           literal null : null @test/ir-goldens/fixtures/type-descriptors-function-type-descriptor-fixed-array-param.deal:7:10-7:13
