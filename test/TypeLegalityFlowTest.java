@@ -97,6 +97,15 @@ public final class TypeLegalityFlowTest {
     }
 
     private static void definiteAssignmentFlow() {
+        for (String source : List.of(
+                "function f():void{let Error=1;}", "function f(Error:number):void{}",
+                "function f():void{let g=(Error:number):number=>Error;}",
+                "function f():void{try{}catch(Error){}}",
+                "function f():void{for(let Error of [1]){}}",
+                "function f():void{for(let Error=0;Error<1;Error++){}}",
+                "function f(g:(Error:number)=>number):void{}")) check(source, "E2008");
+        check("class C{Error:number;}function f():void{let c:C={Error:1};}", null);
+        check("function f():void{let r:Record<string,unknown>={Error:1};}", null);
         check("function f(g:(x:number,x:number)=>number):void{}", "E2002");
         check("function f():void{let g:(x:number,x:string)=>number;}", "E2002");
         check("class C{g:(x:number,x:number)=>number;}function f():void{}", "E2002");

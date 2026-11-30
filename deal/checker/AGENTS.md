@@ -115,7 +115,7 @@ optional calls; preserve direct-only/deletion restrictions.
 
 ## Builtins
 
-Record, Promise, Object, Array, String, JSON, Number, Math, Date, console and undefined
+Record, Promise, Error, Object, Array, String, JSON, Number, Math, Date, console and undefined
 are unshadowable. Resolve receiver intrinsics by checked type, not spelling;
 class/Record callable fields and namespace exports retain ordinary resolution.
 Call arity and parameter compatibility use E5xxx function-signature diagnostics;

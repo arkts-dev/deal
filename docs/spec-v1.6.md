@@ -14,7 +14,7 @@ ECMAScript references apply within DEAL's grammar and type rules.
 
 - Tokens/property names follow the [lexical grammar](#lexical-grammar-normative); TypeScript module identifier rules: `switch`/`enum` cannot name bindings.
 - User-declared identifiers must not contain `$`.
-- `Record`, `Promise`, `Object`, `Array`, `String`, `Number`, `JSON`, `Math`, `Date`, `console`, `undefined` are unshadowable builtins.
+- `Record`, `Promise`, `Error`, `Object`, `Array`, `String`, `Number`, `JSON`, `Math`, `Date`, `console`, `undefined` are unshadowable builtins.
 
 ### Comment semantics
 
@@ -367,7 +367,7 @@ Constraints:
 - Permit `T | null`, `T | undefined`, `T | null | undefined` and `null | undefined`. Flatten parentheses; reject duplicates, canonicalize null before undefined. Unknown absorbs nullish members. Reject other unions.
 - Record/Promise applications are closed builtins, not general generics. `Promise<R>` denotes an async signature with result R, requiring async on implementation bodies but not external declarations. Reject promise variables, nesting and unions.
 - Void and never are result-only, including `Promise<void>` and `Promise<never>`; neither is a data type. Discard void calls as statements.
-- Error is builtin nominal and cannot be redeclared.
+- Error is builtin nominal; no user binding may redeclare or shadow its name. Property names remain unrestricted by this rule.
 
 ### Narrowing and checked assertions
 
