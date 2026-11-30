@@ -97,6 +97,11 @@ public final class TypeLegalityFlowTest {
     }
 
     private static void definiteAssignmentFlow() {
+        check("function f(g:(x:number,x:number)=>number):void{}", "E2002");
+        check("function f():void{let g:(x:number,x:string)=>number;}", "E2002");
+        check("class C{g:(x:number,x:number)=>number;}function f():void{}", "E2002");
+        check("function f(g:(x:number)=>((x:number)=>number)):void{}", null);
+        check("function f(g:(x:number,y:number)=>number):void{}", null);
         check("function f(b:boolean):number{let x:number;if(b)x=1;else x=2;return x;}", null);
         check("function f(b:boolean):number{let x:number;if(b)x=1;else return 0;return x;}", null);
         check("function f():number{let x:number;while(true){x=3;break;}return x;}", null);

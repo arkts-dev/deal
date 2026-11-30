@@ -23,7 +23,9 @@ Publish exact checked facts; downstream phases must not rediscover meaning.
 - Preserve const/declaration/import immutability without freezing referenced
   aggregates. Reject deletion of imported exports at the target, retaining the
   selected namespace import as declaration evidence. Let-bound functions remain mutable. Resolve signatures in enclosing
-  scope, excluding shadowing parameters. Modules hoist; nested declarations follow
+  scope, excluding shadowing parameters. Require distinct parameter names in
+  implementations and function-type signatures, independently for nested lists.
+  Modules hoist; nested declarations follow
   declaration order and reject same-scope collisions.
 - Reject reserved/eval/arguments/$ bindings and builtin rebinding everywhere,
   including imports, parameters, iteration/catch and declaration files. Contextual

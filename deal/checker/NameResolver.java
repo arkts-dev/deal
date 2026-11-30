@@ -844,6 +844,25 @@ public final class NameResolver {
         checkPropertyName(name, span);
     }
 
+    private final Set<deal.ast.FunctionType> validatedFunctionTypeParameters =
+        java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+
+    private void validateFunctionTypeParameters(deal.ast.FunctionType function) {
+        if (!validatedFunctionTypeParameters.add(function)) return;
+        Map<String, FunctionTypeParam> byName = new java.util.LinkedHashMap<>();
+        for (FunctionTypeParam parameter : function.params()) {
+            checkNoDollar(parameter.name(), parameter.span());
+            FunctionTypeParam previous = byName.putIfAbsent(parameter.name(), parameter);
+            if (previous != null) {
+                diagnostics.add(CompilerDiagnostic.error(DiagnosticCode.E2002,
+                        "Duplicate parameter '" + parameter.name() + "'", parameter.span())
+                    .withFacts(new deal.diagnostics.DiagnosticFacts("declaration.duplicate-parameter", "declare.parameter",
+                        "unique parameter name", parameter.name(), List.of("Choose distinct parameter names.")))
+                    .withNote("Previous parameter declaration", previous.span().range()));
+            }
+        }
+    }
+
     private void checkPropertyName(String name, Span span) {
         if (name.indexOf('$') >= 0) {
             error(DiagnosticCode.E2008, "Identifier '" + name + "' must not contain '$'", span);
@@ -867,6 +886,7 @@ public final class NameResolver {
             case deal.ast.ArrayType array -> rejectVoidDataAnnotation(array.elementType());
             case deal.ast.NullableType nullable -> rejectVoidDataAnnotation(nullable.innerType());
             case deal.ast.FunctionType function -> {
+                validateFunctionTypeParameters(function);
                 for (FunctionTypeParam parameter : function.params()) rejectVoidDataAnnotation(parameter.type());
                 if (!(function.returnType() instanceof NamedType named && (named.name().equals("void") || named.name().equals("never"))))
                     rejectVoidDataAnnotation(function.returnType());
@@ -917,8 +937,8 @@ public final class NameResolver {
             }
             case deal.ast.FunctionType ft -> {
                 List<Type> paramTypes = new ArrayList<>();
+                validateFunctionTypeParameters(ft);
                 for (FunctionTypeParam p : ft.params()) {
-                    checkNoDollar(p.name(), p.span());
                     Type pt = resolveTypeNode(p.type());
                     if (pt == Type.Error.INSTANCE) yield Type.Error.INSTANCE;
                     paramTypes.add(pt);

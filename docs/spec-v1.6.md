@@ -895,7 +895,7 @@ Resolution order for an identifier expression:
 Shadowing follows [Lexical elements](#lexical-elements) builtin-name restrictions and these scope rules:
 
 - Inner block variables may shadow outer block variables.
-- Parameters may not shadow other parameters.
+- Parameter names must be unique within each parameter list, including function-type signatures.
 - Module-level declarations may not shadow imports.
 - Imports may not shadow module-level declarations.
 
