@@ -1,0 +1,30 @@
+// @spec: Type system — Narrowing and checked assertions
+// @description: Short-circuit result facts dominate delayed loads in selected branches and loop bodies
+// @expected: runtime-ok
+// @features: control-flow, definite-assignment, short-circuit
+
+function check(b: boolean): void {
+  let x: number;
+  if (b && ((x = 1) > 0)) {
+    if (x !== 1) throw {name:"FAIL",message:"and"};
+  }
+  let y: number;
+  if (b || ((y = 2) < 0)) {} else {
+    if (y !== 2) throw {name:"FAIL",message:"or"};
+  }
+  let z: number;
+  let selected = b && ((z = 3) > 0) ? z : 0;
+  if (selected !== (b ? 3 : 0)) throw {name:"FAIL",message:"conditional"};
+  let w: number;
+  while (b && ((w = 4) > 0)) {
+    if (w !== 4) throw {name:"FAIL",message:"while"};
+    break;
+  }
+  let f: number;
+  for (; b && ((f = 5) > 0);) {
+    let read = function(): number {return f;};
+    if (read() !== 5) throw {name:"FAIL",message:"for capture"};
+    break;
+  }
+}
+export function main(): void {check(true);check(false);}

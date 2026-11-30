@@ -1,0 +1,28 @@
+// @spec: Control flow — For (C-style)
+// @description: Awaited initializer, test and updates preserve fresh captures and abrupt transfers
+// @expected: runtime-ok
+// @features: control-flow, for, closures, async
+
+async function step(x: number): Promise<number> {return x;}
+export async function drive(): Promise<number> {
+  let fs: (() => number)[] = [];
+  let updates = 0;
+  for (let i = await step(0); (await step(i)) < 4; i = await step(i + 1)) {
+    fs.push((): number => i);
+    try {
+      if (i === 0) continue;
+      if (i === 1) throw {name:"NEXT",message:"continue"};
+      if (i === 2) break;
+    } catch (e: unknown) {
+      updates = updates + 1;
+      continue;
+    }
+  }
+  if (fs.length !== 3 || fs[0]() !== 0 || fs[1]() !== 1 || fs[2]() !== 2 || updates !== 1)
+    throw {name:"FAIL",message:"iteration captures and transfers"};
+  let n = 0;
+  for (let i = 0; i < 1; n = await step(n + 1)) {break;}
+  if (n !== 0) throw {name:"FAIL",message:"break ran update"};
+  return fs[0]() + fs[1]() + fs[2]();
+}
+export function main(): void {}

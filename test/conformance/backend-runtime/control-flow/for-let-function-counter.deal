@@ -14,10 +14,10 @@ function makeSeven(): () => number { return function(): number { return 7; }; }
 // instead of running away.
 function testDeclarationInitializerAndReassignment(): void {
   let visits: number = 0;
-  { let v14Loop0: () => number = one; while (v14Loop0() === 1) { let f: () => number = v14Loop0; {
+  for (let f: () => number = one; f() === 1; f = two) {
     visits = visits + 1;
     if (visits > 4) { break; }
-  } v14Loop0 = f; v14Loop0 = two; } }
+  }
   if (visits !== 1) {
     throw { name: "TEST_FAIL", message: "the function-typed counter visited wrongly" };
   }
@@ -28,10 +28,10 @@ function testDeclarationInitializerAndReassignment(): void {
 // first value and the update replaces it.
 function testExpressionInitializer(): void {
   let visits: number = 0;
-  { let v14Loop1: () => number = function(): number { return 7; }; while (v14Loop1() === 7) { let f: () => number = v14Loop1; {
+  for (let f: () => number = function(): number { return 7; }; f() === 7; f = one) {
     visits = visits + 1;
     if (visits > 4) { break; }
-  } v14Loop1 = f; v14Loop1 = one; } }
+  }
   if (visits !== 1) {
     throw { name: "TEST_FAIL", message: "the expression-initialized counter visited wrongly" };
   }
@@ -42,11 +42,11 @@ function testExpressionInitializer(): void {
 // reads the current binding (one body visit) instead of the initializer.
 function testOmittedUpdateWithBodyAssignment(): void {
   let visits: number = 0;
-  { let v14Loop2: () => number = one; while (v14Loop2() === 1) { let f: () => number = v14Loop2; {
+  for (let f: () => number = one; f() === 1;) {
     visits = visits + 1;
     f = two;
     if (visits > 4) { break; }
-  } v14Loop2 = f;  } }
+  }
   if (visits !== 1) {
     throw { name: "TEST_FAIL", message: "the update-less counter lost the body assignment" };
   }
@@ -58,10 +58,10 @@ function testOmittedUpdateWithBodyAssignment(): void {
 // incarnations included).
 function testNeverAssignedCounter(): void {
   let visits: number = 0;
-  { let v14Loop3: () => number = two; while (v14Loop3() === 2) { let f: () => number = v14Loop3; {
+  for (let f: () => number = two; f() === 2;) {
     visits = visits + 1;
     if (visits === 3) { break; }
-  } v14Loop3 = f;  } }
+  }
   if (visits !== 3) {
     throw { name: "TEST_FAIL", message: "the never-assigned counter stopped re-testing" };
   }
@@ -77,11 +77,11 @@ function testCapturedPerIterationValues(): void {
   ];
   let k: number = 0;
   let visits: number = 0;
-  { let v14Loop4: () => number = one; while (visits < 2) { let f: () => number = v14Loop4; {
+  for (let f: () => number = one; visits < 2; f = two) {
     fs[k] = function(): number { return f(); };
     k = k + 1;
     visits = visits + 1;
-  } v14Loop4 = f; v14Loop4 = two; } }
+  }
   if (fs[0]() !== 1 || fs[1]() !== 2) {
     throw { name: "TEST_FAIL", message: "the per-iteration captures are not fresh" };
   }
@@ -93,10 +93,10 @@ function testCapturedPerIterationValues(): void {
 function testAliasInitializer(): void {
   let alias: () => number = two;
   let visits: number = 0;
-  { let v14Loop5: () => number = alias; while (v14Loop5() === 2) { let f: () => number = v14Loop5; {
+  for (let f: () => number = alias; f() === 2; f = one) {
     visits = visits + 1;
     if (visits > 4) { break; }
-  } v14Loop5 = f; v14Loop5 = one; } }
+  }
   if (visits !== 1 || alias() !== 2) {
     throw { name: "TEST_FAIL", message: "the alias-initialized counter visited wrongly" };
   }
@@ -107,10 +107,10 @@ function testAliasInitializer(): void {
 // function value and the update replaces it with a declaration value.
 function testCallResultInitializer(): void {
   let visits: number = 0;
-  { let v14Loop6: () => number = makeSeven(); while (v14Loop6() === 7) { let f: () => number = v14Loop6; {
+  for (let f: () => number = makeSeven(); f() === 7; f = one) {
     visits = visits + 1;
     if (visits > 4) { break; }
-  } v14Loop6 = f; v14Loop6 = one; } }
+  }
   if (visits !== 1) {
     throw { name: "TEST_FAIL", message: "the call-result counter visited wrongly" };
   }
@@ -122,10 +122,10 @@ function testCallResultInitializer(): void {
 // trailing argument never reaches the source body.
 function testArityAdapterCounter(): void {
   let visits: number = 0;
-  { let v14Loop7: (x: number) => number = one; while (v14Loop7(0) === 1) { let f: (x: number) => number = v14Loop7; {
+  for (let f: (x: number) => number = one; f(0) === 1; f = two) {
     visits = visits + 1;
     if (visits > 4) { break; }
-  } v14Loop7 = f; v14Loop7 = two; } }
+  }
   if (visits !== 1) {
     throw { name: "TEST_FAIL", message: "the adapted counter visited wrongly" };
   }
@@ -137,11 +137,11 @@ function testArityAdapterCounter(): void {
 // second test observes the reassigned two and the loop ends after one visit.
 function testContinueRunsUpdate(): void {
   let visits: number = 0;
-  { let v14Loop8: () => number = one; while (v14Loop8() === 1) { let f: () => number = v14Loop8; {
+  for (let f: () => number = one; f() === 1; f = two) {
     visits = visits + 1;
     if (visits > 4) { break; }
-    { v14Loop8 = f; v14Loop8 = two; continue; }
-  } v14Loop8 = f; v14Loop8 = two; } }
+    continue;
+  }
   if (visits !== 1) {
     throw { name: "TEST_FAIL", message: "the continue path lost the counter update" };
   }
@@ -152,10 +152,10 @@ function testContinueRunsUpdate(): void {
 // exits on the source break after exactly one visit.
 function testBreakSkipsUpdate(): void {
   let visits: number = 0;
-  { let v14Loop9: () => number = one; while (v14Loop9() === 1) { let f: () => number = v14Loop9; {
+  for (let f: () => number = one; f() === 1; f = two) {
     visits = visits + 1;
     break;
-  } v14Loop9 = f; v14Loop9 = two; } }
+  }
   if (visits !== 1) {
     throw { name: "TEST_FAIL", message: "the break path ran the counter update" };
   }
@@ -182,10 +182,10 @@ function isOdd(n: number): boolean {
 
 function testRecursiveCounterValues(): void {
   let visits: number = 0;
-  { let v14Loop10: (n: number) => number = fib; while (v14Loop10(5) === 5) { let f: (n: number) => number = v14Loop10; {
+  for (let f: (n: number) => number = fib; f(5) === 5; f = one) {
     visits = visits + 1;
     if (visits > 4) { break; }
-  } v14Loop10 = f; v14Loop10 = one; } }
+  }
   if (visits !== 1) {
     throw { name: "TEST_FAIL", message: "the recursive counter visited wrongly" };
   }
@@ -194,10 +194,10 @@ function testRecursiveCounterValues(): void {
 
 function testMutuallyRecursiveCounterValues(): void {
   let visits: number = 0;
-  { let v14Loop11: (n: number) => boolean = isEven; while (v14Loop11(10)) { let f: (n: number) => boolean = v14Loop11; {
+  for (let f: (n: number) => boolean = isEven; f(10); f = isOdd) {
     visits = visits + 1;
     if (visits > 4) { break; }
-  } v14Loop11 = f; v14Loop11 = isOdd; } }
+  }
   if (visits !== 1) {
     throw { name: "TEST_FAIL", message: "the mutually recursive counter visited wrongly" };
   }
@@ -210,10 +210,10 @@ function testMutuallyRecursiveCounterValues(): void {
 function testLexicalScopeOfTheCounter(): void {
   let f: () => number = two;
   let visits: number = 0;
-  { let v14Loop12: () => number = one; while (v14Loop12() === 1) { let f: () => number = v14Loop12; {
+  for (let f: () => number = one; f() === 1;) {
     visits = visits + 1;
     if (visits === 2) { break; }
-  } v14Loop12 = f;  } }
+  }
   if (visits !== 2 || f() !== 2) {
     throw { name: "TEST_FAIL", message: "the counter leaked into the enclosing scope" };
   }
@@ -223,10 +223,10 @@ function testLexicalScopeOfTheCounter(): void {
 function testShadowedInitializerReadsTheEnclosingBinding(): void {
   let f: () => number = one;
   let visits: number = 0;
-  { let v14Loop13: () => number = f; while (v14Loop13() === 1) { let f: () => number = v14Loop13; {
+  for (let f: () => number = f; f() === 1;) {
     visits = visits + 1;
     if (visits === 2) { break; }
-  } v14Loop13 = f;  } }
+  }
   if (visits !== 2) {
     throw { name: "TEST_FAIL", message: "the shadowed initializer did not read the enclosing binding" };
   }
@@ -237,10 +237,10 @@ function testShadowedInitializerReadsTheEnclosingBinding(): void {
 // with its actual function identity; no conversion intrinsic is seeded.
 function testIntrinsicCounter(): void {
   let visits: number = 0;
-  { let v14Loop14: (x: number) => number = int; while (v14Loop14(1.0) === 1) { let f: (x: number) => number = v14Loop14; {
+  for (let f: (x: number) => number = int; f(1.0) === 1;) {
     visits = visits + 1;
     break;
-  } v14Loop14 = f;  } }
+  }
   if (visits !== 1) {
     throw { name: "TEST_FAIL", message: "the intrinsic counter visited wrongly" };
   }
@@ -252,10 +252,10 @@ function testIntrinsicCounter(): void {
 // loop without ever calling a possibly-null value.
 function testNullableFunctionCounter(): void {
   let visits: number = 0;
-  { let v14Loop15: (() => number) | null = one; while (v14Loop15 !== null) { let f: (() => number) | null = v14Loop15; {
+  for (let f: (() => number) | null = one; f !== null; f = null) {
     visits = visits + 1;
     if (visits > 4) { break; }
-  } v14Loop15 = f; v14Loop15 = null; } }
+  }
   if (visits !== 1) {
     throw { name: "TEST_FAIL", message: "the nullable counter visited wrongly" };
   }

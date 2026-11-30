@@ -19,7 +19,10 @@ probes use empty main and one failing probe; split independent throws.
   needs unknown/nullability that initialization would refine. Reach actual consuming
   boundaries without assertions masking them; guards follow current flow rules.
 - Exercise mutable/aggregate/adapted recursion and fresh escaped/catch/iteration
-  cells. Async subjects must invoke public completions, not merely main.
+  cells. C-style loop fixtures use actual for headers, never manual desugaring.
+  Pin short-circuit definite assignment through semantic admission, plus awaited
+  loop slots, captured generations and abrupt transfers. Async subjects must invoke
+  public completions, not merely main.
 - Host inputs preserve equivalent array intent/descriptors and malformed callable
   subjects across backends. States/reflection unavailable in JVM typed storage
   belong in focused integration suites. Do not weaken expectations during migration.

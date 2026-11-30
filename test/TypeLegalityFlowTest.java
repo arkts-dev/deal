@@ -130,6 +130,28 @@ public final class TypeLegalityFlowTest {
         check("function f():void{let x:number;x=1;{let x:number;let y=x;}}", "E3001");
     }
 
+    private static void externalSpecifierFailures(Path root) throws Exception {
+        Files.createDirectories(root.resolve("src"));
+        Path entry = root.resolve("src/main.deal");
+        Files.writeString(entry, "export function main():void{}");
+        for (String key : List.of("", "host//lib", "host/", "bad key")) {
+            Files.writeString(root.resolve("deal.json"), "{\"languageVersion\":\"1.6\",\"moduleRoots\":[\"src\"],\"externals\":{\""
+                + key + "\":{\"declaration\":\"src/lib.d.deal\"}}}");
+            for (Backend backend : Backend.values()) {
+                Path output = root.resolve("out-" + backend.name());
+                Files.createDirectories(output);
+                Files.writeString(output.resolve("keep.txt"), "unchanged");
+                int status = deal.Main.run(new String[]{"compile", entry.toString(), "--backend",
+                    backend.name().toLowerCase(java.util.Locale.ROOT), "--output", output.toString()});
+                if (status != 1 || !Files.readString(output.resolve("keep.txt")).equals("unchanged"))
+                    throw new AssertionError("invalid external key must diagnose without publication: " + backend + " " + key);
+                try (var files = Files.list(output)) {
+                    if (files.count() != 1) throw new AssertionError("invalid key published artifacts");
+                }
+            }
+        }
+    }
+
     private static void classIdentityResolution(Path root) throws Exception {
         for (Backend backend : Backend.values()) {
             Path project = root.resolve(backend.name());
@@ -941,6 +963,8 @@ public final class TypeLegalityFlowTest {
         Path shorthandRoot = Files.createTempDirectory("shorthand-");
         try { shorthandRuntime(shorthandRoot); } finally { CompositionProductionTest.remove(shorthandRoot); }
         definiteAssignmentFlow();
+        Path externalRoot = Files.createTempDirectory("external-specifier-failures-");
+        try { externalSpecifierFailures(externalRoot); } finally { CompositionProductionTest.remove(externalRoot); }
         Path identityRoot = Files.createTempDirectory("class-identity-resolution-");
         try { classIdentityResolution(identityRoot); } finally { CompositionProductionTest.remove(identityRoot); }
         Path assignmentRoot = Files.createTempDirectory("definite-assignment-");
