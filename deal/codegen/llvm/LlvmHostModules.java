@@ -130,7 +130,7 @@ final class LlvmHostModules {
 
         /** The publication-relative path of this module's generated header. */
         String headerPath() {
-            return specifier + ".h";
+            return deal.toolchain.HostHeaderPaths.encode(specifier) + ".h";
         }
 
         /** The registration symbol the matched host unit defines exactly once. */
@@ -319,10 +319,9 @@ final class LlvmHostModules {
         return layouts;
     }
 
-    /** The implementation stem of one raw specifier: its last segment. */
+    /** The C identifier/file stem of the encoded publication path. */
     static String stemOf(String specifier) {
-        int slash = specifier.lastIndexOf('/');
-        return slash < 0 ? specifier : specifier.substring(slash + 1);
+        return deal.toolchain.HostHeaderPaths.stem(specifier);
     }
 
     /**

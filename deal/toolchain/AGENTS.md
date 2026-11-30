@@ -9,7 +9,8 @@ no emitter/parser/orchestrator dependency. `deal.Main` drives it.
   unicode_case.h and release packaging. Generated registry/driver units are scratch,
   not deployment resources.
 - `NativeToolchain` owns flags, LLVM 14–16 preflight, registry generation, scratch,
-  linking and NativeBuildException spelling. Product builds include runtime main.c;
+  linking and NativeBuildException spelling. Decode generated host header paths
+  with HostHeaderPaths for exact registry keys; filenames/stems remain encoded. Product builds include runtime main.c;
   driver builds omit exactly main.c and add the supplied driver. Both compile
   hosts_registry.c and link -lm after translation units.
 - Scratch holds generated units only. Link to `<productPath>.partial`, then rename

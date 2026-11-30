@@ -71,7 +71,9 @@ add duplicate source frames. Async adapters start/await real operations.
 
 Initialize dependencies once in import order; failures are sticky and publish no
 partial export surface. Module/export cells are static roots. Host imports emit
-generated headers, declared records and origin-carrying load calls. Empty class
+generated headers, declared records and origin-carrying load calls. Header paths
+use HostHeaderPaths' injective component encoding, never raw specifier paths;
+ordinary identifier components retain their spelling. Empty class
 metadata uses NULL/count-zero. Nominal identification must not read child fields.
 
 Host calls carry exact canonical signatures and declared parameter checks;

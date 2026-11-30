@@ -857,6 +857,7 @@ public final class LlvmHostAbiTest {
         try {
             Path project = project(scratch);
             Path output = compile(project);
+            testEncodedHeaderPaths(scratch);
             testGeneratedHeader(output);
             testStrictHeaderConsumer(scratch, output);
             testEmittedDeclaredRecords(output);
@@ -915,6 +916,40 @@ public final class LlvmHostAbiTest {
             "--backend", "llvm", "--output", output.toString()});
         checkEq(0, status, "the production compile publishes the project");
         return output;
+    }
+
+    private static void testEncodedHeaderPaths(Path scratch) throws Exception {
+        var paths = new java.util.HashSet<String>();
+        for (String specifier : List.of("./lib", "../lib", "host/../lib", "/host/lib", "host/lib", "host/my-lib", "host/__deal_2e")) {
+            String encoded = deal.toolchain.HostHeaderPaths.encode(specifier);
+            check(paths.add(encoded), "distinct raw specifiers have distinct publication paths");
+            checkEq(specifier, deal.toolchain.HostHeaderPaths.decode(encoded), "header path retains exact logical identity");
+            deal.publication.Artifact.validateRelativePath(encoded + ".h");
+            Path project = scratch.resolve("encoded-" + paths.size());
+            Files.createDirectories(project.resolve("src"));
+            Path declaration = project.resolve(specifier.equals("../lib") ? "lib.d.deal" : "src/lib.d.deal");
+            Files.writeString(declaration, "export function f():number;");
+            Files.writeString(project.resolve("src/main.deal"), "import * as lib from \"" + specifier + "\";export function main():void{}");
+            Files.writeString(project.resolve("deal.json"), "{\"languageVersion\":\"1.6\",\"moduleRoots\":[\"src\"],\"externals\":{\"" + specifier + "\":{\"declaration\":\"" + (specifier.equals("../lib") ? "lib.d.deal" : "src/lib.d.deal") + "\"}}}");
+            Path output = compile(project);
+            String header = Files.readString(output.resolve(encoded + ".h"));
+            check(header.contains("\"" + specifier + "\""), "header retains raw specifier");
+            String stem = deal.toolchain.HostHeaderPaths.stem(specifier);
+            check(header.contains("deal_host_module_" + stem), "registration uses safe stem");
+            Files.writeString(project.resolve("src/main.deal"), "import * as lib from \"" + specifier
+                + "\";export function main():void{if(lib.f()!==7)throw {name:\"FAIL\",message:\"host key\"};}");
+            compile(project);
+            Path host = project.resolve(stem + ".c");
+            Files.writeString(host, "#include \"" + encoded + ".h\"\n"
+                + "static deal_host_result f(const deal_value *a,size_t n){(void)a;(void)n;deal_host_result r={0};if(deal_number(7,&r.value)!=DEAL_OK)r.failed=1;return r;}\n"
+                + "static const deal_host_export exports[]={{\"f\",\"()->number\",DEAL_HOST_EXPORT_FUNCTION,0,f,NULL,NULL}};\n"
+                + "const deal_host_module deal_host_module_" + stem + "={DEAL_HOST_SPECIFIER_" + stem.toUpperCase(java.util.Locale.ROOT)
+                + ",exports,1,NULL,0,NULL};\n");
+            for (int level : LEVELS) {
+                NativeCompiler.Result run = build(project, level, host, project);
+                checkEq(0, run.exitCode(), "encoded host registry executes at O" + level + ": " + run.describe());
+            }
+        }
     }
 
     /** The generated declaration header, read as published bytes. */

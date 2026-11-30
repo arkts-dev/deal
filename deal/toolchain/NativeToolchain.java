@@ -564,8 +564,8 @@ public final class NativeToolchain {
             String headerPath = relativePath(root, header);
             String fileName = header.getFileName().toString();
             String stem = stemOf(fileName);
-            String specifier = headerPath.substring(0,
-                headerPath.length() - ".h".length());
+            String specifier = HostHeaderPaths.decode(headerPath.substring(0,
+                headerPath.length() - ".h".length()));
             HostsRegistry.Entry previous = declarations.put(stem,
                 new HostsRegistry.Entry(specifier, headerPath, stem));
             if (previous != null) {
