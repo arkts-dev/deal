@@ -367,7 +367,7 @@ Constraints:
 - Permit `T | null`, `T | undefined`, `T | null | undefined` and `null | undefined`. Flatten parentheses; reject duplicates, canonicalize null before undefined. Unknown absorbs nullish members. Reject other unions.
 - Record/Promise applications are closed builtins, not general generics. `Promise<R>` denotes an async signature with result R, requiring async on implementation bodies but not external declarations. Reject promise variables, nesting and unions.
 - Void and never are result-only, including `Promise<void>` and `Promise<never>`; neither is a data type. Discard void calls as statements.
-- Error is builtin nominal; no user binding may redeclare or shadow its name. Property names remain unrestricted by this rule.
+- Error is builtin nominal and cannot be redeclared.
 
 ### Narrowing and checked assertions
 
@@ -895,7 +895,7 @@ Resolution order for an identifier expression:
 Shadowing follows [Lexical elements](#lexical-elements) builtin-name restrictions and these scope rules:
 
 - Inner block variables may shadow outer block variables.
-- Parameter names must be unique within each parameter list, including function-type signatures.
+- Parameter names must be unique within each parameter list.
 - Module-level declarations may not shadow imports.
 - Imports may not shadow module-level declarations.
 
@@ -1265,7 +1265,7 @@ For import specifier `S` from source file `A`:
  - `S/index.d.deal`
 4. Resolution failure is compile-time error unless the module is explicitly marked external.
 
-A resolved implementation source may declare classes only when its canonical file is contained in a configured module root. A declaration source may declare classes only when registered in `externals`. Relative resolution outside roots remains legal for class-free sources. Reject unrepresentable class declarations at their declarations, even when unused; no implicit roots or nominal identities are invented.
+Every class declaration must have an identity representable by the [class descriptor format](#runtime-type-descriptor-format). Module-root containment uses canonical paths.
 
 Loading and linking are backend-defined and not source-visible; use `import`.
 
@@ -1325,7 +1325,7 @@ Rules:
 - `languageVersion` must be `"1.6"` and governs all source and declaration files in the project.
 - `moduleRoots` participate in import resolution.
 - DEAL has no package registry. `dependencies` is reserved for local/package-manager integration later.
-- `externals` declares host modules available to the compiler; importing an unlisted external is a compile-time error. Keys match `/?[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*`: nonempty ASCII components, optional leading slash, no trailing slash. Keys are exact logical names, not normalized filesystem paths; `.`/`..` components remain literal. Invalid keys are manifest errors. External entries describe host declarations only; `nativeLibrary` is not a valid manifest option.
+- `externals` declares host modules available to the compiler; importing an unlisted external is a compile-time error. External keys must match `/?[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*`. External entries describe host declarations only; `nativeLibrary` is not a valid manifest option.
 
 ### Standard library builtins
 
