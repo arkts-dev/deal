@@ -211,6 +211,10 @@ public final class ProjectConfigValidator {
 
         Failure external(String specifier, StrictJsonValue value) {
             SourceScalarRange range = document.rangeOf(value);
+            if (!specifier.matches("/?[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*"))
+                return constraint("deal.json: external specifier must contain non-empty '/'-separated ASCII name components (letters, digits, '.', '_' or '-'), with an optional leading '/'",
+                    range, "config.external-specifier", List.of("externals", specifier),
+                    "non-empty slash-separated ASCII name", specifier);
             if (!(value instanceof StrictJsonValue.ObjectVal object))
                 return constraint("deal.json: externals entry '" + specifier + "' must be an object with a 'declaration' string",
                     range, "config.value-kind", List.of("externals", specifier), "object with declaration string", observed(value));

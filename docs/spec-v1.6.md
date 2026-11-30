@@ -1323,7 +1323,7 @@ Rules:
 - `languageVersion` must be `"1.6"` and governs all source and declaration files in the project.
 - `moduleRoots` participate in import resolution.
 - DEAL has no package registry. `dependencies` is reserved for local/package-manager integration later.
-- `externals` declares host modules available to the compiler; importing an unlisted external is a compile-time error. External entries describe host declarations only; `nativeLibrary` is not a valid manifest option.
+- `externals` declares host modules available to the compiler; importing an unlisted external is a compile-time error. Keys match `/?[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*`: nonempty ASCII components, optional leading slash, no trailing slash. Keys are exact logical names, not normalized filesystem paths; `.`/`..` components remain literal. Invalid keys are manifest errors. External entries describe host declarations only; `nativeLibrary` is not a valid manifest option.
 
 ### Standard library builtins
 

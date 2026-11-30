@@ -5,6 +5,7 @@ import deal.diagnostics.DiagnosticRange;
 import deal.diagnostics.RangeOrigin;
 import deal.source.ScalarSourceCursor;
 import deal.source.SourceScalarRange;
+import java.util.List;
 
 /**
  * The strict-schema test battery for {@link StrictManifestParser} /
@@ -99,7 +100,7 @@ public final class StrictManifestParserTest {
         check(batch.failures().getFirst().equals(first.failure()), "default fail-fast diagnostic remains exactly the first batch diagnostic");
         check(batch.failures().stream().map(d -> d.facts().reason()).toList().equals(java.util.List.of(
             "config.language-version", "config.backend", "config.value-kind", "config.relative-path", "config.empty-path",
-            "config.stdlib-version", "config.value-kind", "config.value-kind", "config.required-member")),
+            "config.stdlib-version", "config.value-kind", "config.external-specifier", "config.required-member")),
             "batch preserves canonical field and source entry order");
         check(batch.equals(StrictManifestParser.parseBatch("deal.json", source)), "batch is deterministic");
         var external = batch.failures().get(7);
@@ -793,6 +794,13 @@ public final class StrictManifestParserTest {
     // =========================================================================
 
     private static void testExternals() {
+        for (String key : List.of("", " ", "host/", "host//lib", "host\\\\lib", "host\\u0000lib", "host/é", "host/\\\"lib")) {
+            String entry = "{\"declaration\":\"x.d.deal\"}";
+            checkFailure("{\"languageVersion\":\"1.6\",\"externals\":{\"" + key + "\":" + entry + "}}",
+                "external specifier must contain", entry, 0);
+        }
+        for (String key : List.of("host/lib", "./lib", "../lib", "host/../lib", "/host/lib", "lib-1.0_a"))
+            checkSuccess("{\"languageVersion\":\"1.6\",\"externals\":{\"" + key + "\":{\"declaration\":\"x.d.deal\"}}}");
         checkFailure("{\"languageVersion\":\"1.6\",\"externals\":[\"a\"]}",
             "'externals' must be an object", "[\"a\"]", 0);
         checkFailure("{\"languageVersion\":\"1.6\",\"externals\":5}",
