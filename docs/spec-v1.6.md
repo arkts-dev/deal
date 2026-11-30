@@ -1265,6 +1265,8 @@ For import specifier `S` from source file `A`:
  - `S/index.d.deal`
 4. Resolution failure is compile-time error unless the module is explicitly marked external.
 
+A resolved implementation source may declare classes only when its canonical file is contained in a configured module root. A declaration source may declare classes only when registered in `externals`. Relative resolution outside roots remains legal for class-free sources. Reject unrepresentable class declarations at their declarations, even when unused; no implicit roots or nominal identities are invented.
+
 Loading and linking are backend-defined and not source-visible; use `import`.
 
 ### Module initialization and cycles

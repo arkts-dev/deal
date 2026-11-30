@@ -130,6 +130,25 @@ public final class TypeLegalityFlowTest {
         check("function f():void{let x:number;x=1;{let x:number;let y=x;}}", "E3001");
     }
 
+    private static void classIdentityResolution(Path root) throws Exception {
+        for (Backend backend : Backend.values()) {
+            Path project = root.resolve(backend.name());
+            Files.createDirectories(project.resolve("src"));
+            Files.writeString(project.resolve("deal.json"), "{\"languageVersion\":\"1.6\",\"moduleRoots\":[\"src\"]}");
+            Path entry = project.resolve("src/main.deal");
+            Files.writeString(entry, "import * as lib from \"../lib\";export function main():void{lib.f();}");
+            Path library = project.resolve("lib.deal");
+            for (boolean hasClass : List.of(false, true)) {
+                Files.writeString(library, (hasClass ? "class Unused{x:number;}" : "") + "export function f():void{}");
+                var compiler = new deal.module.CompilationOrchestrator(entry, project.resolve("out"),
+                    false, false, false, false, backend, null, List.of(project.resolve("src")), Path.of("").toAbsolutePath());
+                boolean compiled = compiler.compile();
+                if (compiled == hasClass || hasClass && compiler.diagnostics().stream().noneMatch(d -> d.code().equals("E2010")))
+                    throw new AssertionError(backend + " class identity admission: " + compiler.diagnostics());
+            }
+        }
+    }
+
     private static void definiteAssignmentRuntime(Path root) throws Exception {
         CompositionProductionTest.execute("""
             class Box{value:number;}
@@ -922,6 +941,8 @@ public final class TypeLegalityFlowTest {
         Path shorthandRoot = Files.createTempDirectory("shorthand-");
         try { shorthandRuntime(shorthandRoot); } finally { CompositionProductionTest.remove(shorthandRoot); }
         definiteAssignmentFlow();
+        Path identityRoot = Files.createTempDirectory("class-identity-resolution-");
+        try { classIdentityResolution(identityRoot); } finally { CompositionProductionTest.remove(identityRoot); }
         Path assignmentRoot = Files.createTempDirectory("definite-assignment-");
         try { definiteAssignmentRuntime(assignmentRoot); } finally { CompositionProductionTest.remove(assignmentRoot); }
         typedCatchFlow();

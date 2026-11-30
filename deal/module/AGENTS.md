@@ -15,8 +15,9 @@ Use active version constants in discovery and isolated constructors.
   defining files; never retag across providers. Project path spellings must not
   reject classes: share injective descriptor-component escaping across production
   and isolated indexes, preserving ordinary atoms and configured identity.
-  Project indexes include declarations
-  reached indirectly through fields/parameters/results.
+  Project indexes include declarations reached indirectly through fields/parameters/results.
+  Relative class-free sources may resolve outside roots; class declarations require
+  a rooted implementation or registered external declaration, even when unused.
 - Record optional guards/completed chains separately; preserve callee providers and
   propagate result context through completed wrappers/conditional arms, not guards.
   Visit computed keys before values without giving keys the value's class provider.
