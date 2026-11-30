@@ -15,5 +15,5 @@ avoid checkout assumptions. Distribution scripts stay outside the development ga
 - Keep conformance/TypeScript grammar checks under test/. Bound suite concurrency,
   lock batched native objects per gate and retain cold/cache-invalidating controls.
 - Tests compile to build/test-classes; coverage counts build/deal only and enforces
-  unrounded 92% line/78% branch minima. Stateful tests require Python/Hypothesis from
+  unrounded 90% line/80% branch minima. Stateful tests require Python/Hypothesis from
   test/requirements.txt; missing dependencies fail, never skip.

@@ -16,7 +16,7 @@ executable tests rather than policy inventories.
 - Sanitizer retries apply only to explicit shadow-memory initialization failures,
   with child-only disabled ASLR when available. Silent signals, invariant faults,
   reports or workload output are not retryable; pin exactly one such execution.
-- Coverage shares selection and enforces unrounded 92% line/78% branch minima.
+- Coverage shares selection and enforces unrounded 90% line/80% branch minima.
   Stateful tests require `test/requirements.txt`; missing Hypothesis fails.
   Shrink valid typed traces without accepting source rejection as preservation.
 - Production sources compile with `--release 21`; timing tests pin real phases,

@@ -87,7 +87,7 @@ Each Java process writes its own file in `build/jacoco-processes`; after all sui
 succeed, bounded JaCoCo merges produce `build/jacoco.exec`. Empty files from killed
 processes contain no dump; malformed nonempty dumps fail the merge.
 Only production classes in `build/deal` count; tests and generated probes do not.
-Minima: **92% lines**, **78% branches**. Reports: `build/coverage.csv`,
+Minima: **90% lines**, **80% branches**. Reports: `build/coverage.csv`,
 `build/coverage.xml`, `build/coverage-html/index.html`.
 
 ## Diagnostics

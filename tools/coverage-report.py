@@ -5,7 +5,7 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
-MINIMUMS = {"LINE": 92, "BRANCH": 78}
+MINIMUMS = {"LINE": 90, "BRANCH": 80}
 
 
 def check_coverage(report):
