@@ -222,6 +222,11 @@ public final class SourcePrinter {
             case ContinueStatement ignored -> "continue;";
             case IfStatement n -> "if ("+syntax(n.condition())+") "+syntax(n.thenBlock())+n.elseBranch().map(b->" else "+(b instanceof Either.Left<IfStatement,Block> l?syntax(l.value()):syntax(((Either.Right<IfStatement,Block>)b).value()))).orElse("");
             case WhileStatement n -> "while ("+syntax(n.condition())+") "+syntax(n.body());
+            case ForStatement n -> {
+                String initializer=syntax(n.initializer());
+                if(initializer.endsWith(";"))initializer=initializer.substring(0,initializer.length()-1);
+                yield "for ("+initializer+"; "+syntax(n.condition())+"; "+syntax(n.update())+") "+syntax(n.body());
+            }
             case ForOfStatement n -> "for ("+(n.isConst()?"const ":"let ")+n.varName()+" of "+syntax(n.iterable())+") "+syntax(n.body());
             case TryStatement n -> "try "+syntax(n.tryBlock())+" catch ("+n.catchVar()+") "+syntax(n.catchBlock());
             case NamedType n -> n.name();

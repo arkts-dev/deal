@@ -23,8 +23,31 @@ public final class CompilerSourceApiTest {
     @SuppressWarnings("unchecked") static <N>NodeRef<N> node(SourceSnapshot s,Class<N> cls){return (NodeRef<N>)s.nodes().keySet().stream().filter(r->cls.isInstance(s.node(r))).findFirst().orElseThrow();}
     static void accepted(TransformResult r){require(r.accepted(),r.diagnostics());}
     public static void main(String[] args) throws Exception {
-        basic();rename();fragments();assembly();printer();modules();effects();splicing();callbacks();rebindings();visibility();replacementForms();dependencySnapshots();unicodeOrigins();qualifiersAndEffects();adversarialEdits();effectOperations();printerCorpus();runtime();
+        basic();rename();fragments();assembly();printer();modules();effects();splicing();callbacks();rebindings();visibility();replacementForms();dependencySnapshots();unicodeOrigins();qualifiersAndEffects();adversarialEdits();effectOperations();cStyleLoops();printerCorpus();runtime();
         System.out.println("CompilerSourceApiTest: "+checks+" checks passed");
+    }
+    private static void cStyleLoops(){
+        for(String header:List.of("let i = 0; i < 2; i++", "; ;", "i = 0; i < 2; i++")){
+            var source=check("class Box { n: number; } function f(box: Box): number { let i = 9; for ("+header+") { box.n += i; break; } return i; }");
+            String printed=SourcePrinter.print(source.modules().get("main.deal").ast()).source();
+            var roundTrip=check(printed);
+            require(roundTrip.nodes().keySet().stream().anyMatch(n->roundTrip.node(n) instanceof ForStatement),"C-style loop survives syntax printing");
+            var summary=EffectAnalysis.summarize(source,Set.of(binding(source,"f"))).get(binding(source,"f"));
+            require(summary.unknowns().isEmpty(),"C-style loop has known effects: "+summary.unknowns());
+            require(summary.writes().stream().anyMatch(p->p.root().equals(new HeapRoot.Binding(binding(source,"box")))&&p.steps().equals(List.of(new PathStep.Field(binding(source,"n"))))),"loop body writes borrowed field");
+            var vars=source.references().stream().filter(r->r.kind()==ReferenceKind.DECLARATION&&source.node(r.occurrence()) instanceof VariableDeclaration v&&v.name().equals("i")).map(r->r.target().orElseThrow()).toList();
+            require(vars.size()==(header.startsWith("let")?2:1),"loop initializer has distinct declaration identity");
+            if(vars.size()==2){
+                var renamed=SourceTransform.apply(source,List.of(new SourceEdit.Rename(vars.get(1),"index")));accepted(renamed);
+                require(renamed.snapshot().modules().get("main.deal").source().contains("return i;"),"loop rename preserves outer binding");
+                require(renamed.snapshot().modules().get("main.deal").source().contains("box.n += index"),"loop rename follows body binding");
+            }
+        }
+        var phases=check("class Box { init: number; test: number; body: number; step: number; } function f(box: Box): void { for (box.init = 1; box.test < 2; box.step++) { box.body += 1; } }");
+        var effect=EffectAnalysis.summarize(phases,Set.of(binding(phases,"f"))).get(binding(phases,"f"));
+        require(effect.unknowns().isEmpty(),effect.unknowns());
+        for(String field:List.of("init","body","step"))require(effect.writes().contains(new AccessPath(new HeapRoot.Binding(binding(phases,"box")),List.of(new PathStep.Field(binding(phases,field))))),"C-style loop "+field+" write");
+        require(effect.reads().contains(new AccessPath(new HeapRoot.Binding(binding(phases,"box")),List.of(new PathStep.Field(binding(phases,"test"))))),"C-style loop condition read");
     }
     private static void basic(){
         String text="class State { ns: number[]; } function probe(state: State): number { let own = true ? state : state; return own.ns.slice().length; }";
@@ -256,9 +279,17 @@ public final class CompilerSourceApiTest {
         String text="class State { ns: number[]; } export function main(): void { let state: State = { ns: [1, 2] }; let own = state.ns.slice(); let alias = own; alias.push(3); let fs: ((x: number) => number)[] = [(x: number): number => x + 1]; console.log(`${state.ns.length}:${own.length}:${fs[0](2)}`); }";
         var original=check(text);
         var changed=SourceTransform.apply(original,List.of(new SourceEdit.Rename(binding(original,"ns"),"f_part_ns")));accepted(changed);
+        String loops="export function main(): void { let i = 9; let fs: (() => number)[] = []; for (let i = 0; i < 3; i++) { fs.push((): number => i); } console.log(`${i}:${fs[0]()}:${fs[1]()}:${fs[2]()}`); }";
+        var originalLoops=check(loops);
+        var loopBindings=originalLoops.references().stream().filter(r->r.kind()==ReferenceKind.DECLARATION&&originalLoops.node(r.occurrence()) instanceof VariableDeclaration v&&v.name().equals("i")).map(r->r.target().orElseThrow()).toList();
+        var renamedLoop=SourceTransform.apply(originalLoops,List.of(new SourceEdit.Rename(loopBindings.get(1),"iteration")));accepted(renamedLoop);
+        var printedLoop=check(SourcePrinter.print(renamedLoop.snapshot().modules().get("main.deal").ast()).source());
         var root=java.nio.file.Files.createTempDirectory("deal-source-api-");
         try {
-            CompositionProductionTest.execute(changed.snapshot().modules().get("main.deal").source(),"2:3:3\n",root,null,
+            CompositionProductionTest.execute(printedLoop.modules().get("main.deal").source(),"9:0:1:2\n",root.resolve("loops"),null,
+                List.of(deal.codegen.Backend.JS,deal.codegen.Backend.LUAJIT,deal.codegen.Backend.JVM,deal.codegen.Backend.LLVM));
+            checks++;
+            CompositionProductionTest.execute(changed.snapshot().modules().get("main.deal").source(),"2:3:3\n",root.resolve("copies"),null,
                 List.of(deal.codegen.Backend.JS,deal.codegen.Backend.LUAJIT,deal.codegen.Backend.JVM,deal.codegen.Backend.LLVM));
             checks++;
         } finally { CompositionProductionTest.remove(root); }

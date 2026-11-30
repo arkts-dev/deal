@@ -15,7 +15,7 @@ public class IrDumperTest {
     private static int passed = 0;
     private static int failed = 0;
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         System.out.println("=== Running IrDumper Tests ===\n");
 
         testEmptyModule();
@@ -44,6 +44,7 @@ public class IrDumperTest {
         testStdlibBoundary();
         testExternalBoundary();
         testAwaitExpressionIr();
+        testCompositeAndSyntaxOnlyObservers();
 
         System.out.println("\nPassed: " + passed + ", Failed: " + failed);
         if (failed > 0) {
@@ -769,6 +770,32 @@ public class IrDumperTest {
         assertNotContains(ir, "...", "no rest arm in v1.2 descriptors");
 
         System.out.println("OK");
+    }
+    static void testCompositeAndSyntaxOnlyObservers() throws Exception {
+        var cr=compile("""
+            class Box { n?: number; }
+            function inspect(box: Box | null, flag: boolean): number {
+              let f: (x: number) => number = (x: number): number => x + 1;
+              let ns=[1]; for(let i=0;i<ns.length;i++){ ns[i]=f(i); }
+              let n=box?.n; if(flag){return n ?? 0;}else if(!flag){return flag ? 1 : 2;}else{return 3;}
+            }
+            function clear(box: Box): void { delete box.n; }
+            """);
+        if(cr.checkResult.hasErrors())throw new AssertionError(cr.checkResult.diagnostics());
+        String checked=IrDumper.dump(cr.program,cr.checkResult,"test",INDEX);
+        for(String expected:List.of("func-expr : (number)->number", "for @test.deal", "optional-chain", "optional-guard", "delete @test.deal", "array-write"))
+            assertContains(checked,expected,"composite checked observer");
+        String unchecked=IrDumper.dump(cr.program,cr.symbolTable,"test",INDEX);
+        for(String expected:List.of("func-expr : [no-expr-in-decl]", "literal 1.0 : number", "for @test.deal"))assertContains(unchecked,expected,"syntax-only observer");
+        var span=new Span("test.deal",1,1,1,2,0,1);
+        var constructor=IrDumper.class.getDeclaredConstructor(Map.class,SymbolTable.class,String.class,boolean.class,deal.identity.CanonicalClassIdentityIndex.class);
+        constructor.setAccessible(true);
+        var dumper=constructor.newInstance(Map.of(),new SymbolTable(),"test",true,INDEX);
+        assertContains(dumper.visit(new ArrayType(span,new NamedType(span,"number"))),"named-type number","array type visitor");
+        assertContains(dumper.visit(new NullableType(span,new NamedType(span,"number"))),"nullable-type","nullable type visitor");
+        var functionType=new FunctionType(span,List.of(new FunctionTypeParam(span,"x",new ArrayType(span,new NamedType(span,"number")))),new NamedType(span,"void"),false);
+        assertContains(dumper.visit(functionType),"function-type","function type visitor");
+        assertContains(dumper.visit(new FunctionType(span,List.of(),new QualifiedType(span,"lib","Box"),true)),"qualified-type lib.Box","qualified type visitor");
     }
     // Stub module resolver
     // =========================================================================

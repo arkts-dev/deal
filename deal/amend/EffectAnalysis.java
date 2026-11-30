@@ -128,6 +128,10 @@ public final class EffectAnalysis {
                     state.join(left);state.join(right);
                 }
                 case WhileStatement n -> loop(n,n.condition(),null,n.body(),state,context,active,returned);
+                case ForStatement n -> {
+                    if(n.initializer()!=null)statement(n.initializer(),state,context,active,returned);
+                    loop(n,n.condition(),n.update(),n.body(),state,context,active,returned);
+                }
                 case ForOfStatement n -> {
                     Set<AccessPath> items=expression(n.iterable(),state,context,active);Set<AccessPath> elements=step(items,new PathStep.Element(),n);reads.addAll(elements);
                     BindingRef b=source.declarations.get(n);if(b!=null)state.variables.put(b,dereference(elements,state));
