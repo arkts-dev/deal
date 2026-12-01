@@ -3,7 +3,7 @@ module @test/ir-goldens/fixtures/stdlib-calls.deal:7:1-10:1
     body
       let len: number @test/ir-goldens/fixtures/stdlib-calls.deal:8:5-8:39
         [boundary: var-annotation]
-        member .length : number @test/ir-goldens/fixtures/stdlib-calls.deal:8:24-8:38
+        member .length : number @test/ir-goldens/fixtures/stdlib-calls.deal:8:23-8:38
           literal "hello" : string @test/ir-goldens/fixtures/stdlib-calls.deal:8:24-8:30
       return @test/ir-goldens/fixtures/stdlib-calls.deal:9:5-9:16
         [boundary: return]

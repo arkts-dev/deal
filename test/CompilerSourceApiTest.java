@@ -23,7 +23,7 @@ public final class CompilerSourceApiTest {
     @SuppressWarnings("unchecked") static <N>NodeRef<N> node(SourceSnapshot s,Class<N> cls){return (NodeRef<N>)s.nodes().keySet().stream().filter(r->cls.isInstance(s.node(r))).findFirst().orElseThrow();}
     static void accepted(TransformResult r){require(r.accepted(),r.diagnostics());}
     public static void main(String[] args) throws Exception {
-        basic();rename();fragments();assembly();printer();modules();effects();splicing();callbacks();rebindings();visibility();replacementForms();dependencySnapshots();unicodeOrigins();qualifiersAndEffects();adversarialEdits();effectOperations();cStyleLoops();printerCorpus();runtime();
+        basic();rename();fragments();assembly();printer();modules();effects();splicing();callbacks();rebindings();visibility();replacementForms();dependencySnapshots();unicodeOrigins();qualifiersAndEffects();adversarialEdits();effectOperations();uninitializedEffects();parenthesizedPrinter();cStyleLoops();printerCorpus();runtime();
         System.out.println("CompilerSourceApiTest: "+checks+" checks passed");
     }
     private static void cStyleLoops(){
@@ -249,6 +249,44 @@ public final class CompilerSourceApiTest {
         var json=check("function f(text: string): unknown { return JSON.parse(text); }");
         require(EffectAnalysis.summarize(json,Set.of(binding(json,"f"))).get(binding(json,"f")).unknowns().stream().anyMatch(u->u.kind()==UnknownKind.UNSUPPORTED),"recursive parse interior explicit");
     }
+    private static void uninitializedEffects(){
+        for(String body:List.of(
+            "let held: number[]; held = state.ns; held[0] = 9;",
+            "let held: number[]; held = state.ns; for (let i = 0; i < 1; i++) held[0] = 9;",
+            "let held: number[]; if (flag) { held = state.ns; } else { held = []; } held[0] = 9;")){
+            var s=check("class State { ns: number[]; } function f(state: State, flag: boolean): void {"+body+"}");
+            var summary=EffectAnalysis.summarize(s,Set.of(binding(s,"f"))).get(binding(s,"f"));
+            require(summary.unknowns().isEmpty(),summary.unknowns());
+            var field=new AccessPath(new HeapRoot.Binding(binding(s,"state")),List.of(new PathStep.Field(binding(s,"ns"))));
+            var element=new AccessPath(field.root(),List.of(new PathStep.Field(binding(s,"ns")),new PathStep.Element()));
+            require(summary.writes().contains(element),"assignment after absent initializer retains borrowed write: "+summary);
+            require(summary.aliases().stream().anyMatch(a->a.slot().equals(new AccessPath(new HeapRoot.Binding(binding(s,"held")),List.of()))&&a.targets().contains(field)),"assigned alias targets state field");
+        }
+        var fresh=check("function f(): number { let held: number[]; held = []; held.push(9); return held[0]; }");
+        var summary=EffectAnalysis.summarize(fresh,Set.of(binding(fresh,"f"))).get(binding(fresh,"f"));
+        require(summary.unknowns().isEmpty(),summary.unknowns());
+        require(summary.writes().stream().noneMatch(p->p.root() instanceof HeapRoot.Binding&&!p.steps().isEmpty()),"fresh assignment does not invent borrowed writes");
+        var invalid=SourceAnalysis.check(Map.of("main.deal","function f(): number { let held: number; return held; }"),NONE);
+        require(!invalid.diagnostics().isEmpty(),"unassigned read rejected by checker");
+        require(EffectAnalysis.summarize(invalid,Set.of(binding(invalid,"f"))).get(binding(invalid,"f")).unknowns().stream().anyMatch(u->u.kind()==UnknownKind.UNRESOLVED_TYPE),"invalid unassigned read grants no safety proof");
+    }
+    private static void parenthesizedPrinter(){
+        for(String expression:List.of("(flag ? state : state).ns", "((flag ? state : state)).ns", "( /* 😀 */ flag ? state : state /* end */ ).ns", "(rows)[0].ns", "(get)().ns", "(flag ? 1 : 2) + (3 * 4)", "-(flag ? 1 : 2)", "((state.ns))++", "(flag ? state : state)?.ns")){
+            String result=expression.contains("?.")?"number | undefined":"number";
+            String text="class State { ns: number; } function f(flag: boolean, state: State, rows: State[], get: () => State): "+result+" { return "+expression+"; }";
+            var s=check(text);
+            var f=(FunctionDeclaration)s.node(s.binding(binding(s,"f")).declaration());
+            var value=((ReturnStatement)f.body().statements().getFirst()).expr().orElseThrow();
+            NodeRef<ExpressionNode> ref=(NodeRef<ExpressionNode>)(NodeRef<?>)s.nodes().keySet().stream().filter(n->s.node(n)==value).findFirst().orElseThrow();
+            var printed=SourcePrinter.print(s,ref,new PrintContext(Map.of(binding(s,"ns"),"qualified_ns"),Map.of()));
+            require(printed.source().equals(expression.replace(".ns",".qualified_ns")),"complete expression envelope: "+printed.source());
+            require(printed.origins().stream().allMatch(o->o.input().isPresent()),"authored expression token origins");
+            var donor=check("class State { qualified_ns: number; } function f(flag: boolean, state: State, rows: State[], get: () => State): "+result+" { return "+printed.source()+"; }");
+            require(donor.diagnostics().isEmpty(),"printed expression checks independently");
+            var renamed=SourceTransform.apply(s,List.of(new SourceEdit.Rename(binding(s,"ns"),"qualified_ns")));accepted(renamed);
+            require(renamed.snapshot().modules().get("main.deal").source().contains("return "+printed.source()+";"),"rename preserves grouping");
+        }
+    }
     private static void printerCorpus() throws Exception {
         int count=0;
         try(var paths=java.nio.file.Files.walk(java.nio.file.Path.of("test/conformance"))){
@@ -285,8 +323,20 @@ public final class CompilerSourceApiTest {
         var loopBindings=originalLoops.references().stream().filter(r->r.kind()==ReferenceKind.DECLARATION&&originalLoops.node(r.occurrence()) instanceof VariableDeclaration v&&v.name().equals("i")).map(r->r.target().orElseThrow()).toList();
         var renamedLoop=SourceTransform.apply(originalLoops,List.of(new SourceEdit.Rename(loopBindings.get(1),"iteration")));accepted(renamedLoop);
         var printedLoop=check(SourcePrinter.print(renamedLoop.snapshot().modules().get("main.deal").ast()).source());
+        String grouped="class State { ns: number; } function left(): State { console.log(\"left\"); return {ns: 7}; } function right(): State { console.log(\"right\"); return {ns: 11}; } function pick(flag: boolean): number { return (flag ? left() : right()).ns; } export function main(): void { console.log(String(pick(true))); console.log(String(pick(false))); }";
+        var groupedSource=check(grouped);
+        var pick=(FunctionDeclaration)groupedSource.node(groupedSource.binding(binding(groupedSource,"pick")).declaration());
+        var value=((ReturnStatement)pick.body().statements().getFirst()).expr().orElseThrow();
+        var valueRef=groupedSource.nodes().keySet().stream().filter(n->groupedSource.node(n)==value).findFirst().orElseThrow();
+        var printedValue=SourcePrinter.print(groupedSource,valueRef,new PrintContext(Map.of(binding(groupedSource,"ns"),"qualified_ns"),Map.of()));
+        var renamedGroup=SourceTransform.apply(groupedSource,List.of(new SourceEdit.Rename(binding(groupedSource,"ns"),"qualified_ns")));accepted(renamedGroup);
+        String groupedCandidate=renamedGroup.snapshot().modules().get("main.deal").source().replace("(flag ? left() : right()).qualified_ns",printedValue.source());
+        check(groupedCandidate);
         var root=java.nio.file.Files.createTempDirectory("deal-source-api-");
         try {
+            CompositionProductionTest.execute(groupedCandidate,"left\n7\nright\n11\n",root.resolve("parentheses"),null,
+                List.of(deal.codegen.Backend.JS,deal.codegen.Backend.LUAJIT,deal.codegen.Backend.JVM,deal.codegen.Backend.LLVM));
+            checks++;
             CompositionProductionTest.execute(printedLoop.modules().get("main.deal").source(),"9:0:1:2\n",root.resolve("loops"),null,
                 List.of(deal.codegen.Backend.JS,deal.codegen.Backend.LUAJIT,deal.codegen.Backend.JVM,deal.codegen.Backend.LLVM));
             checks++;

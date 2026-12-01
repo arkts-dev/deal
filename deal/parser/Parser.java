@@ -45,6 +45,13 @@ public final class Parser {
     private final List<Token> tokens;
     private final String file;
     private final List<CompilerDiagnostic> diagnostics = new ArrayList<>();
+    // Parentheses have no AST node. Retain their envelope when building enclosing syntax,
+    // without widening identifier/member occurrences used for binding diagnostics and edits.
+    private final Map<ExpressionNode, Span> expressionEnvelopes = new java.util.IdentityHashMap<>();
+
+    private Span expressionSpan(ExpressionNode expression) {
+        return expressionEnvelopes.getOrDefault(expression, expression.span());
+    }
     /** The input list's EOF token, or null when the list has none. */
     private final Token inputEofToken;
     private int pos;          // current index into tokens (0-based)
@@ -599,7 +606,7 @@ public final class Parser {
         } else {
             if (peek().type() != TokenType.SEMICOLON) {
                 ExpressionNode expression = parseExpression();
-                if (expression != null) initializer = new ExpressionStatement(expression.span(), expression);
+                if (expression != null) initializer = new ExpressionStatement(expressionSpan(expression), expression);
             }
             expect(TokenType.SEMICOLON, DiagnosticCode.E1053, "Expected ';' after for initializer");
         }
@@ -842,7 +849,7 @@ public final class Parser {
         if (expr == null) { synchronize(); return null; }
 
         optionalSemicolon();
-        return new ExpressionStatement(spanBetween(expr.span(), spanOf(previous())), expr);
+        return new ExpressionStatement(spanBetween(expressionSpan(expr), spanOf(previous())), expr);
     }
 
     // =======================================================================
@@ -1301,7 +1308,7 @@ public final class Parser {
                 else error(DiagnosticCode.E1033, "Invalid assignment target", left);
             }
 
-            Span sp = spanBetween(left.span(), right.span());
+            Span sp = spanBetween(expressionSpan(left), expressionSpan(right));
             return new AssignmentExpr(sp, left, right, assignmentOperator);
         }
 
@@ -1315,7 +1322,7 @@ public final class Parser {
         expect(TokenType.COLON, DiagnosticCode.E1007, "Expected ':' in conditional expression");
         ExpressionNode alternate = parseAssignment();
         if (consequent == null || alternate == null) return condition;
-        return new ConditionalExpr(spanBetween(condition.span(), alternate.span()),
+        return new ConditionalExpr(spanBetween(expressionSpan(condition), expressionSpan(alternate)),
             condition, consequent, alternate);
     }
 
@@ -1326,7 +1333,7 @@ public final class Parser {
             do {
                 ExpressionNode right = parseBinary(PREC_EQUALITY);
                 if (right == null) return left;
-                left = new BinaryExpr(spanBetween(left.span(), right.span()), left, BinaryOp.COALESCE, right);
+                left = new BinaryExpr(spanBetween(expressionSpan(left), expressionSpan(right)), left, BinaryOp.COALESCE, right);
             } while (match(TokenType.COALESCE));
             return left;
         }
@@ -1338,7 +1345,7 @@ public final class Parser {
             int precedence = getBinaryPrecedence(operator.type());
             ExpressionNode right = parseBinary(precedence + 1);
             if (right == null) return left;
-            left = new BinaryExpr(spanBetween(left.span(), right.span()), left,
+            left = new BinaryExpr(spanBetween(expressionSpan(left), expressionSpan(right)), left,
                 tokenToBinaryOp(operator.type()), right);
         }
         return left;
@@ -1389,7 +1396,7 @@ public final class Parser {
             if (op.type() == TokenType.AS || op.type() == TokenType.INSTANCEOF) {
                 TypeNode target = op.type() == TokenType.AS ? parseType() : parsePrimaryType();
                 if (target == null) return left;
-                Span sp = spanBetween(left.span(), target.span());
+                Span sp = spanBetween(expressionSpan(left), target.span());
                 left = op.type() == TokenType.AS ? new AssertionExpr(sp, left, target)
                     : new InstanceofExpr(sp, left, target);
                 if (getBinaryPrecedence(peek().type()) == prec) {
@@ -1402,7 +1409,7 @@ public final class Parser {
             if (right == null) return left;
 
             BinaryOp binaryOp = tokenToBinaryOp(op.type());
-            Span sp = spanBetween(left.span(), right.span());
+            Span sp = spanBetween(expressionSpan(left), expressionSpan(right));
             left = new BinaryExpr(sp, left, binaryOp, right);
 
             // Comparison groups are non-associative (v1.2 grammar): a second
@@ -1445,7 +1452,7 @@ public final class Parser {
         if (match(TokenType.TYPEOF)) {
             Token token = previous();
             ExpressionNode value = parseUnary();
-            return value == null ? null : new UnaryExpr(combineTokenAndSpan(token, value.span()), UnaryOp.TYPEOF, value);
+            return value == null ? null : new UnaryExpr(combineTokenAndSpan(token, expressionSpan(value)), UnaryOp.TYPEOF, value);
         }
         // await expression: await PostfixExpression
         if (match(TokenType.AWAIT)) {
@@ -1457,7 +1464,7 @@ public final class Parser {
                         "await-call", "direct awaited call expression",
                         "DEAL await syntax requires a call; choose the intended async callable rather than inventing a call or Promise value.");
             }
-            Span sp = spanBetween(spanOf(awaitToken), expr.span());
+            Span sp = spanBetween(spanOf(awaitToken), expressionSpan(expr));
             return new AwaitExpression(sp, expr);
         }
 
@@ -1465,7 +1472,7 @@ public final class Parser {
             Token bang = previous();
             ExpressionNode operand = parseUnary();
             if (operand == null) return null;
-            Span sp = spanBetween(spanOf(bang), operand.span());
+            Span sp = spanBetween(spanOf(bang), expressionSpan(operand));
             return new UnaryExpr(sp, UnaryOp.NOT, operand);
         }
 
@@ -1473,7 +1480,7 @@ public final class Parser {
             Token minus = previous();
             ExpressionNode operand = parseUnary();
             if (operand == null) return null;
-            Span sp = spanBetween(spanOf(minus), operand.span());
+            Span sp = spanBetween(spanOf(minus), expressionSpan(operand));
             return new UnaryExpr(sp, UnaryOp.NEG, operand);
         }
 
@@ -1491,7 +1498,7 @@ public final class Parser {
             return target;
         }
         if (target != null && (peek().type() == TokenType.INCREMENT || peek().type() == TokenType.DECREMENT)
-                && peek().line() == target.span().endLine())
+                && peek().line() == expressionSpan(target).endLine())
             return updateExpression(advance(), target, true);
         return target;
     }
@@ -1513,7 +1520,7 @@ public final class Parser {
         AssignmentOperator kind = operator.type() == TokenType.INCREMENT
             ? (postfix ? AssignmentOperator.POST_INCREMENT : AssignmentOperator.PRE_INCREMENT)
             : (postfix ? AssignmentOperator.POST_DECREMENT : AssignmentOperator.PRE_DECREMENT);
-        Span span = postfix ? spanBetween(target.span(), spanOf(operator)) : spanBetween(spanOf(operator), target.span());
+        Span span = postfix ? spanBetween(expressionSpan(target), spanOf(operator)) : spanBetween(spanOf(operator), expressionSpan(target));
         return new AssignmentExpr(span, target,
             new LiteralExpr(spanOf(operator), new LiteralValue.NumberLiteral(1)), kind);
     }
@@ -1538,14 +1545,14 @@ public final class Parser {
             boolean optionalPart = match(TokenType.OPTIONAL_CHAIN);
             if (optionalPart) {
                 optionalChain = true;
-                expr = new OptionalGuardExpr(expr.span(), expr);
+                expr = new OptionalGuardExpr(expressionSpan(expr), expr);
             }
             if ((!optionalPart && match(TokenType.DOT))
                     || optionalPart && peek().type() != TokenType.LBRACKET && peek().type() != TokenType.LPAREN) {
                 Token fieldToken = expectPropertyName(DiagnosticCode.E1034,
                         "Expected field name after '.'");
                 if (fieldToken == null) break;
-                Span sp = spanBetween(expr.span(), spanOf(fieldToken));
+                Span sp = spanBetween(expressionSpan(expr), spanOf(fieldToken));
                 expr = new MemberAccessExpr(sp, expr, fieldToken.lexeme());
             } else if (match(TokenType.LBRACKET)) {
                 Token opener = previous();
@@ -1554,9 +1561,9 @@ public final class Parser {
                 Token rbracket = expectCloser(TokenType.RBRACKET, DiagnosticCode.E1035, "Expected ']'", opener);
                 Span sp;
                 if (rbracket != null) {
-                    sp = spanBetween(expr.span(), spanOf(rbracket));
+                    sp = spanBetween(expressionSpan(expr), spanOf(rbracket));
                 } else {
-                    sp = spanBetween(expr.span(), index.span());
+                    sp = spanBetween(expressionSpan(expr), expressionSpan(index));
                 }
                 expr = new IndexExpr(sp, expr, index);
             } else if (match(TokenType.LPAREN)) {
@@ -1573,9 +1580,9 @@ public final class Parser {
                         "Expected ')' after arguments", opener);
                 Span sp;
                 if (rparen != null) {
-                    sp = spanBetween(expr.span(), spanOf(rparen));
+                    sp = spanBetween(expressionSpan(expr), spanOf(rparen));
                 } else {
-                    sp = spanBetween(expr.span(), spanOf(previousOrCurrent()));
+                    sp = spanBetween(expressionSpan(expr), spanOf(previousOrCurrent()));
                 }
                 if (expr instanceof MemberAccessExpr member
                         && member.object() instanceof IdentifierExpr id
@@ -1592,7 +1599,7 @@ public final class Parser {
                 Token template = advance();
                 rejectedSyntax(template, "tagged-template", "Tagged templates are not supported; use an ordinary call or template",
                         "Choose an ordinary function call with explicit arguments or an untagged template; neither reproduces tag invocation automatically.");
-            } else if (peek().type() == TokenType.BANG && peek().line() == expr.span().endLine()) {
+            } else if (peek().type() == TokenType.BANG && peek().line() == expressionSpan(expr).endLine()) {
                 Token bang = advance();
                 rejectedSyntax(bang, "non-null-assertion", "Postfix '!' is not supported; guard null and undefined explicitly",
                         "Use explicit null/undefined guards before access; a checked as T assertion can fail at runtime and is not a non-null assertion.");
@@ -1725,7 +1732,8 @@ public final class Parser {
                             "Keep expressions in their intended evaluation order as separate statements; select the intended result explicitly.");
                     do { parseAssignment(); } while (match(TokenType.COMMA));
                 }
-                expectCloser(TokenType.RPAREN, DiagnosticCode.E1015, "Expected ')' after expression", token);
+                Token closer = expectCloser(TokenType.RPAREN, DiagnosticCode.E1015, "Expected ')' after expression", token);
+                if (closer != null) expressionEnvelopes.put(inner, spanBetween(token, closer));
                 return inner;
             }
             case LBRACKET -> { return parseArrayLiteral(); }
@@ -2168,10 +2176,10 @@ public final class Parser {
             if (value == null) return null;
             // Retain the distinction for void-body typing; all execution uses ordinary body IR.
             boolean voidResult = result.type() instanceof NamedType named && named.name().equals("void");
-            body = new Block(value.span(), voidResult
-                ? List.of(new ExpressionStatement(value.span(), value),
-                    new ReturnStatement(value.span(), Optional.empty()))
-                : List.of(new ReturnStatement(value.span(), Optional.of(value))));
+            body = new Block(expressionSpan(value), voidResult
+                ? List.of(new ExpressionStatement(expressionSpan(value), value),
+                    new ReturnStatement(expressionSpan(value), Optional.empty()))
+                : List.of(new ReturnStatement(expressionSpan(value), Optional.of(value))));
         }
         return new FunctionExpr(spanBetween(start, previousOrCurrent()), params.params(),
             result.type(), body, result.isAsync(), expressionBody);
@@ -2313,7 +2321,7 @@ public final class Parser {
         ExpressionNode value = parseExpression();
         if (value == null) return null;
 
-        Span sp = combineTokenAndSpan(nameToken, value.span());
+        Span sp = combineTokenAndSpan(nameToken, expressionSpan(value));
         return new Property(sp, name, key, value);
     }
 

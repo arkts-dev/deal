@@ -110,7 +110,7 @@ public final class EffectAnalysis {
             switch(node) {
                 case Block n -> {for(StatementNode child:n.statements()) {statement(child,state,context,active,returned);if(child instanceof ReturnStatement||child instanceof ThrowStatement||child instanceof BreakStatement||child instanceof ContinueStatement)break;}}
                 case VariableDeclaration n -> {
-                    Set<AccessPath> value=expression(n.initializer(),state,context,active);BindingRef target=source.declarations.get(n);
+                    Set<AccessPath> value=n.initializer()==null?Set.of():expression(n.initializer(),state,context,active);BindingRef target=source.declarations.get(n);
                     if(target!=null){state.variables.put(target,new LinkedHashSet<>(value));alias(n,binding(target),value);}
                 }
                 case FunctionDeclaration n -> {BindingRef b=source.declarations.get(n);if(b!=null){state.variables.put(b,Set.of(binding(b)));capture(n,b,state);}}
