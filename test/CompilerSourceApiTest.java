@@ -263,7 +263,8 @@ public final class CompilerSourceApiTest {
                 count++;
             }
         }
-        require(count>=1463,"printer corpus unexpectedly reduced: "+count);
+        // Five supplied-module fixtures were removed; three ordinary fixtures were added.
+        require(count>=1461,"printer corpus unexpectedly reduced: "+count);
         int snapshots=0;
         try(var paths=java.nio.file.Files.walk(java.nio.file.Path.of("test/conformance"))){
             for(var path:paths.filter(p->p.toString().endsWith(".deal")).sorted().toList()){
@@ -273,7 +274,7 @@ public final class CompilerSourceApiTest {
                 snapshots++;
             }
         }
-        require(snapshots>=1518,"snapshot recovery corpus unexpectedly reduced: "+snapshots);
+        require(snapshots>=1516,"snapshot recovery corpus unexpectedly reduced: "+snapshots);
     }
     private static void runtime() throws Exception {
         String text="class State { ns: number[]; } export function main(): void { let state: State = { ns: [1, 2] }; let own = state.ns.slice(); let alias = own; alias.push(3); let fs: ((x: number) => number)[] = [(x: number): number => x + 1]; console.log(`${state.ns.length}:${own.length}:${fs[0](2)}`); }";

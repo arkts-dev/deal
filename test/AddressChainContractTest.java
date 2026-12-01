@@ -68,7 +68,7 @@ public final class AddressChainContractTest {
             var invocation = CompilerProfileProvider.resolve(ReleaseConfiguration.CURRENT_RELEASE_STATE,
                 ReleaseConfiguration.releaseCapabilityRegistry());
             var compiler = new CompilationOrchestrator(entry, root.resolve("out"), false, false, false, false,
-                Backend.JS, null, List.of(root), Path.of("std").toAbsolutePath(), null, invocation);
+                Backend.JS, null, List.of(root), null, invocation);
             equal(true, compiler.compile());
             var project = compiler.producedProject();
             var unit = project.modules().get(project.entryModule());

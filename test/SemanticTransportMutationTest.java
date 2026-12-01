@@ -93,7 +93,7 @@ public final class SemanticTransportMutationTest {
             var invocation = CompilerProfileProvider.resolve(ReleaseConfiguration.CURRENT_RELEASE_STATE,
                 ReleaseConfiguration.releaseCapabilityRegistry());
             var compiler = new CompilationOrchestrator(entry, root.resolve("out"), false, false, false, false,
-                Backend.JS, null, List.of(root), Path.of("std").toAbsolutePath(), null, invocation);
+                Backend.JS, null, List.of(root), null, invocation);
             equal(true, compiler.compile());
             var built = compiler.checkedProject();
             var lowering = SemanticLowerer.lowerProject(invocation, built.input(), built.index(),

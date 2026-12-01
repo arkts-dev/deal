@@ -27,7 +27,7 @@ public final class OracleArrayControlTest {
         var invocation = CompilerProfileProvider.resolve(ReleaseConfiguration.CURRENT_RELEASE_STATE,
             ReleaseConfiguration.releaseCapabilityRegistry());
         var compiler = new CompilationOrchestrator(entry, work.resolve("out"), false, false, false, false,
-            Backend.JS, null, List.of(work), Path.of("std").toAbsolutePath(), null, invocation);
+            Backend.JS, null, List.of(work), null, invocation);
         equal(true, compiler.compile());
         var project = compiler.producedProject();
         equal(Optional.empty(), SemanticIrValidator.validate(project,

@@ -177,7 +177,7 @@ public final class DefaultSerializerRecoveryTest {
             var invocation = deal.semantic.CompilerProfileProvider.resolve(deal.semantic.ReleaseConfiguration.CURRENT_RELEASE_STATE,
                 deal.semantic.ReleaseConfiguration.releaseCapabilityRegistry());
             var compiler = new CompilationOrchestrator(entry, root.resolve("out"), false, false, false, false,
-                deal.codegen.Backend.JS, null, List.of(root), Path.of("std").toAbsolutePath(), null, invocation);
+                deal.codegen.Backend.JS, null, List.of(root), null, invocation);
             equal(true, compiler.compile());
             var inputs = compiler.defaultSerializerModuleInputs();
             input = inputs.values().iterator().next();

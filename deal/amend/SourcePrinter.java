@@ -213,7 +213,7 @@ public final class SourcePrinter {
                 if(n.expressionBody()&&n.body().statements().size()==1&&n.body().statements().get(0) instanceof ReturnStatement r&&r.expr().isPresent())yield "("+head+"("+syntax(r.expr().get())+"))";
                 yield "("+head+syntax(n.body())+")";
             }
-            case VariableDeclaration n -> (n.isConst()?"const ":"let ")+n.name()+n.typeAnnotation().map(t->": "+syntax(t)).orElse("")+" = "+syntax(n.initializer())+";";
+            case VariableDeclaration n -> (n.isConst()?"const ":"let ")+n.name()+n.typeAnnotation().map(t->": "+syntax(t)).orElse("")+(n.initializer()==null?"":" = "+syntax(n.initializer()))+";";
             case ExpressionStatement n -> syntax(n.expr())+";";
             case ReturnStatement n -> "return"+n.expr().map(e->" "+syntax(e)).orElse("")+";";
             case ThrowStatement n -> "throw "+syntax(n.expr())+";";
