@@ -113,10 +113,24 @@ public final class NumberProductionTest {
             1e21, 1e20, 1000000000000000128.0, Double.NaN, Double.POSITIVE_INFINITY,
             Double.NEGATIVE_INFINITY, Double.MIN_VALUE));
         for (int i = 0; i < 80; i++) numbers.add(Double.longBitsToDouble(random.nextLong()));
-        for (double number : numbers) for (int places : new int[]{0, 1, 2, 6, 50, 100}) {
-            String literal = Double.isNaN(number) ? "(0/0)" : number == Double.POSITIVE_INFINITY ? "(1/0)"
-                : number == Double.NEGATIVE_INFINITY ? "(-1/0)" : Double.toString(number);
-            String expectedFixed = run(List.of("node", "-e", "console.log((" + literal + ").toFixed(" + places + "))"), cwd).stdout().strip();
+        int[] precisions = {0, 1, 2, 6, 50, 100};
+        var literals = numbers.stream().map(number -> Double.isNaN(number) ? "(0/0)"
+            : number == Double.POSITIVE_INFINITY ? "(1/0)"
+            : number == Double.NEGATIVE_INFINITY ? "(-1/0)" : Double.toString(number)).toList();
+        StringBuilder reference = new StringBuilder();
+        for (String literal : literals) for (int places : precisions) {
+            reference.append("console.log((").append(literal).append(").toFixed(")
+                .append(places).append("));\n");
+        }
+        var fixed = run(List.of("node", "-e", reference.toString()), cwd).stdout().lines().toList();
+        require(fixed.size() == numbers.size() * precisions.length,
+            "complete Node toFixed reference: expected " + (numbers.size() * precisions.length)
+                + " results, got " + fixed.size());
+        int resultIndex = 0;
+        for (int i = 0; i < numbers.size(); i++) for (int places : precisions) {
+            double number = numbers.get(i);
+            String literal = literals.get(i);
+            String expectedFixed = fixed.get(resultIndex++);
             require(deal.semantic.ir.NumberSemantics.toFixed(number, places).equals(expectedFixed), "shared toFixed reference " + literal);
             source.append("check((").append(literal).append(").toFixed(").append(places)
                 .append(")===\"").append(expectedFixed).append("\");\n");
