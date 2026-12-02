@@ -157,7 +157,7 @@ public final class RawUnitMaterializer {
 
         List<SemanticOp> ops = new ArrayList<>();
         for (RawOp op : unit.ops()) {
-            ops.add(operation(op));
+            ops.add(RawUnit.materializeOperation(op, RawUnitMaterializer::operation));
         }
 
         return new LoweredModuleUnit(LoweredModuleUnit.FORMAT_VERSION, profile, moduleId,

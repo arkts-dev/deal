@@ -126,8 +126,7 @@ public record RawUnit(
      * unchanged.
      *
      */
-    private static final ThreadLocal<java.util.IdentityHashMap<LoweredModuleUnit, RawUnit>>
-        CONVERSIONS = new ThreadLocal<>();
+    private static final ThreadLocal<ConversionScope> CONVERSIONS = new ThreadLocal<>();
 
     /** Retain immutable projections only for this thread's bounded lowering invocation. */
     public static ConversionScope retainConversions() {
@@ -135,12 +134,21 @@ public record RawUnit(
     }
 
     public static final class ConversionScope implements AutoCloseable {
-        private final java.util.IdentityHashMap<LoweredModuleUnit, RawUnit> previous;
+        private final ConversionScope previous;
+        private final java.util.IdentityHashMap<LoweredModuleUnit, RawUnit> units = new java.util.IdentityHashMap<>();
+        private final java.util.IdentityHashMap<SemanticOp, RawOp> projections = new java.util.IdentityHashMap<>();
+        private final java.util.IdentityHashMap<RawOp, Boolean> projected = new java.util.IdentityHashMap<>();
+        private final java.util.IdentityHashMap<RawOp, SemanticOp> materializations = new java.util.IdentityHashMap<>();
+        private final java.util.IdentityHashMap<RawOp, CanonicalJson.Value> json = new java.util.IdentityHashMap<>();
+        private final java.util.IdentityHashMap<Object, CanonicalJson.Value> companions = new java.util.IdentityHashMap<>();
+        private final CanonicalJson.SerializationScope serialization = CanonicalJson.retainSerializationWorkspace();
         private ConversionScope() {
             previous = CONVERSIONS.get();
-            CONVERSIONS.set(new java.util.IdentityHashMap<>());
+            CONVERSIONS.set(this);
         }
         @Override public void close() {
+            units.clear(); projections.clear(); projected.clear(); materializations.clear(); json.clear(); companions.clear();
+            serialization.close();
             if (previous == null) CONVERSIONS.remove();
             else CONVERSIONS.set(previous);
         }
@@ -150,7 +158,34 @@ public record RawUnit(
         Objects.requireNonNull(unit, "unit must not be null");
         var conversions = CONVERSIONS.get();
         if (conversions == null) return convertTyped(unit);
-        return conversions.computeIfAbsent(unit, RawUnit::convertTyped);
+        return reuse(conversions.units, unit, RawUnit::convertTyped, 4);
+    }
+
+    private static <K, V> V reuse(java.util.IdentityHashMap<K, V> cache, K key,
+            java.util.function.Function<K, V> convert, int limit) {
+        V value = cache.get(key);
+        if (value != null) return value;
+        value = convert.apply(key);
+        if (cache.size() >= limit) cache.clear();
+        cache.put(key, value);
+        return value;
+    }
+
+    static SemanticOp materializeOperation(RawOp op, java.util.function.Function<RawOp, SemanticOp> convert) {
+        var scope = CONVERSIONS.get();
+        return scope == null || !scope.projected.containsKey(op) ? convert.apply(op)
+            : reuse(scope.materializations, op, convert, 8192);
+    }
+
+    static CanonicalJson.Value operationJson(RawOp op, java.util.function.Function<RawOp, CanonicalJson.Value> convert) {
+        var scope = CONVERSIONS.get();
+        return scope == null ? convert.apply(op) : CanonicalJson.retainFragment(reuse(scope.json, op, convert, 8192));
+    }
+
+    static <T> CanonicalJson.Value companionJson(T value, java.util.function.Function<T, CanonicalJson.Value> convert) {
+        var scope = CONVERSIONS.get();
+        return scope == null ? convert.apply(value) : CanonicalJson.retainFragment(reuse(scope.companions, value,
+            key -> convert.apply(value), 256));
     }
 
     private static RawUnit convertTyped(LoweredModuleUnit unit) {
@@ -241,6 +276,15 @@ public record RawUnit(
     }
 
     private static RawOp opFromTyped(SemanticOp op) {
+        var scope = CONVERSIONS.get();
+        if (scope == null) return convertOperation(op);
+        RawOp raw = reuse(scope.projections, op, RawUnit::convertOperation, 8192);
+        if (scope.projected.size() >= 8192) { scope.projected.clear(); scope.materializations.clear(); }
+        scope.projected.put(raw, Boolean.TRUE);
+        return raw;
+    }
+
+    private static RawOp convertOperation(SemanticOp op) {
         CanonicalJson.Value payloadValue = ContractSnapshotCanonicalizer.payloadJson(op.payload());
         CanonicalJson.Obj payload = (CanonicalJson.Obj) payloadValue;
         OperationContractSnapshot contract = op.contract();

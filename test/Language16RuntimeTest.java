@@ -1500,6 +1500,13 @@ public final class Language16RuntimeTest {
 
     private static void jsonParseAdmission(deal.semantic.ir.ExecutableLoweredProject project,
             deal.semantic.CompilerInvocation invocation) {
+        try (var conversions = deal.semantic.ir.RawUnit.retainConversions()) {
+            jsonParseAdmissionRetained(project, invocation);
+        }
+    }
+
+    private static void jsonParseAdmissionRetained(deal.semantic.ir.ExecutableLoweredProject project,
+            deal.semantic.CompilerInvocation invocation) {
         var facts = new deal.semantic.ir.SemanticIrValidator.ComparisonFacts(
             project.interfaceIndex().interfaceIndexDigest(), project.semanticProfile(), invocation.capabilityRegistryHash());
         var admitted = deal.semantic.ir.SemanticIrValidator.validateText(

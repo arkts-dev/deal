@@ -1688,6 +1688,35 @@ public class SemanticIrValidatorTest {
             try { worker.join(); } catch (InterruptedException e) { throw new AssertionError(e); }
             check(retained != otherThread[0], "projection retention is thread-local");
             checkEq(outside, retained, "retention preserves all transport facts");
+            String coldText = SemanticIrValidator.toUnitText(unit);
+            for (int i = 0; i < 20; i++) {
+                var variant = completeUnit(unit.classLayouts(), unit.functions(), unit.moduleInit(),
+                    unit.exportPlan(), unit.functionBindings(), unit.ops(), unit.bodyTable(),
+                    unit.classFactories(), unit.classBindingFacts());
+                RawUnit projected = RawUnit.fromTyped(variant);
+                check(projected.ops().getFirst() == retained.ops().getFirst(),
+                    "unchanged immutable operation projection survives unit-cache eviction");
+                checkEq(coldText, SemanticIrValidator.toUnitText(variant),
+                    "fragment reuse preserves every complete unit byte");
+                RawUnit parsed = ContractSnapshotCanonicalizer.parseUnit(parseObj(coldText));
+                check(parsed.ops().getFirst() != retained.ops().getFirst(),
+                    "text parsing still creates independent transport facts");
+            }
+            var operation = unit.ops().getFirst();
+            var changed = new SemanticOp(operation.opId(), operation.kind(), operation.origin(),
+                operation.result(), operation.resultType(), operation.operands(), operation.operandTypes(),
+                operation.payload(), operation.failurePolicy(), new OperationContractSnapshot(
+                    operation.contract().version(), operation.contract().opKind(), operation.contract().resultType(),
+                    operation.contract().operandTypes(), operation.contract().selector(), operation.contract().payload(),
+                    operation.contract().failurePolicy(), operation.contract().referencedSemanticIds(), "changed-digest"));
+            var changedUnit = completeUnit(unit.classLayouts(), unit.functions(), unit.moduleInit(),
+                unit.exportPlan(), unit.functionBindings(), List.of(changed), unit.bodyTable(),
+                unit.classFactories(), unit.classBindingFacts());
+            check(!SemanticIrValidator.toUnitText(changedUnit).equals(coldText),
+                "same operation ID with changed immutable content cannot reuse old fragments");
+            checkEq(SemanticIrValidator.validate(changedUnit, FACTS),
+                SemanticIrValidator.validateText(SemanticIrValidator.toUnitText(changedUnit), FACTS),
+                "retention does not bypass fresh typed/text digest admission");
         }
         check(outside != RawUnit.fromTyped(unit), "closed scope does not retain projections");
         RawUnit raw = RawUnit.fromTyped(unit);

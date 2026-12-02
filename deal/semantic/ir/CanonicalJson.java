@@ -232,6 +232,35 @@ public final class CanonicalJson {
         return sink.text.toString();
     }
 
+    private static final ThreadLocal<SerializationScope> SERIALIZATION = new ThreadLocal<>();
+
+    /** Bounded immutable object fragments, never parsed values or admission verdicts. */
+    public static SerializationScope retainSerializationWorkspace() { return new SerializationScope(); }
+
+    public static final class SerializationScope implements AutoCloseable {
+        private final SerializationScope previous;
+        private final java.util.IdentityHashMap<Obj, String> fragments = new java.util.IdentityHashMap<>();
+        private final java.util.IdentityHashMap<Obj, Boolean> retained = new java.util.IdentityHashMap<>();
+        private int characters;
+        private SerializationScope() {
+            previous = SERIALIZATION.get();
+            SERIALIZATION.set(this);
+        }
+        @Override public void close() {
+            fragments.clear(); retained.clear(); characters = 0;
+            if (previous == null) SERIALIZATION.remove(); else SERIALIZATION.set(previous);
+        }
+    }
+
+    static Value retainFragment(Value value) {
+        var scope = SERIALIZATION.get();
+        if (scope != null && value instanceof Obj object) {
+            if (scope.retained.size() >= 8192) { scope.retained.clear(); scope.fragments.clear(); scope.characters = 0; }
+            scope.retained.put(object, Boolean.TRUE);
+        }
+        return value;
+    }
+
     private static final ThreadLocal<DigestScope> DIGEST_SCOPE = new ThreadLocal<>();
 
     /** Reuse bounded digest scratch space only during this compiler invocation. */
@@ -324,6 +353,30 @@ public final class CanonicalJson {
     }
 
     private static void append(Sink sb, Value value) {
+        var scope = SERIALIZATION.get();
+        // Cache object fragments only. No document/unit array is retained, and
+        // UTF-8 hashing still traverses the actual value (including surrogate pairs).
+        if (scope != null && sb instanceof TextSink && value instanceof Obj object && scope.retained.containsKey(object)) {
+            String fragment = scope.fragments.get(object);
+            if (fragment == null) {
+                TextSink temporary = new TextSink();
+                appendValue(temporary, object);
+                fragment = temporary.text.toString();
+                if (fragment.length() <= 65536) {
+                    if (scope.fragments.size() >= 8192 || scope.characters + fragment.length() > 8 * 1024 * 1024) {
+                        scope.fragments.clear(); scope.characters = 0;
+                    }
+                    scope.fragments.put(object, fragment);
+                    scope.characters += fragment.length();
+                }
+            }
+            sb.append(fragment);
+            return;
+        }
+        appendValue(sb, value);
+    }
+
+    private static void appendValue(Sink sb, Value value) {
         switch (value) {
             case Null ignored -> sb.append("null");
             case Bool b -> sb.append(b.value() ? "true" : "false");

@@ -1683,7 +1683,7 @@ public final class ContractSnapshotCanonicalizer {
         }
         List<CanonicalJson.Value> ops = new ArrayList<>();
         for (RawOp op : unit.ops()) {
-            ops.add(opJson(op));
+            ops.add(RawUnit.operationJson(op, ContractSnapshotCanonicalizer::opJson));
         }
         return CanonicalJson.obj(
             CanonicalJson.e("formatVersion", CanonicalJson.str(LoweredModuleUnit.FORMAT_VERSION)),
@@ -1779,6 +1779,10 @@ public final class ContractSnapshotCanonicalizer {
      *
      */
     public static CanonicalJson.Value bodyTableJson(StructuredBodyTable table) {
+        return RawUnit.companionJson(table, ContractSnapshotCanonicalizer::bodyTableJsonUncached);
+    }
+
+    private static CanonicalJson.Value bodyTableJsonUncached(StructuredBodyTable table) {
         Objects.requireNonNull(table, "table must not be null");
         List<CanonicalJson.Value> blockOps = new ArrayList<>();
         for (Map.Entry<BlockId, List<OpId>> entry : table.blockOps().entrySet()) {
