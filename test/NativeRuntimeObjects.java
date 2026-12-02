@@ -17,7 +17,6 @@ import java.util.Map;
 final class NativeRuntimeObjects {
     private NativeRuntimeObjects() {}
     private static Path directory;
-    private static byte[] compilerIdentity;
     private static final java.util.regex.Pattern SENSITIVE_MACRO = java.util.regex.Pattern.compile(
         "\\b__(FILE|BASE_FILE|INCLUDE_LEVEL|DATE|TIME|TIMESTAMP)__\\b");
     private static final java.util.regex.Pattern LOCAL_INCLUDE = java.util.regex.Pattern.compile(
@@ -59,9 +58,12 @@ final class NativeRuntimeObjects {
             }
             Path compiler = Path.of(NativeCompiler.compiler().path());
             add(hash, compiler.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            if (compilerIdentity == null) compilerIdentity = sha256().digest(Files.readAllBytes(compiler));
-            add(hash, compilerIdentity);
-            System.getenv().entrySet().stream().filter(e -> !e.getKey().equals("_"))
+            add(hash, sha256().digest(Files.readAllBytes(compiler)));
+            // Scratch placement is not a compiler input for eligible trees: source
+            // paths are stable cache snapshots, relocation/time macros and external
+            // quoted includes are rejected above, and debug compilation-dir is pinned.
+            // Keep every other environment input (CPATH, SDKs, flags, locale, etc.).
+            System.getenv().entrySet().stream().filter(e -> !List.of("_", "TMPDIR", "TMP", "TEMP").contains(e.getKey()))
                 .sorted(Map.Entry.comparingByKey()).forEach(e -> {
                     add(hash, e.getKey().getBytes(java.nio.charset.StandardCharsets.UTF_8));
                     add(hash, e.getValue().getBytes(java.nio.charset.StandardCharsets.UTF_8));

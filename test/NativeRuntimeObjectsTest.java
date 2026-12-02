@@ -45,12 +45,28 @@ public final class NativeRuntimeObjectsTest {
                 System.getProperty("java.class.path"), NativeRuntimeObjectsTest.class.getName(),
                 root.toString(), scratch.toString());
             try (var workers = java.util.concurrent.Executors.newFixedThreadPool(2)) {
-                var first = workers.submit(() -> BoundedProcess.runCaptured(child));
-                var second = workers.submit(() -> BoundedProcess.runCaptured(child));
+                Map<String, String> firstTemp = temporaryEnvironment(scratch.resolve("first-temp"));
+                Map<String, String> secondTemp = temporaryEnvironment(scratch.resolve("second-temp"));
+                var first = workers.submit(() -> BoundedProcess.runCaptured(child, Path.of("."), firstTemp));
+                var second = workers.submit(() -> BoundedProcess.runCaptured(child, Path.of("."), secondTemp));
                 var a = first.get();
                 var b = second.get();
                 check(a.exitCode() == 0 && b.exitCode() == 0 && a.stdout().equals(b.stdout()),
-                    "concurrent preparation publishes one executable object: " + a + " / " + b);
+                    "different suite temp roots concurrently publish one executable object: " + a + " / " + b);
+                Path object = Path.of(a.stdout().strip());
+                byte[] originalObject = Files.readAllBytes(object);
+                // Force the compiler to rebuild at the same stable source/cache path,
+                // but with another scratch environment; compare actual object bytes.
+                Files.delete(object);
+                var rebuilt = BoundedProcess.runCaptured(child, Path.of("."), secondTemp);
+                check(rebuilt.exitCode() == 0 && rebuilt.stdout().equals(a.stdout())
+                    && java.util.Arrays.equals(originalObject, Files.readAllBytes(object)),
+                    "temporary locations do not affect rebuilt object bytes: " + rebuilt);
+                var changedEnvironment = new java.util.HashMap<>(secondTemp);
+                changedEnvironment.put("CPATH", Files.createDirectories(scratch.resolve("extra-include")).toString());
+                var changed = BoundedProcess.runCaptured(child, Path.of("."), changedEnvironment);
+                check(changed.exitCode() == 0 && !changed.stdout().equals(a.stdout()),
+                    "compiler-affecting environment still invalidates cache identity: " + changed);
             }
             var initial = prepare(root, source, 0, List.of());
             check(!initial.getFirst().equals(source), "runtime is prepared as an object");
@@ -159,6 +175,11 @@ public final class NativeRuntimeObjectsTest {
             }
         }
         System.out.println("Native runtime object controls: passed");
+    }
+
+    private static Map<String, String> temporaryEnvironment(Path root) throws Exception {
+        Files.createDirectories(root);
+        return Map.of("TMPDIR", root.toString(), "TMP", root.toString(), "TEMP", root.toString());
     }
 
     private static Object analysis() throws Exception {
