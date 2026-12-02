@@ -23,7 +23,7 @@ public final class CompilerSourceApiTest {
     @SuppressWarnings("unchecked") static <N>NodeRef<N> node(SourceSnapshot s,Class<N> cls){return (NodeRef<N>)s.nodes().keySet().stream().filter(r->cls.isInstance(s.node(r))).findFirst().orElseThrow();}
     static void accepted(TransformResult r){require(r.accepted(),r.diagnostics());}
     public static void main(String[] args) throws Exception {
-        basic();rename();fragments();assembly();printer();modules();effects();splicing();callbacks();rebindings();visibility();replacementForms();dependencySnapshots();unicodeOrigins();qualifiersAndEffects();adversarialEdits();effectOperations();uninitializedEffects();parenthesizedPrinter();cStyleLoops();printerCorpus();runtime();
+        basic();rename();fragments();assembly();printer();modules();effects();clockEffects();splicing();callbacks();rebindings();visibility();replacementForms();dependencySnapshots();unicodeOrigins();qualifiersAndEffects();adversarialEdits();effectOperations();uninitializedEffects();parenthesizedPrinter();cStyleLoops();printerCorpus();runtime();
         System.out.println("CompilerSourceApiTest: "+checks+" checks passed");
     }
     private static void cStyleLoops(){
@@ -234,6 +234,27 @@ public final class CompilerSourceApiTest {
         NodeRef<StatementNode> declaration=(NodeRef<StatementNode>)(NodeRef<?>)node(foreign,FunctionDeclaration.class);
         var inserted=SourceTransform.apply(empty,List.of(new SourceEdit.InsertStatements(node(empty,ProgramNode.class),0,List.of(new Replacement<>(foreign,declaration,Map.of())))));accepted(inserted);
         require(inserted.bindings().containsKey(binding(foreign,"g")),"empty module insertion");
+    }
+    private static void clockEffects(){
+        var source=check("function clock(): number { return Date.now(); }");
+        var clock=EffectAnalysis.summarize(source,Set.of(binding(source,"clock"))).get(binding(source,"clock"));
+        var target=new CallTarget(Dispatch.INTRINSIC,Set.of(),Optional.of("Date.now"),true);
+        require(clock.unknowns().isEmpty(),"clock has complete memory effects: "+clock.unknowns());
+        require(clock.calls().equals(Set.of(target)),"clock call retained for consumer policy: "+clock.calls());
+        require(clock.writes().isEmpty(),"clock does not write DEAL storage");
+        require(clock.escapes().isEmpty(),"clock does not escape DEAL storage");
+        require(clock.aliases().isEmpty()&&clock.returns().isEmpty(),"clock number has no heap origins");
+
+        for(String value:List.of("Date.now()","clock()")){
+            var update=check("class State { timestamp: number; } function clock(): number { return Date.now(); } "
+                +"function stamp(state: State): void { state.timestamp = "+value+"; }");
+            var effect=EffectAnalysis.summarize(update,Set.of(binding(update,"stamp"))).get(binding(update,"stamp"));
+            var slot=new AccessPath(new HeapRoot.Binding(binding(update,"state")),List.of(new PathStep.Field(binding(update,"timestamp"))));
+            require(effect.unknowns().isEmpty(),"clock update has complete memory effects: "+effect.unknowns());
+            require(effect.calls().contains(target),"direct/transitive clock call retained");
+            require(effect.writes().equals(Set.of(slot)),"clock handling preserves exact state write: "+effect.writes());
+            require(effect.escapes().isEmpty(),"timestamp assignment does not escape storage");
+        }
     }
     private static void effectOperations(){
         var source=check("class Row { n: number; } function f(rows: Row[], flag: boolean): Row[] { let own = rows.slice(); if (flag) { own = rows.concat([]); } else { own = rows.filter((row: Row): boolean => row.n > 0); } while (flag) { own.push(rows[0]); break; } let removed = own.splice(0, 1); let last = own.pop(); if (last !== undefined) { last.n += 1; } return removed; }");

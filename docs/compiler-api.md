@@ -115,7 +115,7 @@ record EffectSummary(Set<AccessPath> reads, Set<AccessPath> writes,
     Set<Alias> aliases, Set<Unknown> unknowns) {}
 ```
 
-Transitively substitute arguments; include callbacks/captures/control-flow/exceptions. Allocation sites abstract executions. Aliases: bindings/results/elements → allocation/borrowed roots; joins union targets. Fresh storage ≠ fresh elements. Missing facts/limits produce unknowns. Caller decides admission.
+Transitively substitute arguments; include callbacks/captures/control-flow/exceptions. Allocation sites abstract executions. Aliases: bindings/results/elements → allocation/borrowed roots; joins union targets. Fresh storage ≠ fresh elements. Missing facts/limits produce unknowns. Caller decides admission. `Date.now()` has known memory effects (no writes, escapes or heap aliases); its intrinsic call remains recorded. Complete memory facts do not imply determinism or permission to read the clock.
 
 ## Amendment and compilation
 

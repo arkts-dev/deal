@@ -306,7 +306,7 @@ public final class EffectAnalysis {
             if(id.equals("JSON.stringify"))unknown(call,UnknownKind.UNSUPPORTED); // recursively reached paths, not only one level
             if(id.equals("console.log")||id.equals("console.error")){arguments.forEach(a->escape(a,state));unknown(call,UnknownKind.UNSUPPORTED);}
             else if(!(id.startsWith("Math.")||id.startsWith("Number.")||id.startsWith("String.")||id.startsWith("String.prototype.")
-                ||id.equals("String")||id.equals("Number")||id.equals("JSON.stringify")||id.equals("Object.hasOwn")||id.equals("Array.isArray")
+                ||id.equals("String")||id.equals("Number")||id.equals("Date.now")||id.equals("JSON.stringify")||id.equals("Object.hasOwn")||id.equals("Array.isArray")
                 ||array&&Set.of("includes","indexOf","lastIndexOf","join").contains(method)))unknown(call,UnknownKind.UNSUPPORTED);
             return Set.of();
         }
