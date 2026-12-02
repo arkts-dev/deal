@@ -141,6 +141,54 @@ public final class NativeToolchain {
      */
     public static NativeBuildPlan plan(NativeBuildRequest request,
             Map<String, String> environment) throws NativeBuildException {
+        return plan(request, environment, null);
+    }
+
+    /**
+     * Bounded, caller-owned reuse of successful compiler/IR probes only. All live
+     * publication, runtime and host checks still run for every request. Discard a
+     * session at the end of a compilation batch; ordinary plan/build calls stay cold.
+     */
+    public static final class PlanningSession implements AutoCloseable {
+        private ProbeIdentity accepted;
+        private boolean closed;
+
+        public synchronized NativeBuildPlan plan(NativeBuildRequest request,
+                Map<String, String> environment) throws NativeBuildException {
+            if (closed) throw new IllegalStateException("native planning session is closed");
+            return NativeToolchain.plan(request, environment, this);
+        }
+
+        @Override public synchronized void close() {
+            accepted = null;
+            closed = true;
+        }
+    }
+
+    private record ProbeIdentity(Path compiler, Path resolvedCompiler, String compilerBytes,
+            Path module, String moduleBytes, Path workingDirectory, Map<String, String> environment) {}
+
+    private static ProbeIdentity probeIdentity(Path compiler, Path module,
+            Map<String, String> overrides) {
+        try {
+            var environment = new java.util.TreeMap<>(System.getenv());
+            environment.putAll(overrides);
+            var digest = java.security.MessageDigest.getInstance("SHA-256");
+            return new ProbeIdentity(compiler, compiler.toRealPath(),
+                java.util.HexFormat.of().formatHex(digest.digest(Files.readAllBytes(compiler))),
+                module, java.util.HexFormat.of().formatHex(digest.digest(Files.readAllBytes(module))),
+                Path.of("").toAbsolutePath().normalize(), Map.copyOf(environment));
+        } catch (IOException failure) {
+            // A disappearing/unreadable input must reach the ordinary producer's
+            // diagnostics; failed identity reads never authorize reuse.
+            return null;
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new AssertionError(impossible);
+        }
+    }
+
+    private static NativeBuildPlan plan(NativeBuildRequest request,
+            Map<String, String> environment, PlanningSession session) throws NativeBuildException {
         Objects.requireNonNull(request, "request must not be null");
         Map<String, String> overrides = environment == null
             ? Map.of() : Map.copyOf(environment);
@@ -173,10 +221,15 @@ public final class NativeToolchain {
 
         // 3. The pinned compiler and its accepted major window.
         Path compiler = resolveCompiler(overrides);
-        requireAcceptedMajor(compiler, overrides);
-
-        // 4. The published IR module parses under the same compiler.
-        requireParsableModule(compiler, module, overrides);
+        ProbeIdentity identity = session == null ? null : probeIdentity(compiler, module, overrides);
+        if (identity == null || !identity.equals(session.accepted)) {
+            requireAcceptedMajor(compiler, overrides);
+            // 4. The published IR module parses under the same compiler. Probe
+            // arguments are fixed, independent of O0/O2, driver text and sanitizer
+            // flags. Retain neither negative results nor plans/scratch paths.
+            requireParsableModule(compiler, module, overrides);
+            if (session != null) session.accepted = identity;
+        }
 
         // 5. The host declaration headers and the supplied host units.
         Map<String, HostsRegistry.Entry> declarations =

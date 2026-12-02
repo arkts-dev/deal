@@ -176,6 +176,7 @@ public final class NativeToolchainTest {
             testDriverShape(scratch, published);
             testRegistryShapes(scratch, published);
             testPreflightRejections(scratch, published);
+            testPlanningSession(scratch, published);
             testBoundedToolEvidence(scratch, published);
             testProductLifetime(scratch, published);
             testStagingPathNeverDiagnosed(scratch, published);
@@ -196,6 +197,73 @@ public final class NativeToolchainTest {
             System.exit(1);
         }
         System.out.println("=== Native Toolchain Seam Tests Passed ===");
+    }
+
+    private static void testPlanningSession(Path scratch, Path published) throws Exception {
+        Path bin = Files.createDirectories(scratch.resolve("session-bin"));
+        Path log = scratch.resolve("session-probes");
+        Path wrapper = bin.resolve("clang");
+        String script = "#!/bin/bash\nprintf 'probe\\n' >> '" + log + "'\nexec '"
+            + expectedCompiler() + "' \"$@\"\n";
+        Files.writeString(wrapper, script);
+        wrapper.toFile().setExecutable(true);
+        Map<String, String> environment = Map.of("PATH", bin.toString());
+        var session = new NativeToolchain.PlanningSession();
+        NativeBuildRequest request = new NativeBuildRequest(published, scratch.resolve("session-o0"),
+            0, List.of(), null);
+        var first = session.plan(request, environment);
+        var variant = session.plan(new NativeBuildRequest(published, scratch.resolve("session-o2"),
+            2, List.of(), "int main(void){return 0;}"), environment);
+        check(Files.readAllLines(log).size() == 2, "session reuses version/IR probes across build variants");
+        check(!first.scratchDirectory().equals(variant.scratchDirectory())
+            && variant.command().contains("-O2") && variant.driverSource().contains("main"),
+            "every reused request has independent scratch, output, optimization and driver");
+        session.plan(request, Map.of("PATH", bin.toString(), "LANG", "C"));
+        check(Files.readAllLines(log).size() == 4, "effective environment invalidates probes");
+        Files.writeString(wrapper, script + "# changed compiler bytes\n");
+        session.plan(request, environment);
+        check(Files.readAllLines(log).size() == 6, "compiler bytes invalidate probes");
+        Path module = first.entryModule();
+        byte[] original = Files.readAllBytes(module);
+        var time = Files.getLastModifiedTime(module);
+        try {
+            Files.writeString(module, "invalid LLVM IR\n");
+            Files.setLastModifiedTime(module, time);
+            try {
+                session.plan(request, environment);
+                check(false, "changed module cannot consume a stale successful probe");
+            } catch (NativeBuildException expected) {
+                check(expected.kind() == NativeBuildException.Kind.IR_UNPARSABLE,
+                    "changed module reaches the independent IR parser");
+            }
+        } finally { Files.write(module, original); }
+        Path header = published.resolve(NativeRuntime.FILES.getFirst());
+        byte[] saved = Files.readAllBytes(header);
+        try {
+            Files.delete(header);
+            try {
+                session.plan(request, environment);
+                check(false, "warm session cannot ignore a missing runtime file");
+            } catch (NativeBuildException expected) {
+                check(expected.kind() == NativeBuildException.Kind.RUNTIME_MISSING,
+                    "live runtime checks stay cold");
+            }
+        } finally { Files.write(header, saved); }
+        try {
+            session.plan(new NativeBuildRequest(published, published.resolve("forbidden"), 0,
+                List.of(), null), environment);
+            check(false, "session cannot bypass product ownership");
+        } catch (NativeBuildException expected) {
+            check(expected.kind() == NativeBuildException.Kind.PRODUCT_INSIDE_PUBLICATION,
+                "product ownership checks stay cold");
+        }
+        int before = Files.readAllLines(log).size();
+        NativeToolchain.plan(request, environment);
+        NativeToolchain.plan(request, environment);
+        check(Files.readAllLines(log).size() == before + 4, "ordinary production planning remains cold");
+        session.close();
+        try { session.plan(request, environment); check(false, "closed session must reject reuse"); }
+        catch (IllegalStateException expected) { check(true, "session lifetime is explicit"); }
     }
 
     // =========================================================================

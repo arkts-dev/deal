@@ -87,6 +87,10 @@ public final class NativeCompiler {
     public record Compiler(String path, int major) { }
 
     private static Compiler compiler;
+    // One bounded successful probe identity per suite JVM; no plans or products
+    // survive a request. Dedicated production toolchain controls remain cold.
+    private static final deal.toolchain.NativeToolchain.PlanningSession PLANNING =
+        new deal.toolchain.NativeToolchain.PlanningSession();
 
     /**
      * Resolves the pinned compiler once per JVM. A missing compiler or an
@@ -273,7 +277,9 @@ public final class NativeCompiler {
     public static deal.toolchain.NativeBuildResult build(
             deal.toolchain.NativeBuildRequest request, List<String> extraFlags)
             throws deal.toolchain.NativeBuildException {
-        var plan = deal.toolchain.NativeToolchain.plan(request);
+        var plan = Boolean.getBoolean("deal.test.native.cold")
+            ? deal.toolchain.NativeToolchain.plan(request)
+            : PLANNING.plan(request, java.util.Map.of());
         List<Path> objects = NativeRuntimeObjects.prepare(request.publicationRoot(),
             request.optLevel(), plan.runtimeUnits(), extraFlags);
         List<String> command = new ArrayList<>(plan.command());
