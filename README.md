@@ -26,7 +26,9 @@ node test/typescript/check-syntax.cjs
 
 The test runner compiles with `javac --release 25`, enables assertions and runs
 `tools/gate-manifest.sh`. `--jobs` bounds concurrent suites (default four);
-nested work stays serial, including under coverage. Conformance and compositions execute
+nested work stays serial, including under coverage. Suites use distinct temporary
+directories (including PATH-launched Java children), cleaned after success or failure.
+Conformance and compositions execute
 without exclusions. Missing tools, hosts, completions or runtime-requirement
 evidence fail the run.
 

@@ -47,6 +47,13 @@ javac --release 25 -proc:none -d build/test-classes \
 
 # One log per isolated suite, printed whole on completion; no interleaving.
 mkdir -p build/suite-logs
+suite_tmp_root="$(mktemp -d "$PWD/build/suite-tmp-XXXXXXXX")"
+# PATH-launched Java children inherit the same root without noisy JAVA_TOOL_OPTIONS.
+# Retain the incoming launcher (including coverage instrumentation).
+mkdir "$suite_tmp_root/bin"
+printf '#!/bin/bash\nexec %q "-Djava.io.tmpdir=$TMPDIR" "$@"\n' \
+  "$(command -v java)" > "$suite_tmp_root/bin/java"
+chmod +x "$suite_tmp_root/bin/java"
 run_record() {
   local record="$1" record_class record_rest record_banner record_command
   local record_line suite_started
@@ -104,13 +111,14 @@ for kind in bg other; do
   done
 done
 
-declare -A active
+declare -A active suite_temps
 cleanup_suites() {
   local pid
   for pid in "${!active[@]}"; do kill -- "-$pid" 2>/dev/null || true; done
   if [ "${#active[@]}" -gt 0 ]; then sleep 1; fi
   for pid in "${!active[@]}"; do kill -KILL -- "-$pid" 2>/dev/null || true; done
   for pid in "${!active[@]}"; do wait "$pid" 2>/dev/null || true; done
+  rm -rf -- "$suite_tmp_root"
 }
 trap cleanup_suites EXIT
 trap 'exit 130' INT
@@ -122,19 +130,26 @@ finish_suite() {
   wait -n -p finished "${!active[@]}" || status=$?
   if [ -z "${finished:-}" ]; then return 1; fi
   cat "${active[$finished]}"
-  unset 'active[$finished]'
+  rm -rf -- "${suite_temps[$finished]}"
+  unset 'active[$finished]' 'suite_temps[$finished]'
   return "$status"
 }
 index=0
 for record in "${records[@]}"; do
   while [ "${#active[@]}" -ge "$JOBS" ]; do finish_suite; done
   log="build/suite-logs/$index.log"
-  (run_record "$record") > "$log" 2>&1 &
+  temporary="$suite_tmp_root/$index"
+  mkdir "$temporary"
+  (export TMPDIR="$temporary" TMP="$temporary" TEMP="$temporary"
+   export PATH="$suite_tmp_root/bin:$PATH"
+   run_record "$record") > "$log" 2>&1 &
   active[$!]="$log"
+  suite_temps[$!]="$temporary"
   index=$((index + 1))
 done
 while [ "${#active[@]}" -gt 0 ]; do finish_suite; done
 set +m
+rm -rf -- "$suite_tmp_root"
 trap - EXIT INT TERM
 
 echo "=== Selected Tests Passed ==="
