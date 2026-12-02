@@ -861,7 +861,8 @@ public final class CompilationOrchestrator {
             }
 
             diagnosticSources.put(sourcePath, source);
-            LexResult lex = new Lexer(source, sourcePath).tokenize();
+            FrontendPreparation.Parsed prepared = FrontendPreparation.parse(source, sourcePath, isDecl);
+            LexResult lex = prepared.lex();
             diagnostics.addAll(lex.diagnostics());
             if (hasLexErrors(lex)) {
                 hasErrors = true;
@@ -871,8 +872,7 @@ public final class CompilationOrchestrator {
             // Phase-0 parsing uses the sole v1.6 grammar and binary64
             // literal admission. The lexer's directive events reach the
             // same declaration-binding path as every production parse.
-            Parser parser = new Parser(lex.tokens(), sourcePath);
-            ParseResult parseResult = parser.parse();
+            ParseResult parseResult = prepared.parse();
             diagnostics.addAll(parseResult.diagnostics());
             if (parseResult.hasErrors()) {
                 hasErrors = true;
@@ -884,7 +884,7 @@ public final class CompilationOrchestrator {
             // nested statements, and implementation files have no bodyless
             // (external) function declarations.
             List<CompilerDiagnostic> shapeDiags =
-                ModuleShapeValidator.validate(parseResult.program(), sourcePath, isDecl);
+                prepared.shape();
             diagnostics.addAll(shapeDiags);
             if (shapeDiags.stream().anyMatch(d -> "error".equals(d.severity()))) {
                 hasErrors = true;
@@ -1207,9 +1207,8 @@ public final class CompilationOrchestrator {
         // type-only edges alike; runtime-resource/default dependencies
         // are additional checked facts, never an exemption. A rejected
         // graph publishes no checked project, no plan and no artifact.
-        List<CompilerDiagnostic> cycleDiagnostics =
-            ModuleDependencyGraph.importCycleDiagnostics(nodes, deps,
-                edgeSpans, programSpans);
+        FrontendPreparation.Graph graph = FrontendPreparation.graph(nodes, deps, edgeSpans, programSpans);
+        List<CompilerDiagnostic> cycleDiagnostics = graph.diagnostics();
         if (!cycleDiagnostics.isEmpty()) {
             diagnostics.addAll(cycleDiagnostics);
             hasErrors = true;
@@ -1217,61 +1216,13 @@ public final class CompilationOrchestrator {
                 + " cyclic component(s)");
             return null;
         }
-        return ModuleDependencyGraph.initializationOrder(nodes, deps);
+        return graph.order();
     }
 
     public static CompilerDiagnostic e2005Diagnostic(List<String> cycle,
             Map<String, Map<String, Span>> edgeSpans,
             Map<String, Span> programSpans, String message) {
-        Set<String> cycleSet = new LinkedHashSet<>(cycle);
-        // The chain applies to the first cycle module that targets
-        // another cycle member: its import declaration span, falling back
-        // to that module's program span. Modules without a cycle-member
-        // edge are skipped entirely; when no module has a usable anchor,
-        // the result is the canonical synthetic shape plus the
-        // cycle-edge-naming note.
-        Span anchor = null;
-        for (String sourcePath : cycle) {
-            boolean targetsCycleMember = false;
-            Span edgeSpan = null;
-            Map<String, Span> edges = edgeSpans.get(sourcePath);
-            if (edges != null) {
-                for (Map.Entry<String, Span> edge : edges.entrySet()) {
-                    if (cycleSet.contains(edge.getKey())) {
-                        targetsCycleMember = true;
-                        if (edge.getValue() != null) {
-                            edgeSpan = edge.getValue();
-                            break;
-                        }
-                    }
-                }
-            }
-            if (!targetsCycleMember) {
-                continue;
-            }
-            anchor = edgeSpan != null ? edgeSpan : programSpans.get(sourcePath);
-            break;
-        }
-        CompilerDiagnostic diagnostic;
-        if (anchor != null) {
-            diagnostic = CompilerDiagnostic.error(DiagnosticCode.E2005, message, anchor);
-        } else {
-            String file = cycle.isEmpty() ? "" : cycle.get(0);
-            diagnostic = CompilerDiagnostic.syntheticError(DiagnosticCode.E2005, message, file,
-                    "missing anchor: import declaration closing the module cycle " + String.join(" -> ", cycle));
-        }
-        var witness = new ArrayList<deal.diagnostics.DiagnosticFacts.CycleEdge>();
-        int edgeCount = Math.max(0, cycle.size() - 1);
-        for (int i = 0; i < edgeCount; i++) {
-            String from = cycle.get(i), to = cycle.get(i + 1);
-            Span span = edgeSpans.getOrDefault(from, Map.of()).get(to);
-            witness.add(new deal.diagnostics.DiagnosticFacts.CycleEdge(from, to,
-                    span == null ? null : span.range()));
-        }
-        return diagnostic.withFacts(new deal.diagnostics.DiagnosticFacts("module.import-cycle", "module.graph",
-                "acyclic import graph", "closed import cycle", List.of(
-                        "Inspect the witnessed imports and choose an intended dependency restructuring; no edge removal is authorized."))
-                .withCycle(new deal.diagnostics.DiagnosticFacts.CycleContext(witness.subList(0, Math.min(edgeCount, 32)), edgeCount, edgeCount > 32)));
+        return FrontendPreparation.cycleDiagnostic(cycle, edgeSpans, programSpans, message);
     }
 
     /**
@@ -1732,43 +1683,14 @@ public final class CompilationOrchestrator {
 
             long modStart = System.currentTimeMillis();
 
-            NameResolver nr = new NameResolver(info.modulePath, resolver,
-                new HashSet<>(), modulePathClassification()::get);
+            FrontendPreparation.Resolved resolved = FrontendPreparation.resolve(
+                info.modulePath, info.rawAst, resolver, modulePathClassification()::get);
+            NameResolver nr = resolved.names();
             info.nameResolver = nr;
-            SymbolTable symTable = nr.resolve(info.rawAst);
+            SymbolTable symTable = resolved.symbols();
             info.symbolTable = symTable;
 
-            // F1 fix: Rebuild exports with correctly resolved types from name
-            // resolution.  The ExportExtractor in Phase 1 uses import aliases
-            // for qualified types (e.g., "V" instead of "cc_class"), which are
-            // local to the exporting module and meaningless to downstream
-            // importers.  After name resolution, we know the correct module
-            // paths and can produce accurate export types.
-            Map<String, Type> correctedExports = new LinkedHashMap<>();
-            for (StatementNode stmt : info.rawAst.statements()) {
-                if (stmt instanceof ExportDeclaration exp) {
-                    String exportName = null;
-                    if (exp.declaration() instanceof FunctionDeclaration fd) {
-                        exportName = fd.name();
-                    } else if (exp.declaration() instanceof ClassDeclaration cd) {
-                        exportName = cd.name();
-                    }
-                    if (exportName != null) {
-                        Symbol sym = symTable.resolve(exportName);
-                        if (sym != null) {
-                            if (sym instanceof Symbol.FunctionSymbol fs) {
-                                correctedExports.put(exportName, fs.funcType());
-                            } else if (sym instanceof Symbol.ClassSymbol cs) {
-                                correctedExports.put(exportName,
-                                    Types.classType(cs.name(), cs.identity(),
-                                        Types.providerModule(cs.modulePath())));
-                            }
-                        }
-                    }
-                }
-            }
-
-            info.exports = correctedExports;
+            info.exports = resolved.exports();
 
             List<CompilerDiagnostic> nameDiags = nr.diagnostics();
             diagnostics.addAll(nameDiags);
@@ -1780,8 +1702,7 @@ public final class CompilationOrchestrator {
             }
 
             int resolvedDiagnosticCount = nameDiags.size();
-            CheckResult result = TypeChecker.check(info.modulePath, symTable,
-                nr, info.rawAst);
+            CheckResult result = FrontendPreparation.check(info.modulePath, info.rawAst, resolved);
             info.checkResult = result;
             List<CompilerDiagnostic> annotationDiags = nr.diagnostics()
                 .subList(resolvedDiagnosticCount, nr.diagnostics().size());
@@ -2585,10 +2506,11 @@ public final class CompilationOrchestrator {
             // never the standalone dotted-path default — the synthesized
             // host-class field types must carry the same identity the
             // host-class symbols carry.
-            NameResolver built = new NameResolver(info.modulePath, this,
-                new HashSet<>(), modulePathClassification()::get);
+            FrontendPreparation.Resolved resolved = FrontendPreparation.resolveDeclarations(
+                info.modulePath, info.rawAst, this, modulePathClassification()::get);
+            NameResolver built = resolved.names();
+            info.exports = resolved.exports();
             declarationResolvers.put(info.modulePath, built);
-            built.resolve(info.rawAst);
             return built;
         }
     }

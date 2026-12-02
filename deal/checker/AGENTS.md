@@ -2,6 +2,9 @@
 
 Own target-neutral resolution, typing, narrowing and deterministic diagnostics.
 Publish exact checked facts; downstream phases must not rediscover meaning.
+Retain occurrence-keyed declaration/member/type/call selections and typed intrinsic
+operations in CheckResult; source snapshots project them without spelling-based dispatch.
+New intrinsic operations require an explicit effect classification.
 
 ## Types and declarations
 

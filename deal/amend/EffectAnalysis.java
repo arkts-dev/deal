@@ -245,7 +245,8 @@ public final class EffectAnalysis {
             Set<AccessPath> callee=expression(call.callee(),state,context,active);
             var arguments=new ArrayList<Set<AccessPath>>();for(ExpressionNode arg:call.args())arguments.add(expression(arg,state,context,active));
             List<NodeRef<CallExpr>> nested=new ArrayList<>(context);nested.add(source.ref(call));
-            if(target.dispatch()==Dispatch.INTRINSIC&&target.complete())return intrinsic(call,target.intrinsicId().orElseThrow(),arguments,state,nested,active);
+            if(target.dispatch()==Dispatch.INTRINSIC&&target.complete())return intrinsic(call,
+                source.module(call).checks().selections().intrinsics().get(call),arguments,state,nested,active);
             var candidates=new LinkedHashSet<BindingRef>();
             if(target.dispatch()==Dispatch.STATIC)candidates.addAll(target.candidates());
             for(AccessPath path:callee)if(path.root() instanceof HeapRoot.Binding b&&path.steps().isEmpty())candidates.add(b.binding());
@@ -261,7 +262,14 @@ public final class EffectAnalysis {
             if(!complete){unknown(call,UnknownKind.UNRESOLVED_CALL);arguments.forEach(a->escape(a,state));escape(callee,state);}
             return result;
         }
-        Set<AccessPath> intrinsic(CallExpr call,String id,List<Set<AccessPath>> arguments,State state,List<NodeRef<CallExpr>> context,Set<NodeRef<?>> active){
+        Set<AccessPath> intrinsic(CallExpr call,deal.checker.IntrinsicOperation operation,List<Set<AccessPath>> arguments,State state,List<NodeRef<CallExpr>> context,Set<NodeRef<?>> active){
+            IntrinsicMemory memory=memory(operation);
+            if(memory==IntrinsicMemory.SCALAR)return Set.of();
+            if(memory==IntrinsicMemory.SPLIT)return allocation(call,context);
+            if(memory==IntrinsicMemory.OPAQUE){
+                arguments.forEach(a->escape(a,state));unknown(call,UnknownKind.UNSUPPORTED);return Set.of();
+            }
+            String id=operation.id();
             String method=id.substring(id.lastIndexOf('.')+1);
             Set<AccessPath> receiver=call.callee() instanceof MemberAccessExpr m?results.getOrDefault(source.ref(m.object()),Set.of()):Set.of();
             boolean array=id.startsWith("Array.prototype.");
@@ -303,12 +311,30 @@ public final class EffectAnalysis {
                 Set<AccessPath> items=dereference(elements,state);callback(call,arguments.get(0),List.of(items,Set.of(),receiver),state,context,active);
                 return method.equals("find")?items:Set.of();
             }
-            if(id.equals("JSON.stringify"))unknown(call,UnknownKind.UNSUPPORTED); // recursively reached paths, not only one level
-            if(id.equals("console.log")||id.equals("console.error")){arguments.forEach(a->escape(a,state));unknown(call,UnknownKind.UNSUPPORTED);}
-            else if(!(id.startsWith("Math.")||id.startsWith("Number.")||id.startsWith("String.")||id.startsWith("String.prototype.")
-                ||id.equals("String")||id.equals("Number")||id.equals("Date.now")||id.equals("JSON.stringify")||id.equals("Object.hasOwn")||id.equals("Array.isArray")
-                ||array&&Set.of("includes","indexOf","lastIndexOf","join").contains(method)))unknown(call,UnknownKind.UNSUPPORTED);
+            if(memory==IntrinsicMemory.RECURSIVE)unknown(call,UnknownKind.UNSUPPORTED);
+            // Every non-scalar operation must be accounted for above.
+            if(memory!=IntrinsicMemory.READ&&memory!=IntrinsicMemory.RECURSIVE)unknown(call,UnknownKind.UNSUPPORTED);
             return Set.of();
+        }
+        private enum IntrinsicMemory { SCALAR, SPLIT, READ, MUTATE, COPY, CALLBACK, RECURSIVE, OPAQUE }
+        private static IntrinsicMemory memory(deal.checker.IntrinsicOperation operation){
+            // No default: each new checker-selected operation requires an effect decision.
+            return switch(operation){
+                case CONSOLE_LOG, CONSOLE_ERROR -> IntrinsicMemory.OPAQUE;
+                case JSON_STRINGIFY -> IntrinsicMemory.RECURSIVE;
+                case MATH_FLOOR, MATH_CEIL, MATH_SQRT, MATH_ABS, MATH_MIN, MATH_MAX, MATH_POW, MATH_ROUND,
+                    NUMBER_IS_FINITE, NUMBER_IS_NAN, DATE_NOW, ARRAY_IS_ARRAY,
+                    STRING_CONVERT, NUMBER_CONVERT, NUMBER_TO_FIXED,
+                    STRING_SUBSTRING, STRING_SLICE, STRING_TO_LOWER_CASE, STRING_TO_UPPER_CASE,
+                    STRING_INDEX_OF, STRING_LAST_INDEX_OF, STRING_INCLUDES, STRING_STARTS_WITH,
+                    STRING_ENDS_WITH, STRING_REPLACE, STRING_TRIM -> IntrinsicMemory.SCALAR;
+                case STRING_SPLIT -> IntrinsicMemory.SPLIT;
+                case ARRAY_INCLUDES, ARRAY_INDEX_OF, ARRAY_JOIN -> IntrinsicMemory.READ;
+                case ARRAY_PUSH, ARRAY_POP, ARRAY_SPLICE -> IntrinsicMemory.MUTATE;
+                case ARRAY_SLICE, ARRAY_CONCAT, ARRAY_MAP, ARRAY_FILTER, ARRAY_TO_SORTED,
+                    ARRAY_FROM, OBJECT_KEYS, JSON_PARSE -> IntrinsicMemory.COPY;
+                case ARRAY_FIND, ARRAY_FIND_INDEX, ARRAY_SOME, ARRAY_EVERY -> IntrinsicMemory.CALLBACK;
+            };
         }
         void capture(Object node,BindingRef binding,State state){
             var locals=new HashSet<BindingRef>();SourceSyntax.walk(node,child->{BindingRef local=source.declarations.get(child);if(local!=null)locals.add(local);});

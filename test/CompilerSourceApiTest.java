@@ -23,7 +23,7 @@ public final class CompilerSourceApiTest {
     @SuppressWarnings("unchecked") static <N>NodeRef<N> node(SourceSnapshot s,Class<N> cls){return (NodeRef<N>)s.nodes().keySet().stream().filter(r->cls.isInstance(s.node(r))).findFirst().orElseThrow();}
     static void accepted(TransformResult r){require(r.accepted(),r.diagnostics());}
     public static void main(String[] args) throws Exception {
-        basic();rename();fragments();assembly();printer();modules();effects();clockEffects();splicing();callbacks();rebindings();visibility();replacementForms();dependencySnapshots();unicodeOrigins();qualifiersAndEffects();adversarialEdits();effectOperations();uninitializedEffects();parenthesizedPrinter();cStyleLoops();printerCorpus();runtime();
+        basic();rename();fragments();assembly();printer();modules();importedNominals();selectedOperations();geometry();closureReuse();closureScaling();productionFrontendParity();invalidClosures();effects();clockEffects();splicing();callbacks();rebindings();visibility();replacementForms();dependencySnapshots();unicodeOrigins();qualifiersAndEffects();adversarialEdits();effectOperations();uninitializedEffects();parenthesizedPrinter();cStyleLoops();printerCorpus();runtime();
         System.out.println("CompilerSourceApiTest: "+checks+" checks passed");
     }
     private static void cStyleLoops(){
@@ -235,6 +235,227 @@ public final class CompilerSourceApiTest {
         var inserted=SourceTransform.apply(empty,List.of(new SourceEdit.InsertStatements(node(empty,ProgramNode.class),0,List.of(new Replacement<>(foreign,declaration,Map.of())))));accepted(inserted);
         require(inserted.bindings().containsKey(binding(foreign,"g")),"empty module insertion");
     }
+    private static void importedNominals(){
+        var sources=Map.of(
+            "embedding/graphics.d.deal","export class Shape { x: number; }",
+            "bridge.deal","import * as graphics from \"embedding/graphics\"; "
+                +"export function probe(): graphics.Shape[] { return []; } "
+                +"export function nested(mapper: (items: readonly graphics.Shape[]) => graphics.Shape | null): graphics.Shape | null { return mapper([]); }",
+            "main.deal","import * as bridge from \"./bridge\"; function main(): void { let shapes = bridge.probe(); }");
+        var source=check(sources);
+        var shape=(Type.Class)source.binding(binding(source,"Shape")).type();
+        var probe=(Type.Func)source.binding(binding(source,"probe")).type();
+        require(((Type.Array)probe.returnType()).element().equals(shape),"exported signature retains defining nominal identity");
+        require(shape.providerModule().equals("embedding/graphics.d.deal"),"alias is not a nominal provider");
+        var nested=(Type.Func)source.binding(binding(source,"nested")).type();
+        require(((Type.Nullable)nested.returnType()).inner().equals(shape),"nested exported nullable nominal");
+        var callback=(Type.Func)nested.paramTypes().getFirst();
+        require(((Type.Array)callback.paramTypes().getFirst()).readonly(),"nested readonly callback parameter");
+        require(((Type.Array)callback.paramTypes().getFirst()).element().equals(shape),"nested callback identity");
+        NodeRef<CallExpr> call=(NodeRef<CallExpr>)(NodeRef<?>)source.nodes().keySet().stream()
+            .filter(n->source.node(n) instanceof CallExpr c&&c.callee() instanceof MemberAccessExpr).findFirst().orElseThrow();
+        require(source.resolvedCall(call).candidates().equals(Set.of(binding(source,"probe"))),"checker-selected imported callee");
+        var renamed=SourceTransform.apply(source,List.of(new SourceEdit.Rename(binding(source,"Shape"),"Outline")));accepted(renamed);
+        require(renamed.snapshot().modules().get("bridge.deal").source().contains("graphics.Outline[]"),"rename crosses exported nested signatures");
+        require(((Type.Array)((Type.Func)renamed.snapshot().binding(renamed.bindings().get(binding(source,"probe"))).type()).returnType()).element()
+            .equals(renamed.snapshot().binding(renamed.bindings().get(binding(source,"Shape"))).type()),"rechecked signature keeps renamed declaration identity");
+        var roundTrip=new TreeMap<String,String>();
+        renamed.snapshot().modules().forEach((path,module)->roundTrip.put(path,SourcePrinter.print(module.ast()).source()));
+        check(roundTrip);
+    }
+
+    private static void selectedOperations(){
+        for(BuiltinCall builtin:BuiltinCall.values())require(IntrinsicOperation.builtin(builtin)!=null,"builtin has typed operation: "+builtin);
+        for(StringIntrinsic intrinsic:StringIntrinsic.values())require(IntrinsicOperation.string(intrinsic)!=null,"string has typed operation: "+intrinsic);
+        var source=check("class Holder { slice: () => number; } function f(holder: Holder, values: number[], text: string, n: number): void { "
+            +"holder.slice(); values.slice(); values.map((value: number): number => value + 1); text.trim(); text.split(\",\"); n.toFixed(2); Date.now(); }");
+        var operations=source.modules().get("main.deal").checks().selections().intrinsics();
+        require(new HashSet<>(operations.values()).equals(Set.of(IntrinsicOperation.ARRAY_SLICE,IntrinsicOperation.ARRAY_MAP,
+            IntrinsicOperation.STRING_TRIM,IntrinsicOperation.STRING_SPLIT,IntrinsicOperation.NUMBER_TO_FIXED,IntrinsicOperation.DATE_NOW)),"only selected intrinsics recorded");
+        for(var ref:source.nodes().keySet())if(source.node(ref) instanceof CallExpr call){
+            var target=source.resolvedCall((NodeRef<CallExpr>)(NodeRef<?>)ref);
+            if(call.callee() instanceof MemberAccessExpr member&&member.object() instanceof IdentifierExpr id&&id.name().equals("holder"))
+                require(target.dispatch()==Dispatch.DYNAMIC&&!target.complete(),"same-spelled callable field remains dynamic");
+            else require(target.dispatch()==Dispatch.INTRINSIC&&target.complete()&&target.intrinsicId().orElseThrow().equals(operations.get(call).id()),"snapshot projects checked operation");
+        }
+        var summary=EffectAnalysis.summarize(source,Set.of(binding(source,"f"))).get(binding(source,"f"));
+        require(summary.unknowns().stream().anyMatch(u->u.kind()==UnknownKind.UNRESOLVED_CALL),"callable field cannot grant a complete effect proof");
+        for(IntrinsicOperation operation:IntrinsicOperation.values()){
+            String expression=switch(operation){
+                case CONSOLE_LOG -> "console.log(text)"; case CONSOLE_ERROR -> "console.error(text)";
+                case MATH_MIN, MATH_MAX, MATH_POW -> operation.id()+"(n, n)";
+                case MATH_FLOOR, MATH_CEIL, MATH_SQRT, MATH_ABS, MATH_ROUND,
+                    NUMBER_IS_FINITE, NUMBER_IS_NAN -> operation.id()+"(n)";
+                case DATE_NOW -> "Date.now()"; case ARRAY_IS_ARRAY -> "Array.isArray(values)";
+                case ARRAY_FROM -> "Array.from(values, (value: number): number => value)";
+                case OBJECT_KEYS -> "Object.keys(record)"; case JSON_PARSE -> "JSON.parse(text)";
+                case JSON_STRINGIFY -> "JSON.stringify(record)";
+                case STRING_CONVERT -> "String(n)"; case NUMBER_CONVERT -> "Number(text)";
+                case NUMBER_TO_FIXED -> "n.toFixed(2)";
+                case ARRAY_PUSH, ARRAY_INCLUDES, ARRAY_INDEX_OF -> "values."+operation.id().substring(operation.id().lastIndexOf('.')+1)+"(n)";
+                case ARRAY_POP -> "values.pop()"; case ARRAY_SPLICE -> "values.splice(0, 1)";
+                case ARRAY_SLICE -> "values.slice()"; case ARRAY_CONCAT -> "values.concat(values)";
+                case ARRAY_JOIN -> "texts.join(text)";
+                case ARRAY_MAP -> "values.map((value: number): number => value)";
+                case ARRAY_FIND, ARRAY_FIND_INDEX, ARRAY_FILTER, ARRAY_SOME, ARRAY_EVERY ->
+                    "values."+operation.id().substring(operation.id().lastIndexOf('.')+1)+"((value: number): boolean => value > 0)";
+                case ARRAY_TO_SORTED -> "values.toSorted((a: number, b: number): number => a - b)";
+                case STRING_SUBSTRING, STRING_SLICE -> "text."+operation.id().substring(operation.id().lastIndexOf('.')+1)+"(0, 1)";
+                case STRING_TO_LOWER_CASE, STRING_TO_UPPER_CASE, STRING_TRIM -> "text."+operation.id().substring(operation.id().lastIndexOf('.')+1)+"()";
+                case STRING_INDEX_OF, STRING_LAST_INDEX_OF, STRING_INCLUDES, STRING_STARTS_WITH, STRING_ENDS_WITH, STRING_SPLIT ->
+                    "text."+operation.id().substring(operation.id().lastIndexOf('.')+1)+"(text)";
+                case STRING_REPLACE -> "text.replace(text, text)";
+            };
+            var checked=check("function f(values: number[], texts: string[], text: string, n: number, record: Record<string, unknown>): void { "+expression+"; }");
+            var effects=EffectAnalysis.summarize(checked,Set.of(binding(checked,"f"))).get(binding(checked,"f"));
+            require(effects.calls().contains(new CallTarget(Dispatch.INTRINSIC,Set.of(),Optional.of(operation.id()),true)),"selected operation exposed: "+operation);
+            boolean unsupported=Set.of(IntrinsicOperation.CONSOLE_LOG,IntrinsicOperation.CONSOLE_ERROR,IntrinsicOperation.JSON_PARSE,IntrinsicOperation.JSON_STRINGIFY).contains(operation);
+            require(effects.unknowns().isEmpty()!=unsupported,"explicit memory classification: "+operation+" "+effects.unknowns());
+            if(operation==IntrinsicOperation.STRING_SPLIT)require(effects.aliases().stream().anyMatch(alias->alias.targets().stream().anyMatch(path->path.root() instanceof HeapRoot.Allocation)),"split retains fresh array origin");
+        }
+    }
+
+    private static void geometry(){
+        for(String expression:List.of("((value))", "(/*before*/ value /*after*/)", "((value + 1))")){
+            var source=check("function f(value: number): number { return "+expression+"; }");
+            var function=(FunctionDeclaration)source.node(source.binding(binding(source,"f")).declaration());
+            ExpressionNode value=((ReturnStatement)function.body().statements().getFirst()).expr().orElseThrow();
+            NodeRef<ExpressionNode> ref=(NodeRef<ExpressionNode>)(NodeRef<?>)source.nodes().keySet().stream().filter(n->source.node(n)==value).findFirst().orElseThrow();
+            var printed=SourcePrinter.print(source,ref,new PrintContext(Map.of(),Map.of()));
+            require(printed.source().equals(expression),"root expression envelope retained separately: "+printed.source());
+            var renamed=SourceTransform.apply(source,List.of(new SourceEdit.Rename(binding(source,"value"),"argument")));accepted(renamed);
+            require(renamed.snapshot().modules().get("main.deal").source().contains(expression.replace("value","argument")),"binding token rename preserves envelope");
+            var donor=check("function constant(): number { return 7; }");
+            var literal=node(donor,LiteralExpr.class);
+            var changed=SourceTransform.apply(source,List.of(new SourceEdit.Expression(ref,new Replacement<>(donor,(NodeRef<ExpressionNode>)(NodeRef<?>)literal,Map.of()))));accepted(changed);
+            require(changed.snapshot().modules().get("main.deal").source().contains("return (7);"),"replacement consumes full expression envelope");
+        }
+        var template=check("function f(value: number): string { return `${(/*😀*/value)}`; }");
+        var id=template.nodes().keySet().stream().filter(n->template.node(n) instanceof IdentifierExpr i&&i.name().equals("value")).findFirst().orElseThrow();
+        require(SourcePrinter.print(template,id,new PrintContext(Map.of(),Map.of())).source().equals("(/*😀*/value)"),"template subparser exports envelope facts");
+    }
+
+    private static void closureReuse(){
+        var source=check(Map.of("a.deal","export function value(): number { return 1; }",
+            "b.deal","import * as A from \"./a\"; export function result(): number { return A.value(); }",
+            "main.deal","import * as B from \"./b\"; function main(): void { let x = B.result(); }",
+            "unrelated.deal","export function untouched(): number { return 3; }"));
+        var changed=SourceTransform.apply(source,List.of(new SourceEdit.Rename(binding(source,"x"),"local")));accepted(changed);
+        for(String module:List.of("a.deal","b.deal","unrelated.deal"))
+            require(source.modules().get(module).ast()==changed.snapshot().modules().get(module).ast(),"unchanged checked dependency reused: "+module);
+        var upstream=SourceTransform.apply(source,List.of(new SourceEdit.Rename(binding(source,"value"),"renamed")));accepted(upstream);
+        require(source.modules().get("main.deal").ast()!=upstream.snapshot().modules().get("main.deal").ast(),"transitive importer invalidated");
+        require(source.modules().get("unrelated.deal").ast()==upstream.snapshot().modules().get("unrelated.deal").ast(),"unrelated closure retained");
+        require(changed.bindings().containsKey(binding(source,"untouched")),"unchanged module bindings map to new revision");
+        var capture=check(Map.of("a.deal","export class Shape { x: number; }",
+            "b.deal","import * as A from \"./a\"; function use(value: A.Shape): number { return value.x; }"));
+        var donor=check("export class Shape { x: number; }");
+        var replaced=SourceTransform.apply(capture,List.of(new SourceEdit.Remove(node(capture,ExportDeclaration.class)),
+            new SourceEdit.InsertStatements((NodeRef<ProgramNode>)(NodeRef<?>)capture.nodes().keySet().stream()
+                .filter(n->n.module().equals("a.deal")&&capture.node(n) instanceof ProgramNode).findFirst().orElseThrow(),0,
+                List.of(new Replacement<>(donor,(NodeRef<StatementNode>)(NodeRef<?>)node(donor,ExportDeclaration.class),Map.of())))));
+        require(!replaced.accepted()&&replaced.snapshot()==capture,"unchanged importer cannot silently bind a replacement declaration");
+        require(source.revision().equals(check(source.modules().entrySet().stream().collect(java.util.stream.Collectors.toMap(Map.Entry::getKey,e->e.getValue().source()))).revision()),"reuse never mutates old revision");
+        try{upstream.snapshot().binding(binding(source,"value"));throw new AssertionError("stale binding admitted");}catch(IllegalArgumentException expected){checks++;}
+    }
+
+    private static void closureScaling(){
+        for(int count:List.of(64,128,256)){
+            var sources=new TreeMap<String,String>();
+            StringBuilder declarations=new StringBuilder();
+            for(int i=0;i<count;i++)declarations.append("export function f").append(i)
+                .append("(x: number): number { return x + ").append(i).append("; }\n");
+            sources.put("main.deal",declarations.toString());
+            for(int i=0;i<16;i++)sources.put("dependency"+i+".deal","export class Dependency"+i+" { value: number; }");
+            long start=System.nanoTime();var source=check(sources);long checked=System.nanoTime();
+            var renamed=SourceTransform.apply(source,List.of(new SourceEdit.Rename(binding(source,"f0"),"renamed")));accepted(renamed);
+            long edited=System.nanoTime();
+            require(renamed.bindings().size()==source.references().stream().filter(r->r.kind()==ReferenceKind.DECLARATION).count(),"complete binding mapping at scale");
+            for(String module:sources.keySet())if(!module.equals("main.deal"))
+                require(source.modules().get(module).ast()==renamed.snapshot().modules().get(module).ast(),"unchanged dependency reuse at scale");
+            require(source.modules().get("main.deal").source().contains("function f0("),"base remains unchanged at scale");
+            System.out.printf(Locale.ROOT,"Source closure functions=%d dependencies=16 check_ms=%.3f edit_ms=%.3f%n",
+                count,(checked-start)/1e6,(edited-checked)/1e6);
+        }
+    }
+
+    private static void productionFrontendParity() throws Exception {
+        var root=java.nio.file.Files.createTempDirectory("deal-source-parity-");
+        try {
+            var texts=Map.of("shape.deal","export class Shape { x: number; }",
+                "bridge.deal","import * as graphics from \"./shape\"; export function probe(): readonly graphics.Shape[] { return []; }",
+                "api.d.deal","import * as graphics from \"./shape\"; export function shapes(): readonly graphics.Shape[];",
+                "main.deal","import * as bridge from \"./bridge\"; import * as api from \"api\"; export function main(): void { let shapes = bridge.probe(); }");
+            var src=root.resolve("src");java.nio.file.Files.createDirectories(src);
+            for(var entry:texts.entrySet())java.nio.file.Files.writeString(src.resolve(entry.getKey()),entry.getValue());
+            var invocation=deal.semantic.CompilerProfileProvider.resolve(deal.semantic.ReleaseConfiguration.CURRENT_RELEASE_STATE,
+                deal.semantic.ReleaseConfiguration.releaseCapabilityRegistry());
+            var compiler=new deal.module.CompilationOrchestrator(src.resolve("main.deal").toAbsolutePath(),root.resolve("out"),
+                false,false,false,false,deal.codegen.Backend.JS,Map.of("api",src.resolve("api.d.deal").toAbsolutePath().toString()),List.of(src.toAbsolutePath()),null,invocation);
+            require(compiler.compile()&&compiler.diagnostics().isEmpty(),compiler.diagnostics());
+            var modules=new HashMap<String,deal.semantic.CheckedModuleInput>();
+            compiler.checkedProject().input().modules().forEach(module->modules.put(module.moduleId().path(),module));
+            Symbol.ModuleSymbol api=(Symbol.ModuleSymbol)modules.get("main").checks().symbolTable().resolve("api");
+            Symbol.ClassSymbol productionShape=(Symbol.ClassSymbol)modules.get("shape").checks().symbolTable().resolve("Shape");
+            require(((Type.Array)((Type.Func)api.exports().get("shapes")).returnType()).element()
+                .equals(new Type.Class(productionShape.name(),productionShape.identity(),productionShape.modulePath())),
+                "declaration exports corrected with canonical imported identity before importer checking");
+            var supplied=check(texts);
+            require(((Type.Array)((Type.Func)((Symbol.ModuleSymbol)supplied.modules().get("main.deal").checks().symbolTable().resolve("api"))
+                .exports().get("shapes")).returnType()).element().equals(supplied.binding(binding(supplied,"Shape")).type()),
+                "supplied declaration closure retains its own defining identity");
+            var identities=new HashMap<String,deal.identity.CanonicalModuleIdentity>();
+            identities.put("",deal.identity.CanonicalModuleIdentity.BuiltinModule.INSTANCE);
+            modules.forEach((path,module)->module.checks().symbolTable().symbols().values().forEach(symbol->{
+                if(symbol instanceof Symbol.ClassSymbol cls&&cls.modulePath().equals(path))identities.put(path,cls.identity().moduleIdentity());
+            }));
+            ModuleResolver resolver=new ModuleResolver(){
+                String target(String path){return path.startsWith("./")?path.substring(2):path;}
+                public Map<String,Type> resolveModule(String path,String from,Set<String> progress){
+                    if(path.equals("api"))return api.exports();
+                    var module=modules.get(target(path));return deal.module.FrontendPreparation.exports(module.ast(),module.checks().symbolTable());
+                }
+                public Map<String,Symbol.ClassSymbol> resolveModuleClassSymbols(String path,String from,Set<String> progress){
+                    var result=new HashMap<String,Symbol.ClassSymbol>();
+                    if(path.equals("api"))return result;
+                    modules.get(target(path)).checks().symbolTable().symbols().forEach((name,symbol)->{if(symbol instanceof Symbol.ClassSymbol cls)result.put(name,cls);});return result;
+                }
+                public Map<String,Symbol.FunctionSymbol> resolveModuleFunctionSymbols(String path,String from,Set<String> progress){
+                    var result=new HashMap<String,Symbol.FunctionSymbol>();
+                    if(path.equals("api"))return result;
+                    modules.get(target(path)).checks().symbolTable().symbols().forEach((name,symbol)->{if(symbol instanceof Symbol.FunctionSymbol function)result.put(name,function);});return result;
+                }
+                public Symbol.ClassSymbol resolveClassSymbol(String name,String path,String from){
+                    var module=modules.get(target(path));if(module==null)return null;
+                    Symbol symbol=module.checks().symbolTable().resolve(name);return symbol instanceof Symbol.ClassSymbol cls?cls:null;
+                }
+            };
+            for(var module:modules.values()){
+                String path=module.moduleId().path();
+                var parsed=deal.module.FrontendPreparation.parse(texts.get(path+".deal"),module.sourceId(),false);
+                var resolved=deal.module.FrontendPreparation.resolve(path,parsed.parse().program(),resolver,identities::get);
+                var checked=deal.module.FrontendPreparation.check(path,parsed.parse().program(),resolved);
+                require(parsed.shape().isEmpty()&&resolved.names().diagnostics().isEmpty()&&checked.diagnostics().isEmpty(),"shared preparation diagnostics match production");
+                require(resolved.exports().equals(deal.module.FrontendPreparation.exports(module.ast(),module.checks().symbolTable())),"exact production canonical identities and signatures: "+path);
+                require(new HashSet<>(checked.selections().intrinsics().values()).equals(new HashSet<>(module.checks().selections().intrinsics().values())),"production intrinsic selection parity");
+            }
+        } finally { CompositionProductionTest.remove(root); }
+    }
+
+    private static void invalidClosures(){
+        for(String type:List.of("missing.Shape", "NoSuchType", "missing.Shape[]", "(x: missing.Shape) => missing.Shape")){
+            var invalid=SourceAnalysis.check(Map.of("main.deal","export function f(value: "+type+"): void {}"),NONE);
+            require(!invalid.diagnostics().isEmpty(),"invalid exported signature is diagnostic, not invariant exception: "+type);
+        }
+        var declaration=SourceAnalysis.check(Map.of("bad.d.deal","export function f(): number { return 1; }"),NONE);
+        require(declaration.diagnostics().stream().anyMatch(d->d.code().equals("E7001")),"declaration validation independent of export typing");
+        var cycle=SourceAnalysis.check(Map.of("a.deal","import * as B from \"./b\"; export class A {}",
+            "b.deal","import * as A from \"./a\"; export class B {}"),NONE);
+        require(cycle.diagnostics().stream().anyMatch(d->d.code().equals("E2005")&&d.facts().reason().equals("module.import-cycle")),"shared complete graph admission");
+        for(String text:List.of("export function broken(value:): number { return ; }", "function f(): void { let pending: number; }"))
+            require(SourceAnalysis.check(Map.of("main.deal",text),NONE).nodes()!=null,"recovery and absent forms remain traversable");
+    }
+
     private static void clockEffects(){
         var source=check("function clock(): number { return Date.now(); }");
         var clock=EffectAnalysis.summarize(source,Set.of(binding(source,"clock"))).get(binding(source,"clock"));
@@ -353,8 +574,27 @@ public final class CompilerSourceApiTest {
         var renamedGroup=SourceTransform.apply(groupedSource,List.of(new SourceEdit.Rename(binding(groupedSource,"ns"),"qualified_ns")));accepted(renamedGroup);
         String groupedCandidate=renamedGroup.snapshot().modules().get("main.deal").source().replace("(flag ? left() : right()).qualified_ns",printedValue.source());
         check(groupedCandidate);
+        var closure=check(Map.of("shape.deal","export class Shape { x: number; }",
+            "bridge.deal","import * as graphics from \"./shape\"; export function probe(): graphics.Shape[] { return [{ x: 7 }, { x: 11 }]; }",
+            "main.deal","import * as graphics from \"./shape\"; import * as bridge from \"./bridge\"; "
+                +"function evaluate(rows: graphics.Shape[], callback: (shape: graphics.Shape) => number): number { return callback(rows[0]); } "
+                +"export function main(): void { let rows: graphics.Shape[]; rows = bridge.probe(); "
+                +"let own = rows.slice(); own[0].x += 2; let result = evaluate(rows, (shape: graphics.Shape): number => ((shape.x))); "
+                +"console.log(`${result}:${rows[1].x}`); }"));
+        var closureEffects=EffectAnalysis.summarize(closure,Set.of(binding(closure,"main"))).get(binding(closure,"main"));
+        require(closureEffects.writes().stream().anyMatch(path->path.steps().contains(new PathStep.Field(binding(closure,"x")))),"imported shallow alias write inspected before edit");
+        var editedClosure=SourceTransform.apply(closure,List.of(new SourceEdit.Rename(binding(closure,"x"),"coordinate")));accepted(editedClosure);
+        var printedClosure=new TreeMap<String,String>();
+        editedClosure.snapshot().modules().forEach((path,module)->printedClosure.put(path,SourcePrinter.print(module.ast()).source()));
+        var recheckedClosure=check(printedClosure);
+        var returned=((Type.Array)((Type.Func)recheckedClosure.binding(binding(recheckedClosure,"probe")).type()).returnType()).element();
+        require(returned.equals(recheckedClosure.binding(binding(recheckedClosure,"Shape")).type()),"whole operation chain retains imported nominal result");
         var root=java.nio.file.Files.createTempDirectory("deal-source-api-");
         try {
+            var dependencies=new TreeMap<>(printedClosure);dependencies.remove("main.deal");
+            CompositionProductionTest.execute(printedClosure.get("main.deal"),"9:11\n","",root.resolve("checked-closure"),null,
+                List.of(deal.codegen.Backend.JS,deal.codegen.Backend.LUAJIT,deal.codegen.Backend.JVM,deal.codegen.Backend.LLVM),dependencies);
+            checks++;
             CompositionProductionTest.execute(groupedCandidate,"left\n7\nright\n11\n",root.resolve("parentheses"),null,
                 List.of(deal.codegen.Backend.JS,deal.codegen.Backend.LUAJIT,deal.codegen.Backend.JVM,deal.codegen.Backend.LLVM));
             checks++;

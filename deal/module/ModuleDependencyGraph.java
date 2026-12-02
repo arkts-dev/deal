@@ -411,7 +411,7 @@ public final class ModuleDependencyGraph {
             String chain = String.join(" -> ", path);
             String message = "Circular import: " + chain;
             CompilerDiagnostic anchored =
-                CompilationOrchestrator.e2005Diagnostic(path,
+                FrontendPreparation.cycleDiagnostic(path,
                     importEdgeSpans, programSpans, message);
             List<DiagnosticNote> notes =
                 new ArrayList<>(anchored.notes());
@@ -561,7 +561,7 @@ public final class ModuleDependencyGraph {
         List<CompilerDiagnostic> diagnostics = new ArrayList<>();
         for (List<String> component : importCycles(nodes, edges)) {
             List<String> path = cyclePath(component, edges);
-            diagnostics.add(CompilationOrchestrator.e2005Diagnostic(path,
+            diagnostics.add(FrontendPreparation.cycleDiagnostic(path,
                 edgeSpans, programSpans,
                 "Circular import: " + String.join(" -> ", path)));
         }

@@ -4,7 +4,6 @@ import deal.ast.*;
 import deal.diagnostics.CompilerDiagnostic;
 import deal.identity.CanonicalClassIdentity;
 import deal.identity.CanonicalModuleIdentity;
-import deal.identity.ProjectModuleIdentity;
 import deal.types.Type;
 import deal.types.Types;
 
@@ -121,15 +120,8 @@ public final class NameResolver {
      */
     private static Function<String, CanonicalModuleIdentity> standaloneClassification(
             String modulePath) {
-        Map<String, CanonicalModuleIdentity> map = new HashMap<>();
-        map.put("", CanonicalModuleIdentity.BuiltinModule.INSTANCE);
-        String effective = modulePath == null ? "" : modulePath;
-        if (!effective.isEmpty()) {
-            map.put(effective,
-                new CanonicalModuleIdentity.ProjectModule(
-                    new ProjectModuleIdentity(effective, effective, List.of())));
-        }
-        return map::get;
+        return deal.module.FrontendPreparation.isolatedIdentities(
+            List.of(modulePath == null ? "" : modulePath));
     }
 
     /**
@@ -293,6 +285,7 @@ public final class NameResolver {
                     path, modulePath, modulesInProgress);
             root.define(alias, new Symbol.ModuleSymbol(alias, exports, imp.span(),
                 importedClasses, importedFunctions));
+            selectedDeclarations.put(imp,root.resolveLocal(alias));
         } catch (ModuleResolver.ModuleNotFoundException e) {
             error(DiagnosticCode.E2003, "Module not found: '" + path + "'", imp.span());
         } finally {
@@ -339,6 +332,7 @@ public final class NameResolver {
             modulePath, classIdentityFor(modulePath, name), cd.span().range());
         classDeclarationNodes.put(classSymbol, cd);
         define(root, name, classSymbol, cd.span());
+        selectedDeclarations.put(cd,classSymbol);
 
         Map<String, ClassField> fieldsByName = new java.util.LinkedHashMap<>();
         for (ClassField cf : cd.fields()) {
@@ -389,6 +383,7 @@ public final class NameResolver {
 
         Type.Func ft = new Type.Func(paramTypes, funcType, fd.isAsync());
         define(root, name, new Symbol.FunctionSymbol(name, ft, fd, modulePath), fd.span());
+        selectedDeclarations.put(fd,root.resolveLocal(name));
     }
 
     /**
@@ -565,11 +560,13 @@ public final class NameResolver {
                 resolveResultTypeNode(fe.returnType()), fe.isAsync());
             define(currentScope, name, new Symbol.VariableSymbol(name, bindingType, false,
                 declaredClass, vd.typeAnnotation().orElse(null), vd.isConst(), vd.span().range()), vd.span());
+            selectedDeclarations.put(vd,currentScope.resolveLocal(name));
             walkExpression(fe);
         } else {
             walkExpression(vd.initializer());
             define(currentScope, name, new Symbol.VariableSymbol(name, type, false,
                 declaredClass, vd.typeAnnotation().orElse(null), vd.isConst(), vd.span().range()), vd.span());
+            selectedDeclarations.put(vd,currentScope.resolveLocal(name));
         }
     }
 
@@ -634,6 +631,7 @@ public final class NameResolver {
                 cd.fields(), modulePath, classIdentityFor(modulePath, name), cd.span().range());
             classDeclarationNodes.put(classSymbol, cd);
             define(currentScope, name, classSymbol, cd.span());
+            selectedDeclarations.put(cd,classSymbol);
         }
     }
 
@@ -676,6 +674,7 @@ public final class NameResolver {
 
             Type.Func ft = new Type.Func(paramTypes, funcType, fd.isAsync());
             define(currentScope, fd.name(), new Symbol.FunctionSymbol(fd.name(), ft, fd, modulePath), fd.span());
+            selectedDeclarations.put(fd,currentScope.resolveLocal(fd.name()));
         }
 
         SymbolTable saved = currentScope;
@@ -715,6 +714,7 @@ public final class NameResolver {
             Type paramType = resolveTypeNode(p.type());
             define(currentScope, name, new Symbol.VariableSymbol(name, paramType,
                 true, declaredClassSymbolOf(p.type()), p.type(), false, p.span().range()), p.span());
+            selectedDeclarations.put(p,currentScope.resolveLocal(name));
         }
     }
 
@@ -787,6 +787,7 @@ public final class NameResolver {
         currentScope.define(fos.varName(),
             new Symbol.VariableSymbol(fos.varName(), varType, false,
                 varDeclaredClass, fos.varType(), fos.isConst(), fos.span().range()));
+        selectedDeclarations.put(fos,currentScope.resolveLocal(fos.varName()));
 
         loopDepth++;
         walkBlock(fos.body()); // Creates block scope, records in scopeMap
@@ -808,6 +809,7 @@ public final class NameResolver {
         currentScope.define(ts.catchVar(),
             new Symbol.VariableSymbol(ts.catchVar(),
                 Type.Unknown.INSTANCE, true, null, null, false, ts.catchVarSpan().range()));
+        selectedDeclarations.put(ts,currentScope.resolveLocal(ts.catchVar()));
         walkBlock(ts.catchBlock());
         currentScope = saved;
     }
@@ -901,9 +903,14 @@ public final class NameResolver {
         return resolveTypeNode(tn);
     }
 
+    final Map<Object,Symbol> selectedDeclarations = new IdentityHashMap<>();
+    final Map<TypeNode,Type> selectedAnnotations = new IdentityHashMap<>();
+    final Map<TypeNode,Symbol> selectedTypes = new IdentityHashMap<>();
+    final Map<QualifiedType,Symbol.ModuleSymbol> selectedNamespaces = new IdentityHashMap<>();
+
     public Type resolveTypeNode(TypeNode tn) {
         if (tn == null) return Type.Error.INSTANCE; // Contextual expression parameter; resolved by the checker.
-        return switch (tn) {
+        Type resolved = switch (tn) {
             case NamedType nt -> {
                 if (nt.name().equals("void") || nt.name().equals("never")) {
                     error(DiagnosticCode.E3005, nt.name() + " is allowed only in function result positions", nt.span());
@@ -948,6 +955,8 @@ public final class NameResolver {
                 yield new Type.Func(paramTypes, ret, ft.isAsync());
             }
         };
+        selectedAnnotations.put(tn,resolved);
+        return resolved;
     }
 
     /**
@@ -960,6 +969,9 @@ public final class NameResolver {
             error(DiagnosticCode.E3004, "Unknown module '" + qt.moduleName() + "'", qt.span());
             return Type.Error.INSTANCE;
         }
+        selectedNamespaces.put(qt, ms);
+        Symbol selected = ms.classSymbols().get(qt.typeName());
+        if (selected != null) selectedTypes.put(qt, selected);
         Type exportType = ms.exports().get(qt.typeName());
         if (exportType == null) {
             diagnostics.add(MissingExportDiagnostic.create(ms, qt.typeName(), "module.type", qt.span()));
@@ -985,6 +997,7 @@ public final class NameResolver {
             default -> {
                 Symbol sym = currentScope.resolve(name);
                 if (sym instanceof Symbol.ClassSymbol cs) {
+                    selectedTypes.put(nt, cs);
                     yield Types.classType(cs.name(), cs.identity(),
                         Types.providerModule(cs.modulePath()));
                 }

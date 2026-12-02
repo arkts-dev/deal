@@ -50,12 +50,14 @@ final class SourceSyntax {
     }
 
     /** Freeze all collection-bearing AST records without changing node identities within this copy. */
-    static Object freeze(Object value) {
+    static Object freeze(Object value) { return freeze(value, new IdentityHashMap<>()); }
+
+    static Object freeze(Object value, IdentityHashMap<Object,Object> copies) {
         if (value == null) return null;
-        if (value instanceof List<?> list) return list.stream().map(SourceSyntax::freeze).toList();
-        if (value instanceof Optional<?> option) return option.map(SourceSyntax::freeze);
-        if (value instanceof Either.Left<?,?> left) return new Either.Left<>(freeze(left.value()));
-        if (value instanceof Either.Right<?,?> right) return new Either.Right<>(freeze(right.value()));
+        if (value instanceof List<?> list) return list.stream().map(v -> freeze(v, copies)).toList();
+        if (value instanceof Optional<?> option) return option.map(v -> freeze(v, copies));
+        if (value instanceof Either.Left<?,?> left) return new Either.Left<>(freeze(left.value(), copies));
+        if (value instanceof Either.Right<?,?> right) return new Either.Right<>(freeze(right.value(), copies));
         if (!isNode(value)) return value;
         try {
             var parts = value.getClass().getRecordComponents();
@@ -63,9 +65,11 @@ final class SourceSyntax {
             var types = new Class<?>[parts.length];
             for (int i = 0; i < parts.length; i++) {
                 types[i] = parts[i].getType();
-                args[i] = freeze(parts[i].getAccessor().invoke(value));
+                args[i] = freeze(parts[i].getAccessor().invoke(value), copies);
             }
-            return value.getClass().getConstructor(types).newInstance(args);
+            Object copy = value.getClass().getConstructor(types).newInstance(args);
+            copies.put(value, copy);
+            return copy;
         } catch (InvocationTargetException e) { throw new IllegalStateException(e.getCause()); }
         catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
     }
@@ -82,6 +86,7 @@ final class SourceSyntax {
         List<Token> outer=tokens(text,module);
         if(outer.stream().noneMatch(t->t.type()==TokenType.TEMPLATE_LITERAL))return outer;
         var result=new ArrayList<>(outer);
+        var positions=new SourcePrinter.Positions(text);
         ProgramNode program=new deal.parser.Parser(outer,module).parse().program();
         walk(program,node->{if(node instanceof TemplateLiteralExpr template) {
             for(int i=1;i<template.parts().size();i+=2) {
@@ -90,7 +95,7 @@ final class SourceSyntax {
                 String slice=text.substring(start,end);int delta=start;
                 for(Token token:tokens(slice,module))if(token.scalarLength()>0) {
                     int a=start+charOffset(slice,token.startScalarOffset()),b=start+charOffset(slice,token.endScalarOffset());
-                    var range=SourcePrinter.range(module,text,a,b);
+                    var range=positions.range(module,a,b);
                     result.add(new Token(token.type(),token.lexeme(),range.startLine(),range.startColumn(),b-a,
                         delta+token.startScalarOffset(),token.scalarLength()));
                 }

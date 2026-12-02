@@ -4,8 +4,6 @@ import deal.ast.*;
 import deal.checker.*;
 import deal.diagnostics.*;
 import deal.identity.CanonicalModuleIdentity;
-import deal.lexer.Lexer;
-import deal.parser.Parser;
 import deal.semantic.CanonicalTypeText;
 import deal.types.Type;
 import java.nio.file.Path;
@@ -20,7 +18,13 @@ public final class SourceAnalysis {
     public static SourceSnapshot check(Map<String,String> sources, ModuleResolver resolver) {
         Objects.requireNonNull(resolver, "resolver");
         var engine = new Engine(sources, resolver);
-        for (String module : new TreeSet<>(engine.sources.keySet())) engine.check(module);
+        engine.checkAll();
+        return new Snapshot(engine);
+    }
+
+    static SourceSnapshot recheck(Map<String,String> sources, Snapshot base) {
+        var engine=new Engine(sources,base.engine.external,base.engine);
+        engine.checkAll();
         return new Snapshot(engine);
     }
 
@@ -65,9 +69,9 @@ public final class SourceAnalysis {
         sources.put(module, text);
         int start = input.kind()==FragmentKind.DECLARATIONS?prefix.length():(prefix + original + "\n" + head).length();
         int end = start + input.text().length();
-        Engine engine=new Engine(sources,base.engine.external);
+        Engine engine=new Engine(sources,base.engine.external,base.engine);
         engine.fragmentOrigins=new FragmentOrigins(module,input.sourceId(),start,end,input.text());
-        for(String path:new TreeSet<>(engine.sources.keySet()))engine.check(path);
+        engine.checkAll();
         Snapshot checked=new Snapshot(engine);
         Optional<NodeRef<?>> root = checked.nodes.entrySet().stream()
             .filter(e -> e.getKey().module().equals(module))
@@ -138,35 +142,90 @@ public final class SourceAnalysis {
     static final class Engine implements ModuleResolver {
         final Map<String,String> sources = new TreeMap<>();
         final Map<String,SourceModule> modules = new LinkedHashMap<>();
-        final Map<String,NameResolver> resolvers = new HashMap<>();
+        final IdentityHashMap<ExpressionNode,Span> envelopes = new IdentityHashMap<>();
         final List<CompilerDiagnostic> diagnostics = new ArrayList<>();
         final Set<String> active = new HashSet<>();
         final FrozenResolver external;
+        final Map<String,deal.module.FrontendPreparation.Parsed> parsed = new TreeMap<>();
+        final Map<String,Set<String>> dependencies = new TreeMap<>();
+        final java.util.function.Function<String,CanonicalModuleIdentity> identities;
         FragmentOrigins fragmentOrigins;
-        Engine(Map<String,String> sources, ModuleResolver external) {
+        Engine(Map<String,String> sources, ModuleResolver external) { this(sources,external,null); }
+        Engine(Map<String,String> sources, ModuleResolver external, Engine previous) {
             if(!(external instanceof FrozenResolver))
                 external.diagnosticSources().forEach((k,v)->this.sources.put(Objects.requireNonNull(k),Objects.requireNonNull(v)));
             sources.forEach((k,v) -> this.sources.put(Objects.requireNonNull(k),Objects.requireNonNull(v)));
             this.external = external instanceof FrozenResolver f ? f.copy() : new FrozenResolver(external);
+            identities=deal.module.FrontendPreparation.isolatedIdentities(this.sources.keySet());
+            this.sources.forEach((module,text) -> parsed.put(module,
+                previous!=null && text.equals(previous.sources.get(module)) ? previous.parsed.get(module) :
+                deal.module.FrontendPreparation.parse(text,module,module.endsWith(".d.deal"))));
+            parsed.forEach((module,prepared) -> {
+                var imports = new LinkedHashSet<String>();
+                for (StatementNode statement : prepared.parse().program().statements())
+                    if (statement instanceof ImportDeclaration imp) {
+                        String imported = target(imp.modulePath(),module);
+                        if (imported != null) imports.add(imported);
+                    }
+                dependencies.put(module,Collections.unmodifiableSet(imports));
+            });
+            // Reuse only a dependency-closed, unchanged part of a successful
+            // frozen closure. A changed import target invalidates its importers.
+            if(previous!=null && previous.diagnostics.isEmpty()) {
+                var invalid=new HashSet<String>();
+                for(String module:this.sources.keySet())
+                    if(!this.sources.get(module).equals(previous.sources.get(module))
+                        || !dependencies.get(module).equals(previous.dependencies.get(module))) invalid.add(module);
+                boolean changed;
+                do { changed=false;
+                    for(String module:this.sources.keySet()) if(!invalid.contains(module)
+                        && dependencies.get(module).stream().anyMatch(invalid::contains)) changed|=invalid.add(module);
+                } while(changed);
+                for(String module:this.sources.keySet()) if(!invalid.contains(module)) {
+                    SourceModule cached=previous.modules.get(module);
+                    if(cached!=null) {
+                        modules.put(module,cached);
+                        SourceSyntax.walk(cached.ast(),node->{if(node instanceof ExpressionNode e
+                            && previous.envelopes.containsKey(e)) envelopes.put(e,previous.envelopes.get(e));});
+                    }
+                }
+            }
+        }
+        void checkAll() {
+            var edges = new LinkedHashMap<String,Map<String,Span>>();
+            var programs = new LinkedHashMap<String,Span>();
+            parsed.forEach((module,prepared) -> {
+                var spans = new LinkedHashMap<String,Span>();
+                for (StatementNode statement : prepared.parse().program().statements())
+                    if (statement instanceof ImportDeclaration imp) {
+                        String imported = target(imp.modulePath(),module);
+                        if (imported != null) spans.put(imported,imp.span());
+                    }
+                edges.put(module,spans); programs.put(module,prepared.parse().program().span());
+            });
+            var graph = deal.module.FrontendPreparation.graph(new ArrayList<>(sources.keySet()), dependencies, edges, programs);
+            diagnostics.addAll(graph.diagnostics());
+            for (String module : graph.diagnostics().isEmpty() ? graph.order() : sources.keySet()) check(module);
         }
         SourceModule check(String module) {
             if (modules.containsKey(module)) return modules.get(module);
             if (!active.add(module)) return null;
             try {
                 String text = sources.get(module);
-                var lex = new Lexer(text,module).tokenize();
-                var parse = new Parser(lex.tokens(),module).parse();
-                var ast = (ProgramNode) SourceSyntax.freeze(parse.program());
-                diagnostics.addAll(deal.module.ModuleShapeValidator.validate(ast,module,module.endsWith(".d.deal")));
-                var exports=new deal.module.ExportExtractor(module,module.endsWith(".d.deal"));
-                exports.extract(ast);diagnostics.addAll(exports.diagnostics());
-                var names = new NameResolver(module,this);
-                var symbols = names.resolve(ast);
-                var checks = TypeChecker.check(module,symbols,names,ast);
-                diagnostics.addAll(lex.diagnostics()); diagnostics.addAll(parse.diagnostics());
+                var prepared = parsed.get(module);
+                var copies = new IdentityHashMap<Object,Object>();
+                var ast = (ProgramNode) SourceSyntax.freeze(prepared.parse().program(), copies);
+                prepared.parse().expressionEnvelopes().forEach((node,span) ->
+                    envelopes.put((ExpressionNode) copies.get(node), span));
+                diagnostics.addAll(prepared.shape());
+                diagnostics.addAll(deal.module.FrontendPreparation.declarations(ast, module.endsWith(".d.deal")));
+                var resolved = deal.module.FrontendPreparation.resolve(module, ast, this, identities);
+                var names = resolved.names();
+                var checks = deal.module.FrontendPreparation.check(module, ast, resolved);
+                diagnostics.addAll(prepared.lex().diagnostics()); diagnostics.addAll(prepared.parse().diagnostics());
                 diagnostics.addAll(names.diagnostics()); diagnostics.addAll(checks.diagnostics());
                 var result = new SourceModule(text,ast,checks);
-                modules.put(module,result); resolvers.put(module,names);
+                modules.put(module,result);
                 return result;
             } finally { active.remove(module); }
         }
@@ -217,11 +276,18 @@ public final class SourceAnalysis {
             return external.resolveClassSymbol(name,identity,from);
         }
         @Override public Type resolveTypeNodeInModule(TypeNode type,String module,String from) throws ModuleNotFoundException {
-            if(sources.containsKey(module)){check(module);NameResolver n=resolvers.get(module);return n==null?null:n.resolveTypeNode(type);}
+            if(sources.containsKey(module)){SourceModule checked=check(module);return checked==null?null:checked.checks().selections().annotations().get(type);}
             return external.resolveTypeNodeInModule(type,module,from);
         }
         @Override public Symbol.ClassSymbol resolveTypeNodeClassSymbolInModule(TypeNode type,String module,String from) throws ModuleNotFoundException {
-            if(sources.containsKey(module)){check(module);NameResolver n=resolvers.get(module);return n==null?null:n.resolveTypeNodeClassSymbol(type);}
+            if(sources.containsKey(module)){
+                SourceModule checked=check(module);if(checked==null)return null;
+                while(type instanceof NullableType || type instanceof ArrayType) {
+                    type=type instanceof NullableType n?n.innerType():((ArrayType)type).elementType();
+                }
+                Symbol symbol=checked.checks().selections().types().get(type);
+                return symbol instanceof Symbol.ClassSymbol cls?cls:null;
+            }
             return external.resolveTypeNodeClassSymbolInModule(type,module,from);
         }
         @Override public Map<String,String> diagnosticSources(){return Map.copyOf(sources);}

@@ -17,7 +17,7 @@ public final class SourcePrinter {
         context.names().forEach((binding,name)->{snapshot.binding(binding);spelling(name);});
         context.importSpecifiers().keySet().forEach(snapshot::binding);
         String text=snapshot.modules.get(node.module()).source();
-        int start=SourceSyntax.start(syntax,text),end=SourceSyntax.end(syntax,text);
+        int start=snapshot.start(syntax),end=snapshot.end(syntax);
         List<Patch> patches=namePatches(snapshot,node.module(),context.names(),context.importSpecifiers());
         patches=patches.stream().filter(p->p.start()>=start&&p.end()<=end).toList();
         return render(snapshot,node.module(),start,end,patches);
@@ -33,20 +33,19 @@ public final class SourcePrinter {
     static List<Patch> namePatches(Snapshot source,String module,Map<BindingRef,String> names,Map<BindingRef,String> imports) {
         var result=new TreeMap<Integer,Patch>();
         String text=source.modules.get(module).source();
-        for(Reference reference:source.references)if(reference.kind()!=ReferenceKind.CALL&&reference.occurrence().module().equals(module)&&reference.target().isPresent()) {
-            BindingRef binding=reference.target().get();String name=names.get(binding);
-            if(name!=null) {
-                Object node=source.node(reference.occurrence());
-                Patch patch=bindingPatch(source,node,binding,name);
-                result.put(patch.start(),patch);
-            }
-        }
+        for(var entry:names.entrySet())
+            for(Reference reference:source.bindingReferences.getOrDefault(entry.getKey(),List.of()))
+                if(reference.kind()!=ReferenceKind.CALL&&reference.occurrence().module().equals(module)) {
+                    Object node=source.node(reference.occurrence());
+                    Patch patch=bindingPatch(source,node,entry.getKey(),entry.getValue());
+                    result.put(patch.start(),patch);
+                }
         for(var entry:imports.entrySet()) {
             Object node=source.node(source.binding(entry.getKey()).declaration());
             if(!(node instanceof ImportDeclaration))throw new IllegalArgumentException("Not an import binding");
             if(!source.ref(node).module().equals(module))continue;
-            for(Token token:source.tokens(module))if(token.startScalarOffset()>=SourceSyntax.span(node).startScalarOffset()
-                &&token.endScalarOffset()<=SourceSyntax.span(node).endScalarOffset()&&token.type()==TokenType.STRING_LITERAL) {
+            for(Token token:source.tokens(module,SourceSyntax.span(node).startScalarOffset(),SourceSyntax.span(node).endScalarOffset()))
+                if(token.endScalarOffset()<=SourceSyntax.span(node).endScalarOffset()&&token.type()==TokenType.STRING_LITERAL) {
                 int a=SourceSyntax.charOffset(text,token.startScalarOffset()),b=SourceSyntax.charOffset(text,token.endScalarOffset());
                 result.put(a,new Patch(a,b,quote(entry.getValue()),Optional.of(token.range(module))));
             }
@@ -56,7 +55,7 @@ public final class SourcePrinter {
     static Patch bindingPatch(Snapshot source,Object node,BindingRef binding,String replacement) {
         if(node instanceof QualifiedType n && source.node(source.binding(binding).declaration()) instanceof ImportDeclaration) {
             String module=source.ref(node).module(),text=source.modules.get(module).source();
-            for(Token token:source.tokens(module)) {
+            for(Token token:source.tokens(module,n.span().startScalarOffset(),n.span().startScalarOffset())) {
                 if(token.startScalarOffset()==n.span().startScalarOffset()) {
                     int start=SourceSyntax.charOffset(text,token.startScalarOffset()),end=SourceSyntax.charOffset(text,token.endScalarOffset());
                     return new Patch(start,end,replacement,Optional.of(origin(source,module,start,end)));
@@ -73,7 +72,7 @@ public final class SourcePrinter {
         if(node instanceof TryStatement n){start=SourceSyntax.charOffset(text,n.catchVarSpan().startScalarOffset());end=SourceSyntax.charOffset(text,n.catchVarSpan().endScalarOffset());}
         if(node instanceof MemberAccessExpr n)start=SourceSyntax.end(n.object(),text);
         if(node instanceof QualifiedType n)old=n.typeName();
-        for(Token token:source.tokens(module)) {
+        for(Token token:source.tokens(module,start,end)) {
             int a=SourceSyntax.charOffset(text,token.startScalarOffset()),b=SourceSyntax.charOffset(text,token.endScalarOffset());
             if(a<start||b>end)continue;
             if(token.lexeme().equals(old)||node instanceof LiteralExpr && token.type()==TokenType.STRING_LITERAL

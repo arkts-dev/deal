@@ -57,9 +57,17 @@ public final class GateRunnerTest {
                 touch "markers/$name" "running/$$"
                 echo "$name" >> starts
                 trap 'rm -f "running/$$"' EXIT
+                if [ "${CONTROL_PARALLEL:-0}" = 1 ] && [[ "$name" = first || "$name" = third ]]; then
+                  # Observe concurrent admission, not accidental overlap of short sleeps.
+                  while [ ! -f markers/first ] || [ ! -f markers/third ]; do sleep .01; done
+                fi
                 count=$(find running -type f | wc -l)
                 if [ "$count" -gt 2 ]; then echo budget-exceeded; exit 9; fi
                 echo "executed:$name active=$count"
+                if [ "${CONTROL_PARALLEL:-0}" = 1 ] && [[ "$name" = first || "$name" = third ]]; then
+                  touch "markers/observed-$name"
+                  while [ ! -f markers/observed-first ] || [ ! -f markers/observed-third ]; do sleep .01; done
+                fi
                 if [ "$name" = fail ]; then
                   while [ ! -f markers/peer ]; do sleep .01; done
                   exit 7
@@ -76,7 +84,7 @@ public final class GateRunnerTest {
                 """);
             // The coverage marker must no longer silently override the suite budget.
             Map<String, String> env = Map.of("PATH", bin + ":" + System.getenv("PATH"),
-                "DEAL_COVERAGE_AGENT", "isolated-by-launcher",
+                "DEAL_COVERAGE_AGENT", "isolated-by-launcher", "CONTROL_PARALLEL", "1",
                 // The controlled runner has stub compilers and no production
                 // classes; it must not inherit the real gate's preparation hook.
                 "DEAL_COVERAGE_JACOCO", "",
@@ -100,8 +108,10 @@ public final class GateRunnerTest {
                 .equals(java.util.Set.of("first", "third")), "long lanes get the first bounded slots");
             checkTemporaryRoots(scratch, List.of("first", "second", "third", "fourth"));
             Files.delete(scratch.resolve("starts"));
+            var serialEnv = new java.util.HashMap<>(env);
+            serialEnv.put("CONTROL_PARALLEL", "0");
             var serial = BoundedProcess.runCaptured(
-                List.of("/bin/bash", "run_tests.sh", "--jobs", "1"), scratch, env);
+                List.of("/bin/bash", "run_tests.sh", "--jobs", "1"), scratch, serialEnv);
             check(serial.exitCode() == 0 && !serial.stdout().contains("active=2"),
                 "one job is strictly sequential: " + serial);
             check(Files.readAllLines(scratch.resolve("starts")).equals(

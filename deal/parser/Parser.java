@@ -111,7 +111,7 @@ public final class Parser {
         }
 
         ProgramNode program = new ProgramNode(progSpan, List.copyOf(statements));
-        return new ParseResult(program, List.copyOf(diagnostics));
+        return new ParseResult(program, List.copyOf(diagnostics), expressionEnvelopes);
     }
 
     // =======================================================================
@@ -2014,6 +2014,7 @@ public final class Parser {
         // file — including end-of-input errors anchored at the past-end
         // pseudo-EOF derived from the retained rebased EOF token.
         diagnostics.addAll(subParser.diagnostics);
+        expressionEnvelopes.putAll(subParser.expressionEnvelopes);
 
         // 7. v1.4: an interpolation contains exactly one complete
         //    expression (docs/spec-v1.6.md lexical grammar). A leftover

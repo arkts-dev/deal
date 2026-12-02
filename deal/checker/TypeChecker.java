@@ -136,6 +136,9 @@ public final class TypeChecker {
     private CallExpr directAwaitCallee = null;
     private CallExpr directBuiltinCall = null;
     private final Map<IdentifierExpr,Symbol> resolvedBindings = new java.util.IdentityHashMap<>();
+    private final Map<CallExpr,IntrinsicOperation> selectedIntrinsics = new IdentityHashMap<>();
+    private final Map<MemberAccessExpr,Object> selectedMembers = new IdentityHashMap<>();
+    private final Map<CallExpr,Object> selectedCallees = new IdentityHashMap<>();
 
     // -- Current function return type (for return checking) --
     private Type currentReturnType = null;
@@ -240,7 +243,9 @@ public final class TypeChecker {
             Map.copyOf(checker.instanceofTargets),
             Map.copyOf(checker.assignmentReads),
             Map.copyOf(checker.declaredReadTypes),
-            Map.copyOf(checker.resolvedBindings)
+            Map.copyOf(checker.resolvedBindings),
+            new CheckedSelections(checker.selectedIntrinsics, checker.selectedMembers,
+                nameResolver.selectedTypes, nameResolver.selectedNamespaces, nameResolver.selectedAnnotations, checker.selectedCallees, nameResolver.selectedDeclarations)
         );
     }
 
@@ -317,6 +322,10 @@ public final class TypeChecker {
             default                      -> { /* ignore */ }
         }
 
+        if(stmt instanceof VariableDeclaration variable) {
+            Symbol selected=currentScope.resolveLocal(variable.name());
+            if(selected!=null)nameResolver.selectedDeclarations.put(variable,selected);
+        }
         currentScope = savedScope;
         nameResolver.setCurrentScope(savedScope);
 
@@ -1387,6 +1396,7 @@ public final class TypeChecker {
         if (bodyScope != null && bodyScope.parent() != null) {
             bodyScope.parent().defineReplace(fos.varName(),
                 new Symbol.VariableSymbol(fos.varName(), varType, false, null, null, fos.isConst(), fos.span().range()));
+            nameResolver.selectedDeclarations.put(fos,bodyScope.parent().resolveLocal(fos.varName()));
         }
 
         if (iterableType instanceof Type.Array arr) {
@@ -2140,24 +2150,41 @@ public final class TypeChecker {
     }
 
     private Type checkCall(CallExpr call) {
+        Type result = checkCallSelected(call);
+        ExpressionNode callee=call.callee();
+        while(callee instanceof OptionalGuardExpr guard)callee=guard.value();
+        Object selection=callee instanceof IdentifierExpr id?resolvedBindings.get(id)
+            :callee instanceof MemberAccessExpr member?selectedMembers.get(member)
+            :callee instanceof FunctionExpr?callee:null;
+        if(selection!=null)selectedCallees.put(call,selection);
+        return result;
+    }
+
+    private Type checkCallSelected(CallExpr call) {
         if (call.callee() instanceof MemberAccessExpr member
                 && member.object() instanceof IdentifierExpr namespace
-                && BuiltinCall.resolve(namespace.name(), member.field()) == BuiltinCall.JSON_PARSE)
+                && BuiltinCall.resolve(namespace.name(), member.field()) == BuiltinCall.JSON_PARSE) {
+            selectedIntrinsics.put(call, IntrinsicOperation.JSON_PARSE);
             return checkJsonParse(call, member);
+        }
         if (call.callee() instanceof MemberAccessExpr member
                 && member.object() instanceof IdentifierExpr namespace
                 && BuiltinCall.resolve(namespace.name(), member.field()) == BuiltinCall.ARRAY_FROM) {
+            selectedIntrinsics.put(call, IntrinsicOperation.ARRAY_FROM);
             return checkArrayFrom(call, member);
         }
         if (call.callee() instanceof MemberAccessExpr member && List.of("map", "find", "findIndex", "filter", "some", "every", "toSorted").contains(member.field())
                 && !(member.object() instanceof IdentifierExpr id
                     && resolveVisibleBinding(id.name()) instanceof Symbol.ModuleSymbol)) {
             Type receiver = checkAddressOperand(member.object());
-            if (receiver instanceof Type.Array array) return member.field().equals("map")
-                ? checkArrayMap(call, member, array) : checkArrayPredicate(call, member, array);
+            if (receiver instanceof Type.Array array) {
+                selectedIntrinsics.put(call, IntrinsicOperation.array(member.field()));
+                return member.field().equals("map") ? checkArrayMap(call, member, array) : checkArrayPredicate(call, member, array);
+            }
         }
         if (call.callee() instanceof IdentifierExpr id && List.of("String", "Number").contains(id.name())
                 && resolveVisibleBinding(id.name()) instanceof Symbol.IntrinsicSymbol builtin) {
+            selectedIntrinsics.put(call, id.name().equals("String") ? IntrinsicOperation.STRING_CONVERT : IntrinsicOperation.NUMBER_CONVERT);
             typeMap.put(id, builtin.type());
             List<Type> arguments = new ArrayList<>();
             Type savedExpected = expectedType;
@@ -2695,6 +2722,7 @@ public final class TypeChecker {
                             builtinNamespace.name() + "." + mae.field(), "call.builtin-direct-only");
                     return Type.Error.INSTANCE;
                 }
+                selectedIntrinsics.put(directBuiltinCall, IntrinsicOperation.builtin(builtin));
                 typeMap.put(mae.object(), Type.Table.INSTANCE);
                 return builtin.signature();
             }
@@ -2707,6 +2735,8 @@ public final class TypeChecker {
                 return Type.Error.INSTANCE;
             }
             if (exportType != null) {
+                Symbol.FunctionSymbol selected = ms.functionSymbols().get(mae.field());
+                if (selected != null) selectedMembers.put(mae, selected);
                 typeMap.put(mae.object(), Type.Table.INSTANCE);
                 return exportType;
             }
@@ -2724,6 +2754,7 @@ public final class TypeChecker {
                         "Number.toFixed", "call.receiver-direct-only");
                 return Type.Error.INSTANCE;
             }
+            selectedIntrinsics.put(directBuiltinCall, IntrinsicOperation.NUMBER_TO_FIXED);
             return new Type.Func(List.of(Type.Number.INSTANCE), Type.String.INSTANCE);
         }
         if (objType instanceof Type.String) {
@@ -2734,6 +2765,7 @@ public final class TypeChecker {
                             "String." + field, "call.receiver-direct-only");
                     return Type.Error.INSTANCE;
                 }
+                selectedIntrinsics.put(directBuiltinCall, IntrinsicOperation.string(intrinsic));
                 return intrinsic.signature(directBuiltinCall.args().size());
             }
         }
@@ -2752,6 +2784,7 @@ public final class TypeChecker {
                 directOnlyError("Receiver intrinsics support direct calls only", mae.span(), "Array." + field, "call.receiver-direct-only");
                 return Type.Error.INSTANCE;
             }
+            selectedIntrinsics.put(directBuiltinCall, IntrinsicOperation.array(field));
             return switch (field) {
                 case "join" -> {
                     if (!array.element().equals(Type.String.INSTANCE)) {
@@ -2805,6 +2838,7 @@ public final class TypeChecker {
             if (sym != null) {
                 ClassField cf = IntrinsicResolvers.findField(sym.fields(), field);
                 if (cf != null) {
+                    selectedMembers.put(mae, cf);
                     Type fieldType = resolveFieldTypeInClassModule(sym, cf.type());
                     // The exact declaration of a class-typed field: the
                     // chained receiver's own annotation resolved in the
@@ -3421,6 +3455,10 @@ public final class TypeChecker {
             }
         }
 
+        for(Parameter parameter:fe.params()) {
+            Symbol selected=currentScope.resolveLocal(parameter.name());
+            if(selected!=null)nameResolver.selectedDeclarations.put(parameter,selected);
+        }
         Type savedReturnType = currentReturnType;
         TypeNode savedReturnAnnotation = currentReturnAnnotation;
         currentReturnAnnotation = fe.returnType();

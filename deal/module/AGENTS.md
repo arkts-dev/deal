@@ -4,6 +4,9 @@ Own resolution, dependency order, checked-project orchestration and identities.
 Validate the complete graph before lowering/publication. Entry must export
 synchronous zero-parameter main():void. TypeChecker alone owns definite returns.
 Use active version constants in discovery and isolated constructors.
+FrontendPreparation owns shared source-only parsing, graph admission, declaration
+validation, resolution and checking stages. Callers supply resolution and identity
+authority; provisional export extraction must not invent identities for unresolved types.
 
 ## Resolution
 

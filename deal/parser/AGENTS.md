@@ -8,6 +8,8 @@ missing-terminator instruction before their actual syntax error.
 
 - Comments are whitespace, including inside templates; retain their line breaks
   for grammar restrictions. Manifests alone select versions; no directive metadata.
+- Publish expression envelopes in ParseResult, including template subparser envelopes;
+  keep them separate from exact identifier/binding spans.
 - Preserve identifier token spans beside declaration spans. Object keys may be
   decoded static names or computed expressions; typing decides Record/class
   legality. Shorthand uses an identifier-expression value at the key's exact span;

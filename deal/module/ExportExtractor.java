@@ -4,7 +4,6 @@ import deal.ast.*;
 import deal.diagnostics.CompilerDiagnostic;
 import deal.identity.CanonicalClassIdentity;
 import deal.identity.CanonicalModuleIdentity;
-import deal.identity.ProjectModuleIdentity;
 import deal.types.Type;
 import deal.types.Types;
 
@@ -76,15 +75,7 @@ public final class ExportExtractor {
 
     private static Function<String, CanonicalModuleIdentity> standaloneClassification(
             String modulePath) {
-        Map<String, CanonicalModuleIdentity> map = new HashMap<>();
-        map.put("", CanonicalModuleIdentity.BuiltinModule.INSTANCE);
-        String effective = modulePath == null ? "" : modulePath;
-        if (!effective.isEmpty()) {
-            map.put(effective,
-                new CanonicalModuleIdentity.ProjectModule(
-                    new ProjectModuleIdentity(effective, effective, List.of())));
-        }
-        return map::get;
+        return FrontendPreparation.isolatedIdentities(List.of(modulePath == null ? "" : modulePath));
     }
 
     /**
@@ -144,14 +135,9 @@ public final class ExportExtractor {
         }
         classMap = collected;
 
+        diagnostics.addAll(validateDeclarations(program, isDeclarationFile));
         for (StatementNode stmt : program.statements()) {
-            if (stmt instanceof ExportDeclaration exp) {
-                extractExport(exp, classMap);
-            } else if (isDeclarationFile && !isAllowedDeclarationFileStmt(stmt)) {
-                diagnostics.add(CompilerDiagnostic.error(DiagnosticCode.E7001,
-                    "Declaration files may only contain export declarations and class declarations",
-                    stmt.span()));
-            }
+            if (stmt instanceof ExportDeclaration exp) extractExport(exp, classMap);
         }
 
         // NOTE: Non-exported classes in .d.deal files are NOT automatically
@@ -163,7 +149,21 @@ public final class ExportExtractor {
         return Collections.unmodifiableMap(exports);
     }
 
-    private boolean isAllowedDeclarationFileStmt(StatementNode stmt) {
+    static List<CompilerDiagnostic> validateDeclarations(ProgramNode program, boolean declaration) {
+        if (!declaration) return List.of();
+        var result = new ArrayList<CompilerDiagnostic>();
+        for (StatementNode stmt : program.statements()) {
+            if (!isAllowedDeclarationFileStmt(stmt)) result.add(CompilerDiagnostic.error(DiagnosticCode.E7001,
+                "Declaration files may only contain export declarations and class declarations", stmt.span()));
+            if (stmt instanceof ExportDeclaration exp && exp.declaration() instanceof FunctionDeclaration fd
+                    && fd.body() != null && !fd.body().statements().isEmpty())
+                result.add(CompilerDiagnostic.error(DiagnosticCode.E7001,
+                    "Exported function '" + fd.name() + "' in declaration file must not have a body", fd.span()));
+        }
+        return List.copyOf(result);
+    }
+
+    private static boolean isAllowedDeclarationFileStmt(StatementNode stmt) {
         return stmt instanceof ExportDeclaration
             || stmt instanceof ClassDeclaration
             || stmt instanceof ImportDeclaration;
@@ -174,15 +174,6 @@ public final class ExportExtractor {
         StatementNode decl = exp.declaration();
         switch (decl) {
             case FunctionDeclaration fd -> {
-                // In .d.deal files, exported functions must not have bodies
-                if (isDeclarationFile && fd.body() != null
-                        && fd.body().statements() != null
-                        && !fd.body().statements().isEmpty()) {
-                    diagnostics.add(CompilerDiagnostic.error(DiagnosticCode.E7001,
-                        "Exported function '" + fd.name()
-                            + "' in declaration file must not have a body",
-                        fd.span()));
-                }
                 Type funcType = resolveFuncType(fd, classMap);
                 exports.put(fd.name(), funcType);
             }
@@ -215,13 +206,11 @@ public final class ExportExtractor {
         return switch (tn) {
             case NamedType nt -> resolveNamedSimple(nt.name(), classMap);
             case QualifiedType qt -> {
-                // Resolve the import alias to the actual module path if possible.
-                // If not available (e.g., before import resolution), fall back
-                // to the alias itself.  The export map will be updated after
-                // name resolution in Phase 3 with the correct types.
-                String resolvedModulePath = importModulePaths.getOrDefault(
-                    qt.moduleName(), qt.moduleName());
-                yield classTypeFor(qt.typeName(), resolvedModulePath);
+                // Only a resolved provider may carry a nominal identity.
+                // Incomplete provisional signatures remain errors until resolution.
+                String resolvedModulePath = importModulePaths.get(qt.moduleName());
+                yield resolvedModulePath == null || moduleClassification.apply(resolvedModulePath) == null
+                    ? Type.Error.INSTANCE : classTypeFor(qt.typeName(), resolvedModulePath);
             }
             case deal.ast.ArrayType at -> {
                 Type elem = resolveTypeNodeSimple(at.elementType(), classMap);
@@ -267,7 +256,7 @@ public final class ExportExtractor {
                     yield classTypeFor(name, modulePath);
                 }
                 // Unknown type — will be resolved during type checking
-                yield classTypeFor(name, "");
+                yield Type.Error.INSTANCE;
             }
         };
     }

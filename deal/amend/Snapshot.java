@@ -14,14 +14,17 @@ final class Snapshot implements SourceSnapshot {
     final Map<NodeRef<?>,DiagnosticRange> nodes = new LinkedHashMap<>();
     final Map<NodeRef<?>,Object> syntax = new LinkedHashMap<>();
     final IdentityHashMap<Object,NodeRef<?>> handles = new IdentityHashMap<>();
+    final Map<DiagnosticRange,BindingRef> declarationRanges = new HashMap<>();
     final Map<BindingRef,Binding> bindings = new LinkedHashMap<>();
     final IdentityHashMap<Object,BindingRef> declarations = new IdentityHashMap<>();
     final IdentityHashMap<Object,SymbolTable> scopes = new IdentityHashMap<>();
     final IdentityHashMap<Symbol,BindingRef> symbolTargets=new IdentityHashMap<>();
     final Map<String,List<deal.lexer.Token>> tokens=new java.util.concurrent.ConcurrentHashMap<>();
+    final Map<String,NavigableMap<Integer,deal.lexer.Token>> tokenPositions=new HashMap<>();
     final Map<NodeRef<?>,BindingRef> targets = new LinkedHashMap<>();
     final Map<NodeRef<CallExpr>,CallTarget> calls = new LinkedHashMap<>();
     final List<Reference> references = new ArrayList<>();
+    final Map<BindingRef,List<Reference>> bindingReferences = new HashMap<>();
     final List<CompilerDiagnostic> diagnostics;
     final SourceAnalysis.FragmentOrigins fragmentOrigins;
     final Map<String,SourcePrinter.Positions> positions=new HashMap<>();
@@ -41,7 +44,7 @@ final class Snapshot implements SourceSnapshot {
             c.classScopes().forEach((n,s)->classes.put(n,SymbolTable.immutableCopy(s,scopeCopies)));
             var copy=new CheckResult(Map.copyOf(c.typeMap()),SymbolTable.immutableCopy(c.symbolTable(),scopeCopies),
                 Map.copyOf(scopes),List.copyOf(c.diagnostics()),Map.copyOf(classes),Map.copyOf(c.constructedClassDecls()),
-                Map.copyOf(c.exactClassDeclarations()),c.narrowedReads(),c.instanceofTargets(),c.assignmentReads(),c.declaredReadTypes(),c.resolvedBindings());
+                Map.copyOf(c.exactClassDeclarations()),c.narrowedReads(),c.instanceofTargets(),c.assignmentReads(),c.declaredReadTypes(),c.resolvedBindings(),c.selections());
             moduleCopies.put(path,new SourceModule(m.source(),m.ast(),copy));
         });
         modules=Collections.unmodifiableMap(moduleCopies);
@@ -56,8 +59,14 @@ final class Snapshot implements SourceSnapshot {
         modules.forEach((module,m)->index(m.ast(),module,m.checks().symbolTable()));
         modules.forEach((module,m)->declare(m.ast(),module));
         modules.forEach((module,m)->reference(m.ast(),module,null,false));
+        references.forEach(reference->reference.target().ifPresent(binding->
+            bindingReferences.computeIfAbsent(binding,k->new ArrayList<>()).add(reference)));
         modules.forEach((module,m)->SourceSyntax.walk(m.ast(),n->{if(n instanceof CallExpr call) calls.put(ref(call),callTarget(call));}));
-        for(String module:modules.keySet())tokens(module);
+        for(String module:modules.keySet()) {
+            var byOffset=new TreeMap<Integer,deal.lexer.Token>();
+            tokens(module).forEach(token->byOffset.put(token.startScalarOffset(),token));
+            tokenPositions.put(module,Collections.unmodifiableNavigableMap(byOffset));
+        }
         engine.external.sealed=true;
     }
     @Override public Revision revision(){return revision;}
@@ -112,9 +121,15 @@ final class Snapshot implements SourceSnapshot {
         NodeRef<?> ref=handles.get(node);if(ref==null)throw new IllegalArgumentException("Foreign syntax");return (NodeRef<N>)ref;
     }
     List<deal.lexer.Token> tokens(String module){return tokens.computeIfAbsent(module,m->SourceSyntax.tokens(modules.get(m).source(),m));}
+    Collection<deal.lexer.Token> tokens(String module,int start,int end){
+        return tokenPositions.get(module).subMap(start,true,end,true).values();
+    }
     Map<String,String> sources(){var out=new LinkedHashMap<String,String>();modules.forEach((p,m)->out.put(p,m.source()));return out;}
     BindingRef target(Object node){return targets.get(handles.get(node));}
     Type typeOf(ExpressionNode n){return type(ref(n));}
+    Span envelope(Object node){return node instanceof ExpressionNode e?engine.envelopes.getOrDefault(e,e.span()):SourceSyntax.span(node);}
+    int start(Object node){return envelope(node).startScalarOffset();}
+    int end(Object node){return envelope(node).endScalarOffset();}
     SourceModule module(Object n){return modules.get(ref(n).module());}
     String bindingName(BindingRef ref){return SourceSyntax.name(node(binding(ref).declaration()));}
 
@@ -141,36 +156,21 @@ final class Snapshot implements SourceSnapshot {
             ||node instanceof Parameter ||node instanceof ImportDeclaration ||node instanceof ClassField
             ||node instanceof ForOfStatement ||node instanceof TryStatement ||node instanceof FunctionExpr) {
             Type type=Type.Error.INSTANCE;
-            SymbolTable scope=scopes.get(node);String name=SourceSyntax.name(node);
-            Symbol symbol=name==null?null:scope.resolve(name);
-            if(node instanceof ForOfStatement f)symbol=scopes.get(f.body()).resolve(f.varName());
-            if(node instanceof TryStatement t)symbol=scopes.get(t.catchBlock()).resolve(t.catchVar());
-            if(node instanceof Parameter) {
-                for(Object candidate:syntax.values()) {
-                    List<Parameter> params=candidate instanceof FunctionDeclaration f?f.params():candidate instanceof FunctionExpr f?f.params():List.of();
-                    if(params.stream().anyMatch(p->p==node)) {
-                        Block body=candidate instanceof FunctionDeclaration f?f.body():((FunctionExpr)candidate).body();
-                        if(body!=null)symbol=scopes.get(body).resolve(name);
-                        break;
-                    }
-                }
-            }
+            Symbol symbol=modules.get(module).checks().selections().declarations().get(node);
             if(node instanceof ClassField f){
-                NameResolver names=engine.resolvers.get(module);names.setCurrentScope(scope);type=names.resolveTypeNode(f.type());
+                type=modules.get(module).checks().selections().annotations().getOrDefault(f.type(),Type.Error.INSTANCE);
             } else if(node instanceof FunctionDeclaration function) {
-                for(SymbolTable candidate=scopes.get(node);candidate!=null;candidate=candidate.parent()) {
-                    Symbol local=candidate.resolveLocal(function.name());
-                    if(local instanceof Symbol.FunctionSymbol declared&&declared.declaration()==node){symbol=local;break;}
-                }
                 type=symbol==null?Type.Error.INSTANCE:SourceAnalysis.symbolType(symbol);
             } else if(node instanceof FunctionExpr f)type=typeOf(f);
             else if(symbol!=null)type=SourceAnalysis.symbolType(symbol);
-            if(type==null && node instanceof VariableDeclaration v)type=typeOf(v.initializer());
+            if(type==null && node instanceof VariableDeclaration v && v.initializer()!=null)type=typeOf(v.initializer());
             if(type==null)type=Type.Error.INSTANCE;
             BindingRef binding=new BindingRef(revision,module,ref(node).id());
             bindings.put(binding,new Binding(ref(node),type));declarations.put(node,binding);
             if(symbol!=null&&!(node instanceof ClassField))symbolTargets.put(symbol,binding);
             targets.put(ref(node),binding);
+            Span declarationSpan=node instanceof TryStatement t?t.catchVarSpan():SourceSyntax.span(node);
+            declarationRanges.put(declarationSpan.range(),binding);
             references.add(new Reference(ref(node),ReferenceKind.DECLARATION,Optional.of(binding),SourceSyntax.span(node).range()));
         }
         SourceSyntax.children(node).forEach(n->declare(n,module));
@@ -190,24 +190,13 @@ final class Snapshot implements SourceSnapshot {
             default->null;
         };
         if(range==null)return null;
-        for(var e:bindings.entrySet()){
-            Object n=node(e.getValue().declaration());Span s=SourceSyntax.span(n);
-            if(n instanceof TryStatement t)s=t.catchVarSpan();
-            if(s.file().equals(range.file())&&s.startScalarOffset()==range.startScalarOffset())return e.getKey();
-        }
-        return null;
+        BindingRef result=declarationRanges.get(range);
+        if(result!=null)symbolTargets.put(symbol,result);
+        return result;
     }
     private BindingRef memberBinding(MemberAccessExpr n){
-        SymbolTable scope=scopes.get(n);
-        if(n.object() instanceof IdentifierExpr id && scope.resolve(id.name()) instanceof Symbol.ModuleSymbol module) {
-            Symbol.FunctionSymbol f=module.functionSymbols().get(n.field());
-            if(f!=null)return symbolBinding(f);
-            Symbol.ClassSymbol c=module.classSymbols().get(n.field());
-            if(c!=null)return symbolBinding(c);
-        }
-        Symbol.ClassSymbol cls=module(n).checks().exactClassDeclarations().get(n.object());
-        if(cls!=null)for(ClassField f:cls.fields())if(f.name().equals(n.field()))return declarations.get(f);
-        return null;
+        Object selected=module(n).checks().selections().members().get(n);
+        return selected instanceof Symbol symbol?symbolBinding(symbol):declarations.get(selected);
     }
     private void add(Object node,ReferenceKind kind,BindingRef target){
         if(target!=null)targets.put(ref(node),target);
@@ -222,12 +211,13 @@ final class Snapshot implements SourceSnapshot {
             add(node,write?ReferenceKind.WRITE:ReferenceKind.READ,symbolBinding(binding));
         }
         else if(node instanceof NamedType t){
-            Symbol symbol=scope.resolve(t.name());if(symbol instanceof Symbol.ClassSymbol)add(node,ReferenceKind.TYPE,symbolBinding(symbol));
+            Symbol symbol=modules.get(module).checks().selections().types().get(t);
+            if(symbol instanceof Symbol.ClassSymbol)add(node,ReferenceKind.TYPE,symbolBinding(symbol));
         } else if(node instanceof QualifiedType t){
-            Symbol symbol=scope.resolve(t.moduleName());BindingRef target=null;
-            if(symbol instanceof Symbol.ModuleSymbol m)target=symbolBinding(m.classSymbols().get(t.typeName()));
-            add(node,ReferenceKind.TYPE,target);
-            if(symbol instanceof Symbol.ModuleSymbol)add(node,ReferenceKind.IMPORT,symbolBinding(symbol));
+            var selections=modules.get(module).checks().selections();
+            add(node,ReferenceKind.TYPE,symbolBinding(selections.types().get(t)));
+            Symbol symbol=selections.namespaces().get(t);
+            if(symbol!=null)add(node,ReferenceKind.IMPORT,symbolBinding(symbol));
         } else if(node instanceof MemberAccessExpr member)add(node,write?ReferenceKind.WRITE:ReferenceKind.FIELD,memberBinding(member));
         else if(node instanceof Property property){
             Symbol.ClassSymbol cls=parent instanceof ObjectLiteralExpr o?modules.get(module).checks().exactClassDeclarations().get(o):null;
@@ -255,28 +245,17 @@ final class Snapshot implements SourceSnapshot {
         if(node instanceof CallExpr call)add(call,ReferenceKind.CALL,target(call.callee()));
     }
     private CallTarget callTarget(CallExpr call){
-        BindingRef callee=target(call.callee());
+        Object selection=module(call).checks().selections().callees().get(call);
+        BindingRef callee=selection instanceof Symbol symbol?symbolBinding(symbol):declarations.get(selection);
         if(callee!=null){
             Object declaration=node(binding(callee).declaration());
             if(declaration instanceof FunctionDeclaration ||declaration instanceof FunctionExpr)
                 return new CallTarget(Dispatch.STATIC,Set.of(callee),Optional.empty(),true);
             return new CallTarget(Dispatch.DYNAMIC,Set.of(callee),Optional.empty(),false);
         }
-        // Checked intrinsic dispatch, not an arbitrary same-spelled field.
-        ExpressionNode expr=call.callee();
-        if(expr instanceof IdentifierExpr id&&scopes.get(expr).resolve(id.name()) instanceof Symbol.IntrinsicSymbol)
-            return new CallTarget(Dispatch.INTRINSIC,Set.of(),Optional.of(id.name()),typeOf(call)!=Type.Error.INSTANCE);
-        if(expr instanceof MemberAccessExpr member){
-            Type receiver=typeOf(member.object());
-            String prefix=receiver instanceof Type.Array?"Array.prototype":receiver==Type.String.INSTANCE?"String.prototype":null;
-            if(member.object() instanceof IdentifierExpr id && scopes.get(id).resolve(id.name()) instanceof Symbol.IntrinsicSymbol)prefix=id.name();
-            if(member.object() instanceof IdentifierExpr id
-                && deal.checker.BuiltinCall.resolve(id.name(),member.field())!=null
-                && !(scopes.get(id).resolve(id.name()) instanceof Symbol.ModuleSymbol))prefix=id.name();
-            if(member.object() instanceof IdentifierExpr id && id.name().equals("Object") && member.field().equals("hasOwn"))prefix="Object";
-            if(prefix!=null && typeOf(call)!=Type.Error.INSTANCE)
-                return new CallTarget(Dispatch.INTRINSIC,Set.of(),Optional.of(prefix+"."+member.field()),true);
-        }
+        IntrinsicOperation operation=module(call).checks().selections().intrinsics().get(call);
+        if(operation!=null && typeOf(call)!=Type.Error.INSTANCE)
+            return new CallTarget(Dispatch.INTRINSIC,Set.of(),Optional.of(operation.id()),true);
         return unresolved();
     }
     private static CallTarget unresolved(){return new CallTarget(Dispatch.UNRESOLVED,Set.of(),Optional.empty(),false);}
