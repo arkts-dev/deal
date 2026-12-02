@@ -62,7 +62,7 @@ def main():
     java, cli = sys.argv[1:]
     build = Path("build")
     # Production compiles into build/deal; tests compile into build/test-classes.
-    classes = build / "deal"
+    classes = build / "coverage-original/deal"
     if not any(classes.rglob("*.class")):
         raise SystemExit("ERROR: no production class files")
     merged = merge_coverage(java, cli, build)

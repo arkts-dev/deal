@@ -45,6 +45,15 @@ javac --release 25 -proc:none -d build/test-classes \
   -cp build:/usr/share/java/junit4.jar:/usr/share/java/hamcrest-core.jar \
   "${TEST_SOURCES[@]}"
 
+if [ -n "${DEAL_COVERAGE_JACOCO:-}" ]; then
+  mkdir -p build/coverage-tools
+  javac --release 21 -proc:none -cp "$DEAL_COVERAGE_JACOCO/jacococli.jar" \
+    -d build/coverage-tools tools/coverage/Prepare.java
+  javac --release 21 -proc:none -d build tools/coverage/Bootstrap.java
+  java -cp "build/coverage-tools:$DEAL_COVERAGE_JACOCO/jacococli.jar" \
+    coverage.prepare.Prepare "$PWD/build" "$DEAL_COVERAGE_JACOCO/jacocoagent.jar"
+fi
+
 # One log per isolated suite, printed whole on completion; no interleaving.
 mkdir -p build/suite-logs
 suite_tmp_root="$(mktemp -d "$PWD/build/suite-tmp-XXXXXXXX")"

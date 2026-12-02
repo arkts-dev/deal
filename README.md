@@ -85,10 +85,15 @@ JACOCO_DIR=/path/to/jacoco ./coverage.sh --jobs 4
 ```
 
 Coverage uses the same selection and suite budget, including Java subprocesses.
-Each Java process writes its own file in `build/jacoco-processes`; after all suites
+Production classes are instrumented once before suites start; their unmodified
+bytes remain in `build/coverage-original/deal` for reporting. The coverage runtime
+travels with `build`, including children using absolute Java launchers or only
+the shared JVM runtime classpath. Each process that loads production classes
+writes its own file in `build/jacoco-processes`; after all suites
 succeed, bounded JaCoCo merges produce `build/jacoco.exec`. Empty files from killed
 processes contain no dump; malformed nonempty dumps fail the merge.
-Only production classes in `build/deal` count; tests and generated probes do not.
+Only the original production classes from `build/deal` count; tests, coverage
+helpers and generated probes do not.
 Minima: **90% lines**, **80% branches**. Reports: `build/coverage.csv`,
 `build/coverage.xml`, `build/coverage-html/index.html`.
 
