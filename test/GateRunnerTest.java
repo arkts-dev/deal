@@ -77,6 +77,9 @@ public final class GateRunnerTest {
             // The coverage marker must no longer silently override the suite budget.
             Map<String, String> env = Map.of("PATH", bin + ":" + System.getenv("PATH"),
                 "DEAL_COVERAGE_AGENT", "isolated-by-launcher",
+                // The controlled runner has stub compilers and no production
+                // classes; it must not inherit the real gate's preparation hook.
+                "DEAL_COVERAGE_JACOCO", "",
                 "REAL_JAVA", Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "CONTROL_CLASSPATH", java.util.Arrays.stream(System.getProperty("java.class.path")
                     .split(java.util.regex.Pattern.quote(java.io.File.pathSeparator)))
