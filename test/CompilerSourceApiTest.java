@@ -23,7 +23,7 @@ public final class CompilerSourceApiTest {
     @SuppressWarnings("unchecked") static <N>NodeRef<N> node(SourceSnapshot s,Class<N> cls){return (NodeRef<N>)s.nodes().keySet().stream().filter(r->cls.isInstance(s.node(r))).findFirst().orElseThrow();}
     static void accepted(TransformResult r){require(r.accepted(),r.diagnostics());}
     public static void main(String[] args) throws Exception {
-        basic();rename();fragments();assembly();printer();modules();importedNominals();selectedOperations();geometry();closureReuse();closureScaling();productionFrontendParity();invalidClosures();effects();clockEffects();splicing();callbacks();rebindings();visibility();replacementForms();dependencySnapshots();unicodeOrigins();qualifiersAndEffects();adversarialEdits();effectOperations();uninitializedEffects();parenthesizedPrinter();cStyleLoops();printerCorpus();runtime();
+        basic();rename();fragments();assembly();printer();modules();importedNominals();selectedOperations();geometry();closureReuse();closureScaling();productionFrontendParity();invalidClosures();effects();clockEffects();scalarHostEffects();splicing();callbacks();rebindings();visibility();replacementForms();dependencySnapshots();unicodeOrigins();qualifiersAndEffects();adversarialEdits();effectOperations();uninitializedEffects();parenthesizedPrinter();cStyleLoops();printerCorpus();runtime();
         System.out.println("CompilerSourceApiTest: "+checks+" checks passed");
     }
     private static void cStyleLoops(){
@@ -309,8 +309,13 @@ public final class CompilerSourceApiTest {
             var checked=check("function f(values: number[], texts: string[], text: string, n: number, record: Record<string, unknown>): void { "+expression+"; }");
             var effects=EffectAnalysis.summarize(checked,Set.of(binding(checked,"f"))).get(binding(checked,"f"));
             require(effects.calls().contains(new CallTarget(Dispatch.INTRINSIC,Set.of(),Optional.of(operation.id()),true)),"selected operation exposed: "+operation);
-            boolean unsupported=Set.of(IntrinsicOperation.CONSOLE_LOG,IntrinsicOperation.CONSOLE_ERROR,IntrinsicOperation.JSON_PARSE,IntrinsicOperation.JSON_STRINGIFY).contains(operation);
+            boolean unsupported=Set.of(IntrinsicOperation.CONSOLE_LOG,IntrinsicOperation.CONSOLE_ERROR,IntrinsicOperation.JSON_PARSE).contains(operation);
             require(effects.unknowns().isEmpty()!=unsupported,"explicit memory classification: "+operation+" "+effects.unknowns());
+            if(operation==IntrinsicOperation.JSON_STRINGIFY) {
+                require(effects.reads().stream().anyMatch(path -> path.root() instanceof HeapRoot.Binding b
+                    && ((Parameter)checked.node(checked.binding(b.binding()).declaration())).name().equals("record") && path.steps().isEmpty()),"stringify whole-root recursive read");
+                require(effects.writes().isEmpty()&&effects.escapes().isEmpty(),"stringify neither mutates nor escapes input");
+            }
             if(operation==IntrinsicOperation.STRING_SPLIT)require(effects.aliases().stream().anyMatch(alias->alias.targets().stream().anyMatch(path->path.root() instanceof HeapRoot.Allocation)),"split retains fresh array origin");
         }
     }
@@ -456,6 +461,24 @@ public final class CompilerSourceApiTest {
             require(SourceAnalysis.check(Map.of("main.deal",text),NONE).nodes()!=null,"recovery and absent forms remain traversable");
     }
 
+    private static void scalarHostEffects(){
+        var source=check(Map.of("host.d.deal","export function scalar(value: string): Promise<string | null>; export function aggregate(value: unknown): number;",
+            "main.deal","import * as host from \"host\"; class State { text: string; } async function safe(state: State): Promise<string | null> { return await host.scalar(state.text); } function unsafe(borrowed: State): number { return host.aggregate(borrowed); }"));
+        var summaries=EffectAnalysis.summarize(source,Set.of(binding(source,"safe"),binding(source,"unsafe")));
+        var safe=summaries.get(binding(source,"safe"));
+        require(safe.unknowns().isEmpty()&&safe.writes().isEmpty()&&safe.escapes().isEmpty(),"scalar host boundary cannot obtain caller heap: "+safe);
+        require(safe.calls().size()==1&&safe.calls().iterator().next().complete(),"scalar host call fact retained for caller effect policy");
+        var unsafe=summaries.get(binding(source,"unsafe"));
+        require(unsafe.unknowns().stream().anyMatch(u->u.kind()==UnknownKind.UNRESOLVED_CALL),"reference-bearing external remains conservative");
+        require(unsafe.escapes().stream().anyMatch(p->p.root().equals(new HeapRoot.Binding(binding(source,"borrowed")))),"external reference escape retained");
+        var root=EffectAnalysis.summarize(source,Set.of(binding(source,"scalar"))).get(binding(source,"scalar"));
+        require(root.unknowns().stream().anyMatch(u->u.kind()==UnknownKind.UNRESOLVED_CALL),"missing root body remains unknown");
+        var catches=check(Map.of("host.d.deal","export function scalar(value: number): void;",
+            "main.deal","import * as host from \"host\"; class Box { ns: number[]; } function f(box: Box): void { let xs:number[]=[]; try { xs=box.ns; host.scalar(1); xs=[]; } catch(e) {xs[0]=9;} }"));
+        var caught=EffectAnalysis.summarize(catches,Set.of(binding(catches,"f"))).get(binding(catches,"f"));
+        require(caught.unknowns().isEmpty(),"scalar host call memory proof keeps checked exception edges");
+        require(caught.writes().stream().anyMatch(p->p.root().equals(new HeapRoot.Binding(binding(catches,"box")))&&!p.steps().isEmpty()),"scalar host call can throw before alias reset");
+    }
     private static void clockEffects(){
         var source=check("function clock(): number { return Date.now(); }");
         var clock=EffectAnalysis.summarize(source,Set.of(binding(source,"clock"))).get(binding(source,"clock"));

@@ -6,6 +6,7 @@ module closures through inspect/print/transform/recheck and production execution
 reuse tests assert transitive invalidation and unchanged-importer binding preservation.
 Effect tests pair borrowed mutations across abrupt completions with fresh-storage positives
 and execute the same cases across backends; include loop updates, nested catches and callees.
+Source API memory tests retain scalar-only external call facts/exception edges, conservative reference-bearing external calls, and JSON.stringify whole-root reads without mutations/escapes.
 Record scaling observations without elapsed-time acceptance thresholds. Keep regression details in
 executable tests rather than policy inventories.
 

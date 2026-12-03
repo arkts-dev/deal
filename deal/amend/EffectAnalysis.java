@@ -105,7 +105,7 @@ public final class EffectAnalysis {
         boolean aggregate(Type t){return t instanceof Type.Array||t instanceof Type.Class||t instanceof Type.Func||t instanceof Type.Nullable||t instanceof Type.Table||t==Type.Unknown.INSTANCE;}
         Set<AccessPath> allocation(Object at,List<NodeRef<CallExpr>> context){return Set.of(new AccessPath(new HeapRoot.Allocation(source.ref(at),context),List.of()));}
         List<Parameter> parameters(Object n){return n instanceof FunctionDeclaration f?f.params():n instanceof FunctionExpr f?f.params():List.of();}
-        Block body(Object n){return n instanceof FunctionDeclaration f?f.body():n instanceof FunctionExpr f?f.body():null;}
+        Block body(Object n){return n instanceof FunctionDeclaration f?(f.isExternal()?null:f.body()):n instanceof FunctionExpr f?f.body():null;}
         Set<AccessPath> invoke(Object declaration,List<Set<AccessPath>> arguments,State state,List<NodeRef<CallExpr>> context,Set<NodeRef<?>> active){
             if(!admit(declaration))return Set.of();
             Block body=body(declaration);
@@ -309,16 +309,31 @@ public final class EffectAnalysis {
             for(AccessPath path:callee)if(path.root() instanceof HeapRoot.Binding b&&path.steps().isEmpty())candidates.add(b.binding());
             Set<AccessPath> result=new LinkedHashSet<>();boolean complete=!candidates.isEmpty();
             for(AccessPath path:callee)if(!(path.root() instanceof HeapRoot.Binding b&&path.steps().isEmpty()
-                &&body(source.node(source.binding(b.binding()).declaration()))!=null))complete=false;
+                &&(body(source.node(source.binding(b.binding()).declaration()))!=null||scalarDeclaration(b.binding()))))complete=false;
             State before=state.copy(),normal=State.unreachable();
             for(BindingRef candidate:candidates){
                 Object declaration=source.node(source.binding(candidate).declaration());
                 if(body(declaration)!=null){State branch=before.copy();result.addAll(invoke(declaration,arguments,branch,nested,active));normal.join(branch);}
-                else complete=false;
+                else if(scalarDeclaration(candidate)) {
+                    // A declared host call with only scalar inputs/results cannot
+                    // obtain a caller heap alias. Keep the call fact and exception
+                    // edge; this is a memory proof, not a determinism/effect proof.
+                    normal.join(before);mayThrow(normal,Set.of());
+                } else complete=false;
             }
             if(!complete){normal.join(before);mayThrow(normal,Set.of());unknown(call,UnknownKind.UNRESOLVED_CALL);arguments.forEach(a->escape(a,normal));escape(callee,normal);}
             state.replace(normal);
             return result;
+        }
+        private boolean scalarDeclaration(BindingRef binding) {
+            return source.node(source.binding(binding).declaration()) instanceof FunctionDeclaration function && (function.isExternal()||function.body()==null)
+                && binding.module().endsWith(".d.deal") && source.binding(binding).type() instanceof Type.Func signature
+                && signature.paramTypes().stream().allMatch(Analysis::scalarBoundary) && scalarBoundary(signature.returnType());
+        }
+        private static boolean scalarBoundary(Type type) {
+            if(type instanceof Type.Nullable nullable)return scalarBoundary(nullable.inner());
+            return type instanceof Type.Number || type instanceof Type.String || type instanceof Type.Boolean
+                || type instanceof Type.Null || type instanceof Type.Undefined || type instanceof Type.Void || type instanceof Type.Never;
         }
         Set<AccessPath> intrinsic(CallExpr call,deal.checker.IntrinsicOperation operation,List<Set<AccessPath>> arguments,State state,List<NodeRef<CallExpr>> context,Set<NodeRef<?>> active){
             IntrinsicMemory memory=memory(operation);
@@ -349,7 +364,14 @@ public final class EffectAnalysis {
                 }
                 return method.equals("pop")?dereference(elements,state):Set.of();
             }
-            if(id.equals("Object.keys")||id.equals("JSON.stringify")||id.equals("Object.hasOwn"))
+            if(id.equals("JSON.stringify")) {
+                // The runtime traverses arbitrary depth without invoking source hooks.
+                // A whole-root read conservatively includes every reachable descendant;
+                // there is no alias-bearing result, mutation or external escape.
+                arguments.forEach(reads::addAll);
+                return Set.of();
+            }
+            if(id.equals("Object.keys")||id.equals("Object.hasOwn"))
                 arguments.forEach(a->reads.addAll(step(a,new PathStep.Element(),call)));
             if(array&&Set.of("slice","concat","filter","toSorted","map").contains(method)||id.equals("Array.from")||id.equals("Object.keys")||id.equals("JSON.parse")) {
                 Set<AccessPath> fresh=allocation(call,context),items=new LinkedHashSet<>();
@@ -371,17 +393,16 @@ public final class EffectAnalysis {
                 Set<AccessPath> items=dereference(elements,state);callback(call,arguments.get(0),List.of(items,Set.of(),receiver),state,context,active);
                 return method.equals("find")?items:Set.of();
             }
-            if(memory==IntrinsicMemory.RECURSIVE)unknown(call,UnknownKind.UNSUPPORTED);
             // Every non-scalar operation must be accounted for above.
-            if(memory!=IntrinsicMemory.READ&&memory!=IntrinsicMemory.RECURSIVE)unknown(call,UnknownKind.UNSUPPORTED);
+            if(memory!=IntrinsicMemory.READ)unknown(call,UnknownKind.UNSUPPORTED);
             return Set.of();
         }
-        private enum IntrinsicMemory { SCALAR, SPLIT, READ, MUTATE, COPY, CALLBACK, RECURSIVE, OPAQUE }
+        private enum IntrinsicMemory { SCALAR, SPLIT, READ, MUTATE, COPY, CALLBACK, OPAQUE }
         private static IntrinsicMemory memory(deal.checker.IntrinsicOperation operation){
             // No default: each new checker-selected operation requires an effect decision.
             return switch(operation){
                 case CONSOLE_LOG, CONSOLE_ERROR -> IntrinsicMemory.OPAQUE;
-                case JSON_STRINGIFY -> IntrinsicMemory.RECURSIVE;
+                case JSON_STRINGIFY -> IntrinsicMemory.READ;
                 case MATH_FLOOR, MATH_CEIL, MATH_SQRT, MATH_ABS, MATH_MIN, MATH_MAX, MATH_POW, MATH_ROUND,
                     NUMBER_IS_FINITE, NUMBER_IS_NAN, DATE_NOW, ARRAY_IS_ARRAY,
                     STRING_CONVERT, NUMBER_CONVERT, NUMBER_TO_FIXED,
