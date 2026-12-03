@@ -4,6 +4,8 @@ Test observable contracts independently across frontend, validation, Oracle and
 production artifacts. Compilation is not execution. Source API tests cover complete
 module closures through inspect/print/transform/recheck and production execution;
 reuse tests assert transitive invalidation and unchanged-importer binding preservation.
+Effect tests pair borrowed mutations across abrupt completions with fresh-storage positives
+and execute the same cases across backends; include loop updates, nested catches and callees.
 Record scaling observations without elapsed-time acceptance thresholds. Keep regression details in
 executable tests rather than policy inventories.
 

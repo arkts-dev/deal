@@ -72,6 +72,7 @@ TEST_MAINS=(
   'fg|=== Running Parser Tests ===|java -ea -cp build deal.test.ParserTest'
   'fg|=== Running Checker Tests ===|java -ea -cp build deal.test.CheckerTest'
   'fg|=== Running Compiler Source API Tests ===|java -ea -cp build deal.test.CompilerSourceApiTest'
+  'fg|=== Running Effect Completion Flow Tests ===|java -ea -cp build deal.test.EffectControlFlowTest'
   'fg|=== Running Amend Workspace Tests ===|java -ea -cp build deal.test.AmendWorkspaceTest'
   'fg|=== Running Repair Workspace Tests ===|java -ea -cp build deal.test.RepairWorkspaceTest'
   'fg|=== Running IR Dumper Tests ===|java -ea -cp build deal.test.IrDumperTest'
