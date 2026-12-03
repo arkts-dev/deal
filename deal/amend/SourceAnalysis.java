@@ -232,7 +232,7 @@ public final class SourceAnalysis {
         String target(String spec, String importer) {
             if (sources.containsKey(spec)) return spec;
             String resolved = Path.of(importer).resolveSibling(spec).normalize().toString().replace('\\','/');
-            for (String candidate : List.of(resolved,resolved+".deal",resolved+".d.deal",spec+".deal",spec+".d.deal"))
+            for (String candidate : List.of(resolved,resolved+".deal",resolved+"/index.deal",resolved+".d.deal",resolved+"/index.d.deal",spec+".deal",spec+"/index.deal",spec+".d.deal",spec+"/index.d.deal"))
                 if (sources.containsKey(candidate)) return candidate;
             return null;
         }

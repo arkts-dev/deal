@@ -3,7 +3,7 @@
 Test observable contracts independently across frontend, validation, Oracle and
 production artifacts. Compilation is not execution. Source API tests cover complete
 module closures through inspect/print/transform/recheck and production execution;
-reuse tests assert transitive invalidation and unchanged-importer binding preservation.
+reuse tests assert transitive invalidation and unchanged-importer binding preservation. Supplied directory imports retain checked member declarations and file-before-index precedence.
 Effect tests pair borrowed mutations across abrupt completions with fresh-storage positives
 and execute the same cases across backends; include loop updates, nested catches and callees.
 Source API memory tests retain scalar-only external call facts/exception edges, conservative reference-bearing external calls, and JSON.stringify whole-root reads without mutations/escapes.

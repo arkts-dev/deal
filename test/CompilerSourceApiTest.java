@@ -23,8 +23,21 @@ public final class CompilerSourceApiTest {
     @SuppressWarnings("unchecked") static <N>NodeRef<N> node(SourceSnapshot s,Class<N> cls){return (NodeRef<N>)s.nodes().keySet().stream().filter(r->cls.isInstance(s.node(r))).findFirst().orElseThrow();}
     static void accepted(TransformResult r){require(r.accepted(),r.diagnostics());}
     public static void main(String[] args) throws Exception {
-        basic();rename();fragments();assembly();printer();modules();importedNominals();selectedOperations();geometry();closureReuse();closureScaling();productionFrontendParity();invalidClosures();effects();clockEffects();scalarHostEffects();splicing();callbacks();rebindings();visibility();replacementForms();dependencySnapshots();unicodeOrigins();qualifiersAndEffects();adversarialEdits();effectOperations();uninitializedEffects();parenthesizedPrinter();cStyleLoops();printerCorpus();runtime();
+        suppliedDirectoryImports();basic();rename();fragments();assembly();printer();modules();importedNominals();selectedOperations();geometry();closureReuse();closureScaling();productionFrontendParity();invalidClosures();effects();clockEffects();scalarHostEffects();splicing();callbacks();rebindings();visibility();replacementForms();dependencySnapshots();unicodeOrigins();qualifiersAndEffects();adversarialEdits();effectOperations();uninitializedEffects();parenthesizedPrinter();cStyleLoops();printerCorpus();runtime();
         System.out.println("CompilerSourceApiTest: "+checks+" checks passed");
+    }
+    private static void suppliedDirectoryImports(){
+        for(String suffix:List.of("/index.deal","/index.d.deal")) {
+            var sources=new LinkedHashMap<String,String>();
+            sources.put("src/main.deal","import * as p from \"./provider\"; class State { value: p.Value; } function get(s: State): number { return s.value.n; }");
+            sources.put("src/provider"+suffix,"export class Value { n: number; }");
+            var snapshot=check(sources);
+            require(snapshot.modules().get("src/main.deal").checks().symbolTable().resolve("p") instanceof Symbol.ModuleSymbol,"directory provider checked");
+            var field=snapshot.references().stream().filter(r->r.kind()==ReferenceKind.FIELD&&r.target().isPresent()).findFirst().orElseThrow();
+            require(snapshot.binding(field.target().orElseThrow())!=null,"directory member has checked declaration");
+            sources.put("src/provider.deal","export class Value { n: string; }");
+            require(SourceAnalysis.check(sources,NONE).diagnostics().stream().anyMatch(d->d.severity().equals("error")),"file candidate precedes directory candidate");
+        }
     }
     private static void cStyleLoops(){
         for(String header:List.of("let i = 0; i < 2; i++", "; ;", "i = 0; i < 2; i++")){
