@@ -137,6 +137,12 @@ interface CandidateValidator {
     List<StructuredDiagnostic> validate(String candidateSource,
         Inspection inspection, List<? extends Operation> operations);
 }
+// RepairDependencyGraph: mechanics only; callers discover dependencies/own repair policy.
+// Vertices/edges are valid list indexes; caller iteration order determines group numbering.
+static SccResult stronglyConnectedComponents(List<Set<Integer>> dependencies);
+static boolean groupDependsOn(int group, int target, List<Set<Integer>> dependencies);
+record SccResult(int[] groupByNode, List<Set<Integer>> groupDependencies) {}
+// Fresh mutable result belongs to caller. Reachability is reflexive/transitive.
 // CheckedProjectBuilder
 static CheckedProjectBuildResult build(CompilerInvocation invocation,
     ModuleId entryModule, List<ModuleFact> dependencyOrderedModules);

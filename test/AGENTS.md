@@ -31,6 +31,8 @@ executable tests rather than policy inventories.
 
 ## Assertions
 
+Shared repair graph tests compare SCCs and reachability against independent transitive closure, including cycles, disconnected vertices and deterministic numbering.
+
 Pin values, effects, identity, exact failure rules/details/origins/causes/frames
 and unchanged destinations on rejection. Native accounting credits only executed,
 verdict-checked facts and case-local registry-valid arm evidence. Test E6005

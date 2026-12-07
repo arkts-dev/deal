@@ -8,6 +8,7 @@ public final class RepairWorkspaceTest {
     private static final String MODULE = "app.deal";
     private static final String BASE = "export function main(): number { return 0; }\n";
     public static void main(String[] args) {
+        dependencyGraphMechanics();
         var baseline = AmendWorkspace.inspect(BASE, MODULE);
         compactRepairResponse(baseline);
         missingTypeHasExactGrant(baseline);
@@ -20,6 +21,37 @@ public final class RepairWorkspaceTest {
         slotRejectionsRetainObservedContracts(baseline);
         System.out.println("RepairWorkspaceTest: all tests passed");
     }
+    private static void dependencyGraphMechanics() {
+        var empty = RepairDependencyGraph.stronglyConnectedComponents(List.of());
+        check(empty.groupByNode().length == 0 && empty.groupDependencies().isEmpty(), "empty dependency graph");
+        // Exhaust every directed graph through three vertices, including self edges.
+        for (int size = 1; size <= 3; size++) {
+            for (int mask = 0; mask < (1 << (size * size)); mask++) {
+                List<Set<Integer>> edges = new ArrayList<>();
+                boolean[][] reachable = new boolean[size][size];
+                for (int from = 0; from < size; from++) {
+                    Set<Integer> targets = new LinkedHashSet<>();
+                    for (int to = 0; to < size; to++) {
+                        if ((mask & (1 << (from * size + to))) != 0) targets.add(to);
+                        reachable[from][to] = from == to || targets.contains(to);
+                    }
+                    edges.add(targets);
+                }
+                for (int via = 0; via < size; via++) for (int from = 0; from < size; from++) for (int to = 0; to < size; to++)
+                    reachable[from][to] |= reachable[from][via] && reachable[via][to];
+                var result = RepairDependencyGraph.stronglyConnectedComponents(edges);
+                var repeated = RepairDependencyGraph.stronglyConnectedComponents(edges);
+                check(Arrays.equals(result.groupByNode(), repeated.groupByNode()) && result.groupDependencies().equals(repeated.groupDependencies()), "deterministic graph ordering");
+                for (int from = 0; from < size; from++) for (int to = 0; to < size; to++) {
+                    int left = result.groupByNode()[from], right = result.groupByNode()[to];
+                    check((left == right) == (reachable[from][to] && reachable[to][from]), "SCC equals mutual reachability");
+                    check(RepairDependencyGraph.groupDependsOn(left, right, result.groupDependencies()) == reachable[from][to], "condensation retains reachability");
+                }
+            }
+        }
+        check(!RepairDependencyGraph.groupDependsOn(0, 3, List.of(Set.of(1, 2), Set.of(2), Set.of(1), Set.of())), "cyclic reachability terminates without unrelated target");
+    }
+
     private static void compactRepairResponse(Inspection baseline) {
         var inspection = AmendWorkspace.inspectChange(BASE, MODULE, AmendWorkspace.digest(BASE), List.of(baseline.moduleId()),
                 List.of(AmendWorkspace.ADD_DECLARATION));
