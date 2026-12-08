@@ -48,6 +48,22 @@ public final class EffectHeapLifecycleTest {
             CompilerSourceApiTest.require(!summary.writes().isEmpty(),test.name()+": assignment observed");
         }
     }
+    private static void liveCallbackInputs(){
+        for(String traversal:List.of(
+                "own.map((row: Box,index: number): number => { if(index === 0) { own[1]=borrowed; } row.n=9; return 0; });",
+                "Array.from(own,(row: Box,index: number): number => { if(index === 0) { own.push(borrowed); } row.n=9; return 0; });",
+                "own.some((row: Box,index: number): boolean => { if(index === 0) { own[1]=borrowed; } row.n=9; return false; });")) {
+            var source=CompilerSourceApiTest.check("class Box { n: number; } function probe(borrowed: Box): void { "
+                +"let own: Box[]=[{n:0},{n:1}]; "+traversal+" }");
+            var root=CompilerSourceApiTest.binding(source,"probe");
+            var summary=EffectAnalysis.summarize(source,Set.of(root)).get(root);
+            CompilerSourceApiTest.require(summary.unknowns().isEmpty(),summary.unknowns());
+            CompilerSourceApiTest.require(summary.writes().contains(new AccessPath(
+                new HeapRoot.Binding(CompilerSourceApiTest.binding(source,"borrowed")),
+                List.of(new PathStep.Field(CompilerSourceApiTest.binding(source,"n"))))),
+                "traversal reloads future-element origins: "+traversal+" "+summary);
+        }
+    }
     private static void closureEnvironments(){
         for(String implementation:List.of(
                 "function make(x: Box): () => Box { return (): Box => x; }",
@@ -72,5 +88,5 @@ public final class EffectHeapLifecycleTest {
             List.of(new PathStep.Field(CompilerSourceApiTest.binding(source,"n"))))),
             "capture observes later binding assignments");
     }
-    public static void main(String[] args){run();closureEnvironments();System.out.println("EffectHeapLifecycleTest: all cases passed");}
+    public static void main(String[] args){run();closureEnvironments();liveCallbackInputs();System.out.println("EffectHeapLifecycleTest: all cases passed");}
 }

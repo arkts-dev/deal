@@ -485,14 +485,23 @@ public final class EffectAnalysis {
                 int callback=method.equals("map")||method.equals("filter")||method.equals("toSorted")?0:id.equals("Array.from")?1:-1;
                 if(id.equals("Array.from")&&!arguments.isEmpty()){Set<AccessPath> slots=step(arguments.get(0),new PathStep.Element(),call);reads.addAll(slots);items.addAll(dereference(slots,state));}
                 if(callback>=0&&callback<arguments.size()) {
-                    Set<AccessPath> mapped=callback(call,arguments.get(callback),method.equals("toSorted")?List.of(items,items):List.of(items,Set.of(),receiver),state,context,active);
+                    // toSorted sorts a copied sequence; other traversals read each
+                    // unvisited element from the evolving source heap (including
+                    // Array.from's live appends). Never freeze mapper inputs.
+                    Set<AccessPath> copied=Set.copyOf(items);
+                    Set<AccessPath> traversal=id.equals("Array.from")?step(arguments.get(0),new PathStep.Element(),call):elements;
+                    Set<AccessPath> mapped=callback(call,arguments.get(callback),()->method.equals("toSorted")
+                        ?List.of(copied,copied):id.equals("Array.from")
+                        ?List.of(dereference(traversal,state),Set.of())
+                        :List.of(dereference(traversal,state),Set.of(),receiver),state,context,active);
                     if(method.equals("map")||id.equals("Array.from"))items=mapped;
+                    else if(method.equals("filter"))items.addAll(dereference(elements,state));
                 }
                 for(AccessPath slot:step(fresh,new PathStep.Element(),call)){state.heap.put(slot,new LinkedHashSet<>(items));alias(call,slot,items);}return fresh;
             }
             if(array&&Set.of("forEach","some","every","find","findIndex").contains(method)&&!arguments.isEmpty()) {
-                Set<AccessPath> items=dereference(elements,state);callback(call,arguments.get(0),List.of(items,Set.of(),receiver),state,context,active);
-                return method.equals("find")?items:Set.of();
+                callback(call,arguments.get(0),()->List.of(dereference(elements,state),Set.of(),receiver),state,context,active);
+                return method.equals("find")?dereference(elements,state):Set.of();
             }
             // Every non-scalar operation must be accounted for above.
             if(memory!=IntrinsicMemory.READ)unknown(call,UnknownKind.UNSUPPORTED);
@@ -548,7 +557,7 @@ public final class EffectAnalysis {
             }while(changed);
             escape(reachable);
         }
-        Set<AccessPath> callback(Object at,Set<AccessPath> paths,List<Set<AccessPath>> arguments,State state,List<NodeRef<CallExpr>> context,Set<NodeRef<?>> active){
+        Set<AccessPath> callback(Object at,Set<AccessPath> paths,java.util.function.Supplier<List<Set<AccessPath>>> inputs,State state,List<NodeRef<CallExpr>> context,Set<NodeRef<?>> active){
             var out=new LinkedHashSet<AccessPath>();boolean complete=!paths.isEmpty();
             for(AccessPath path:paths) {
                 if(path.root() instanceof HeapRoot.Binding b&&path.steps().isEmpty()) {
@@ -557,7 +566,7 @@ public final class EffectAnalysis {
                         boolean stable=false;
                         for(int iteration=0;iteration<LOOP_LIMIT;iteration++){
                             State prior=state.copy(),invocation=state.copy();
-                            out.addAll(invoke(declaration,arguments,invocation,context,active));state.join(invocation);
+                            out.addAll(invoke(declaration,inputs.get(),invocation,context,active));state.join(invocation);
                             if(state.equals(prior)){stable=true;break;}
                         }
                         if(!stable)unknown(at,UnknownKind.ANALYSIS_LIMIT);
@@ -565,7 +574,7 @@ public final class EffectAnalysis {
                     }
                 }complete=false;
             }
-            if(!complete){mayThrow(state,Set.of());unknown(at,UnknownKind.UNRESOLVED_CALL);arguments.forEach(a->escape(a,state));}return out;
+            if(!complete){mayThrow(state,Set.of());unknown(at,UnknownKind.UNRESOLVED_CALL);inputs.get().forEach(a->escape(a,state));}return out;
         }
     }
 }
