@@ -132,7 +132,7 @@ public final class CanonicalTypeText {
                 String element = render(array.elementType(), context);
                 yield (array.readonly() ? "readonly " : "") + wrapInArrayPosition(element,
                     isFunctionForm(array.elementType()) || array.elementType() instanceof ArrayType a && a.readonly(),
-                    isNullableForm(array.elementType()));
+                    isNullableForm(array.elementType()) && !element.equals(render(Type.Unknown.INSTANCE)));
             }
             case NullableType nullable -> renderNullish(nullable, context);
             case FunctionType func -> renderFunctionForm(
@@ -210,6 +210,7 @@ public final class CanonicalTypeText {
             base = member.innerType();
         }
         if (base instanceof NamedType named) {
+            if (named.name().equals("unknown")) return render(Type.Unknown.INSTANCE);
             if (named.name().equals("null")) {
                 if (admitsNull) throw new Defect("Duplicate null member in nullish annotation");
                 return "null | undefined";

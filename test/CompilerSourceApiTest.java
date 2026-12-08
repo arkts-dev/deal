@@ -166,7 +166,17 @@ public final class CompilerSourceApiTest {
         require(result.writes().stream().anyMatch(p->p.steps().contains(new PathStep.Field(binding(alias,"n")))),"function alias substitution");
         require(result.unknowns().isEmpty(),"known alias target");
     }
+    private static void canonicalNullishAnnotations(){
+        var source=check("function f(x: unknown | null, y: (unknown | undefined)[]): void {} ");
+        var context=new deal.semantic.CanonicalTypeText.Context(new deal.semantic.ir.ModuleId("main.deal"),Set.of(),Map.of());
+        var function=(FunctionDeclaration)source.node(source.binding(binding(source,"f")).declaration());
+        var signature=(Type.Func)source.binding(binding(source,"f")).type();
+        for(int i=0;i<function.params().size();i++)require(
+            deal.semantic.CanonicalTypeText.render(function.params().get(i).type(),context).equals(
+                deal.semantic.CanonicalTypeText.render(signature.paramTypes().get(i))),"canonical nullish absorption agrees across representations");
+    }
     private static void diagnosticSnapshots(){
+        canonicalNullishAnnotations();
         var base=check("function f(): number { return 1; }");
         var donor=check("function g(): string { return \"bad\"; }");
         var rejected=SourceTransform.apply(base,List.of(new SourceEdit.Expression(node(base,ExpressionNode.class),
