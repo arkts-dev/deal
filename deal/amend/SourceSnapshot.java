@@ -16,5 +16,7 @@ public interface SourceSnapshot {
     Type type(NodeRef<ExpressionNode> expression);
     List<CompilerDiagnostic> diagnostics();
     List<Reference> references();
+    /** Checked validity, independent of dispatch completeness. */
+    boolean valid(NodeRef<?> node);
     CallTarget resolvedCall(NodeRef<CallExpr> call);
 }

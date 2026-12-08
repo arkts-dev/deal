@@ -23,6 +23,7 @@ final class Snapshot implements SourceSnapshot {
     final Map<String,NavigableMap<Integer,deal.lexer.Token>> tokenPositions=new HashMap<>();
     final Map<NodeRef<?>,BindingRef> targets = new LinkedHashMap<>();
     final Map<NodeRef<CallExpr>,CallTarget> calls = new LinkedHashMap<>();
+    final Set<NodeRef<?>> invalid = new HashSet<>();
     final List<Reference> references = new ArrayList<>();
     final Map<BindingRef,List<Reference>> bindingReferences = new HashMap<>();
     final List<CompilerDiagnostic> diagnostics;
@@ -128,6 +129,7 @@ final class Snapshot implements SourceSnapshot {
         references.forEach(reference->reference.target().ifPresent(binding->
             bindingReferences.computeIfAbsent(binding,k->new ArrayList<>()).add(reference)));
         modules.forEach((module,m)->moduleNodes.get(module).forEach(n->{if(n instanceof CallExpr call) calls.put(ref(call),callTarget(call));}));
+        propagateValidity();
         for(String module:modules.keySet()) {
             if(reused.contains(module)) {
                 tokens.put(module,previous.tokens(module));
@@ -140,6 +142,39 @@ final class Snapshot implements SourceSnapshot {
         }
         engine.external.sealed=true;
     }
+    private void propagateValidity() {
+        var dependents=new HashMap<NodeRef<?>,Set<NodeRef<?>>>();
+        var nominal=new HashMap<deal.identity.CanonicalClassIdentity,NodeRef<?>>();
+        bindings.values().forEach(b->{if(b.type() instanceof Type.Class c && node(b.declaration()) instanceof ClassDeclaration)
+            nominal.put(c.identity(),b.declaration());});
+        syntax.forEach((ref,node)->{
+            var checked=modules.get(ref.module()).checks();
+            var parsed=engine.parsed.get(ref.module());
+            if(checked.selections().invalid().contains(node)||engine.invalidShape.contains(node)
+                ||!parsed.lex().diagnostics().isEmpty()||!parsed.parse().diagnostics().isEmpty()) invalid.add(ref);
+            for(Object child:SourceSyntax.children(node))dependency(dependents,ref,ref(child));
+            if(node instanceof ExpressionNode e)typeValidity(checked.typeMap().get(e),ref,nominal,dependents);
+            if(node instanceof TypeNode t)typeValidity(checked.selections().annotations().get(t),ref,nominal,dependents);
+        });
+        bindings.values().forEach(b->{if(!(node(b.declaration()) instanceof ImportDeclaration))typeValidity(b.type(),b.declaration(),nominal,dependents);});
+        references.forEach(r->r.target().ifPresent(b->dependency(dependents,r.occurrence(),bindings.get(b).declaration())));
+        calls.forEach((call,target)->target.candidates().forEach(b->dependency(dependents,call,bindings.get(b).declaration())));
+        var pending=new ArrayDeque<>(invalid);
+        while(!pending.isEmpty())for(var consumer:dependents.getOrDefault(pending.removeFirst(),Set.of()))
+            if(invalid.add(consumer))pending.addLast(consumer);
+    }
+    private static void dependency(Map<NodeRef<?>,Set<NodeRef<?>>> dependents,NodeRef<?> consumer,NodeRef<?> producer){
+        if(producer!=null&&!producer.equals(consumer))dependents.computeIfAbsent(producer,k->new HashSet<>()).add(consumer);
+    }
+    private void typeValidity(Type type,NodeRef<?> owner,Map<deal.identity.CanonicalClassIdentity,NodeRef<?>> nominal,
+            Map<NodeRef<?>,Set<NodeRef<?>>> dependents){
+        if(type==Type.Error.INSTANCE)invalid.add(owner);
+        else if(type instanceof Type.Class c)dependency(dependents,owner,nominal.get(c.identity()));
+        else if(type instanceof Type.Array a)typeValidity(a.element(),owner,nominal,dependents);
+        else if(type instanceof Type.Nullable n)typeValidity(n.inner(),owner,nominal,dependents);
+        else if(type instanceof Type.Func f){f.paramTypes().forEach(t->typeValidity(t,owner,nominal,dependents));typeValidity(f.returnType(),owner,nominal,dependents);}
+    }
+    @Override public boolean valid(NodeRef<?> ref){validate(ref);return !invalid.contains(ref);}
     private BindingRef rebase(Snapshot previous,BindingRef old) {
         Object declaration=previous.syntax.get(previous.bindings.get(old).declaration());
         BindingRef result=declarations.get(declaration);
@@ -337,7 +372,7 @@ final class Snapshot implements SourceSnapshot {
             return new CallTarget(Dispatch.DYNAMIC,Set.of(callee),Optional.empty(),false);
         }
         IntrinsicOperation operation=module(call).checks().selections().intrinsics().get(call);
-        if(operation!=null && typeOf(call)!=Type.Error.INSTANCE)
+        if(operation!=null)
             return new CallTarget(Dispatch.INTRINSIC,Set.of(),Optional.of(operation.id()),true);
         return unresolved();
     }

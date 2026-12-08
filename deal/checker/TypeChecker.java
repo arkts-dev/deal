@@ -248,7 +248,8 @@ public final class TypeChecker {
             Map.copyOf(checker.declaredReadTypes),
             Map.copyOf(checker.resolvedBindings),
             new CheckedSelections(checker.selectedIntrinsics, checker.selectedMembers,
-                nameResolver.selectedTypes, nameResolver.selectedNamespaces, nameResolver.selectedAnnotations, checker.selectedCallees, nameResolver.selectedDeclarations)
+                nameResolver.selectedTypes, nameResolver.selectedNamespaces, nameResolver.selectedAnnotations,
+                checker.selectedCallees, nameResolver.selectedDeclarations, nameResolver.invalid)
         );
     }
 
@@ -290,6 +291,19 @@ public final class TypeChecker {
     }
 
     private void walkStatement(StatementNode stmt) {
+        int before=diagnostics.size();
+        walkStatementCore(stmt);
+        markInvalid(stmt,before);
+    }
+
+    private void markInvalid(Object owner, int before) {
+        for(int i=before;i<diagnostics.size();i++)if(diagnostics.get(i).severity().equals("error")) {
+            nameResolver.invalid.add(owner);
+            break;
+        }
+    }
+
+    private void walkStatementCore(StatementNode stmt) {
         // Exiting a block discards only its declarations' identity-owned facts.
         boolean blockScope = stmt instanceof Block;
 
@@ -1634,6 +1648,14 @@ public final class TypeChecker {
     }
 
     private Type checkExpression(ExpressionNode expr) {
+        int before=diagnostics.size();
+        Type result=checkExpressionCore(expr);
+        if(result==Type.Error.INSTANCE)nameResolver.invalid.add(expr);
+        markInvalid(expr,before);
+        return result;
+    }
+
+    private Type checkExpressionCore(ExpressionNode expr) {
         // Only a read position's own outermost expression is direct: the
         // marker is consumed here, so every expression this check descends
         // into — an array literal element, a class-literal field value, a

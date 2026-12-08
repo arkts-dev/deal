@@ -54,13 +54,23 @@ public final class EffectHeapLifecycleTest {
         for(Map<String,String> sources:List.of(
             Map.of("host.d.deal","export function h(x: number,x: number): number;",
                 "main.deal","import * as host from \"host\"; function probe(): number { return host.h(1,2); } function clean(): number { return 1; }"),
-            Map.of("main.deal","class Box { n: Missing; } function probe(value: Box): void {} function clean(): number { return 1; }"))) {
+            Map.of("main.deal","class Box { n: Missing; } function probe(value: Box): void {} function clean(): number { return 1; }"),
+            Map.of("host.d.deal","export class Box { n: Missing; } export function h(): Box;",
+                "main.deal","import * as host from \"host\"; function probe(): void { host.h(); } function clean(): number { return 1; }"),
+            Map.of("main.deal","function h(): number; function probe(): number { return h(); } function clean(): number { return 1; }"),
+            Map.of("main.deal","function h(): number { return \"bad\"; } function probe(): number { return h(); } function clean(): number { return 1; }"))) {
             var source=SourceAnalysis.check(sources,new StubModuleResolver());
             CompilerSourceApiTest.require(!source.diagnostics().isEmpty(),"invalid fixture diagnosed");
             var root=CompilerSourceApiTest.binding(source,"probe");
             CompilerSourceApiTest.require(EffectAnalysis.summarize(source,Set.of(root)).get(root).unknowns().stream()
                 .anyMatch(u->u.kind()==UnknownKind.UNRESOLVED_TYPE),"consumed invalid fact grants no proof");
+            CompilerSourceApiTest.require(!source.valid(source.binding(root).declaration()),"invalid root dependency propagated");
+            for(var ref:source.nodes().keySet())if(source.node(ref) instanceof deal.ast.CallExpr) {
+                @SuppressWarnings("unchecked") var call=(NodeRef<deal.ast.CallExpr>)ref;
+                CompilerSourceApiTest.require(source.resolvedCall(call).complete()&&!source.valid(call),"complete dispatch is not validity");
+            }
             var clean=CompilerSourceApiTest.binding(source,"clean");
+            CompilerSourceApiTest.require(source.valid(source.binding(clean).declaration()),"unrelated checked declaration valid");
             CompilerSourceApiTest.require(EffectAnalysis.summarize(source,Set.of(clean)).get(clean).unknowns().isEmpty(),
                 "unrelated valid function remains usable");
         }

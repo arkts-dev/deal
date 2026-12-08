@@ -105,7 +105,6 @@ public final class EffectAnalysis {
         final Set<HeapRoot> decoded=new LinkedHashSet<>();
         final Map<NodeRef<?>,Boolean> readOnly=new HashMap<>();
         final Map<BindingRef,ExternalMemory> externalMemory;
-        final Set<BindingRef> invalidBindings=new LinkedHashSet<>();
         int remaining=100_000;
         boolean admit(Object node){if(remaining-- > 0)return true;unknown(node,UnknownKind.ANALYSIS_LIMIT);return false;}
         void mayThrow(State state,Set<AccessPath> values){
@@ -115,35 +114,8 @@ public final class EffectAnalysis {
         }
         Analysis(Snapshot source,Map<BindingRef,ExternalMemory> externalMemory){
             this.source=source;this.externalMemory=externalMemory;
-            var dependencies=new LinkedHashMap<BindingRef,Set<BindingRef>>();
-            source.bindings.forEach((binding,fact)->{
-                Object declaration=source.node(fact.declaration());Span span=SourceSyntax.span(declaration);
-                var used=new LinkedHashSet<BindingRef>();dependencies.put(binding,used);
-                SourceSyntax.walk(declaration,node->{
-                    BindingRef target=source.target(node),local=source.declarations.get(node);
-                    if(target!=null)used.add(target);if(local!=null)used.add(local);
-                });
-                typeDependencies(fact.type(),used);
-                if(fact.type()==Type.Error.INSTANCE&&!(declaration instanceof ImportDeclaration)||source.engine.diagnostics.stream().anyMatch(d->
-                    d.severity().equals("error")&&d.file().equals(span.file())
-                    &&d.range().startScalarOffset()>=span.startScalarOffset()
-                    &&d.range().startScalarOffset()<span.endScalarOffset()))invalidBindings.add(binding);
-            });
-            boolean changed;
-            do { changed=false;
-                for(var entry:dependencies.entrySet())if(!invalidBindings.contains(entry.getKey())
-                    &&entry.getValue().stream().anyMatch(invalidBindings::contains))changed|=invalidBindings.add(entry.getKey());
-            } while(changed);
         }
-        void typeDependencies(Type type,Set<BindingRef> used){
-            if(type instanceof Type.Array array)typeDependencies(array.element(),used);
-            else if(type instanceof Type.Nullable nullable)typeDependencies(nullable.inner(),used);
-            else if(type instanceof Type.Func function){function.paramTypes().forEach(t->typeDependencies(t,used));typeDependencies(function.returnType(),used);}
-            else if(type instanceof Type.Class cls)source.bindings.forEach((binding,fact)->{
-                if(source.node(fact.declaration()) instanceof ClassDeclaration&&fact.type() instanceof Type.Class declared
-                    &&declared.identity().equals(cls.identity()))used.add(binding);
-            });
-        }
+        boolean invalid(Object node){return !source.valid(source.ref(node));}
         EffectSummary result(){return new EffectSummary(reads,writes,calls,escapes,returns,aliases,unknowns);}
         AccessPath binding(BindingRef binding){return new AccessPath(new HeapRoot.Binding(binding),List.of());}
         void unknown(Object n,UnknownKind kind){unknowns.add(new Unknown(source.ref(n),kind));}
@@ -175,7 +147,7 @@ public final class EffectAnalysis {
         Block body(Object n){return n instanceof FunctionDeclaration f?(f.isExternal()?null:f.body()):n instanceof FunctionExpr f?f.body():null;}
         Set<AccessPath> invoke(Object declaration,List<Set<AccessPath>> arguments,State state,List<NodeRef<CallExpr>> context,Set<NodeRef<?>> active){
             if(!admit(declaration))return Set.of();
-            if(invalidBindings.contains(source.declarations.get(declaration)))unknown(declaration,UnknownKind.UNRESOLVED_TYPE);
+            if(invalid(declaration))unknown(declaration,UnknownKind.UNRESOLVED_TYPE);
             Block body=body(declaration);
             if(declaration instanceof FunctionDeclaration function && function.isExternal())body=null;
             if(body==null){mayThrow(state,Set.of());unknown(declaration,UnknownKind.UNRESOLVED_CALL);arguments.forEach(this::escape);return Set.of();}
@@ -184,10 +156,6 @@ public final class EffectAnalysis {
                 arguments.forEach(values->reads.addAll(reachable(values,state)));mayThrow(state,Set.of());return Set.of();
             }
             if(context.size()>=CALL_LIMIT||!active.add(source.ref(declaration))){unknown(declaration,UnknownKind.ANALYSIS_LIMIT);arguments.forEach(this::escape);return Set.of();}
-            Span declarationSpan=SourceSyntax.span(declaration);
-            if(source.engine.diagnostics.stream().anyMatch(d->d.severity().equals("error")&&d.file().equals(declarationSpan.file())
-                &&d.range().startScalarOffset()>=declarationSpan.startScalarOffset()&&d.range().startScalarOffset()<declarationSpan.endScalarOffset()))
-                unknown(declaration,UnknownKind.UNRESOLVED_TYPE);
             List<Parameter> params=parameters(declaration);
             for(int i=0;i<params.size();i++) {
                 BindingRef b=source.declarations.get(params.get(i));
@@ -292,7 +260,7 @@ public final class EffectAnalysis {
         Set<AccessPath> expression(ExpressionNode node,State state,List<NodeRef<CallExpr>> context,Set<NodeRef<?>> active){
             if(!admit(node))return Set.of();
             if(!state.reachable)return Set.of();
-            if(source.typeOf(node)==Type.Error.INSTANCE)unknown(node,UnknownKind.UNRESOLVED_TYPE);
+            if(invalid(node))unknown(node,UnknownKind.UNRESOLVED_TYPE);
             // Lowering admits narrowed reads at their use site. A captured write
             // can invalidate the refinement without invalidating the checked AST.
             if(source.module(node).checks().narrowedReads().contains(node)
@@ -394,7 +362,7 @@ public final class EffectAnalysis {
             State before=state.copy(),normal=State.unreachable();
             for(BindingRef candidate:candidates){
                 Object declaration=source.node(source.binding(candidate).declaration());
-                if(invalidBindings.contains(candidate))unknown(call,UnknownKind.UNRESOLVED_TYPE);
+                if(invalid(declaration))unknown(call,UnknownKind.UNRESOLVED_TYPE);
                 if(body(declaration)!=null){State branch=before.copy();result.addAll(invoke(declaration,arguments,branch,nested,active));normal.join(branch);}
                 else if(externalMemory.containsKey(candidate)) {
                     normal.join(before);
@@ -420,7 +388,7 @@ public final class EffectAnalysis {
             return readOnly.computeIfAbsent(ref,key->readOnlyScalar(declaration,new HashSet<>()));
         }
         private boolean readOnlyScalar(Object declaration,Set<NodeRef<?>> visiting) {
-            if(invalidBindings.contains(source.declarations.get(declaration)))return false;
+            if(invalid(declaration))return false;
             if(!visiting.add(source.ref(declaration)))return true;
             if(visiting.size()>CALL_LIMIT)return false;
             if(!(source.binding(source.declarations.get(declaration)).type() instanceof Type.Func signature)

@@ -150,15 +150,24 @@ public final class ExportExtractor {
     }
 
     static List<CompilerDiagnostic> validateDeclarations(ProgramNode program, boolean declaration) {
+        return validateDeclarations(program, declaration, null);
+    }
+
+    static List<CompilerDiagnostic> validateDeclarations(ProgramNode program, boolean declaration, Set<Object> invalid) {
         if (!declaration) return List.of();
         var result = new ArrayList<CompilerDiagnostic>();
         for (StatementNode stmt : program.statements()) {
-            if (!isAllowedDeclarationFileStmt(stmt)) result.add(CompilerDiagnostic.error(DiagnosticCode.E7001,
-                "Declaration files may only contain export declarations and class declarations", stmt.span()));
+            if (!isAllowedDeclarationFileStmt(stmt)) {
+                if (invalid != null) invalid.add(stmt);
+                result.add(CompilerDiagnostic.error(DiagnosticCode.E7001,
+                    "Declaration files may only contain export declarations and class declarations", stmt.span()));
+            }
             if (stmt instanceof ExportDeclaration exp && exp.declaration() instanceof FunctionDeclaration fd
-                    && fd.body() != null && !fd.body().statements().isEmpty())
+                    && fd.body() != null && !fd.body().statements().isEmpty()) {
+                if (invalid != null) invalid.add(fd);
                 result.add(CompilerDiagnostic.error(DiagnosticCode.E7001,
                     "Exported function '" + fd.name() + "' in declaration file must not have a body", fd.span()));
+            }
         }
         return List.copyOf(result);
     }

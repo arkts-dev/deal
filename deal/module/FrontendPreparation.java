@@ -14,7 +14,7 @@ import java.util.function.Function;
 public final class FrontendPreparation {
     private FrontendPreparation() {}
 
-    public record Parsed(LexResult lex, ParseResult parse, List<CompilerDiagnostic> shape) {}
+    public record Parsed(LexResult lex, ParseResult parse, List<CompilerDiagnostic> shape, Set<Object> invalidShape) {}
     public record Resolved(NameResolver names, SymbolTable symbols, Map<String,Type> exports) {}
     public record Graph(List<String> order, List<CompilerDiagnostic> diagnostics) {}
 
@@ -56,7 +56,8 @@ public final class FrontendPreparation {
     public static Parsed parse(String source, String file, boolean declaration) {
         LexResult lex = new Lexer(source, file).tokenize();
         ParseResult parse = new Parser(lex.tokens(), file).parse();
-        return new Parsed(lex, parse, ModuleShapeValidator.validate(parse.program(), file, declaration));
+        var shape = ModuleShapeValidator.inspect(parse.program(), declaration);
+        return new Parsed(lex, parse, shape.diagnostics(), shape.invalid());
     }
 
     /** Existing isolated-source identity convention, shared with direct checker callers. */
@@ -96,6 +97,10 @@ public final class FrontendPreparation {
 
     public static List<CompilerDiagnostic> declarations(ProgramNode ast, boolean declaration) {
         return ExportExtractor.validateDeclarations(ast, declaration);
+    }
+
+    public static List<CompilerDiagnostic> declarations(ProgramNode ast, boolean declaration, Set<Object> invalid) {
+        return ExportExtractor.validateDeclarations(ast, declaration, invalid);
     }
 
     public static CheckResult check(String module, ProgramNode ast, Resolved resolved) {

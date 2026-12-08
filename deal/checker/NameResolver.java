@@ -274,6 +274,12 @@ public final class NameResolver {
     }
 
     private void processImport(ImportDeclaration imp) {
+        int before=diagnostics.size();
+        resolveImport(imp);
+        markInvalid(imp,before);
+    }
+
+    private void resolveImport(ImportDeclaration imp) {
         String alias = imp.alias();
         String path = imp.modulePath();
 
@@ -329,6 +335,12 @@ public final class NameResolver {
     }
 
     private void hoistClass(ClassDeclaration cd) {
+        int before=diagnostics.size();
+        declareClass(cd);
+        markInvalid(cd,before);
+    }
+
+    private void declareClass(ClassDeclaration cd) {
         String name = cd.name();
 
         // Check for $ in class name (E2008)
@@ -381,6 +393,12 @@ public final class NameResolver {
     }
 
     private void hoistFunction(FunctionDeclaration fd) {
+        int before=diagnostics.size();
+        declareFunction(fd);
+        markInvalid(fd,before);
+    }
+
+    private void declareFunction(FunctionDeclaration fd) {
         String name = fd.name();
 
         // Declaration files obey the same user-identifier rules as source modules.
@@ -468,6 +486,12 @@ public final class NameResolver {
     }
 
     private void walkStatement(StatementNode stmt) {
+        int before=diagnostics.size();
+        resolveStatement(stmt);
+        markInvalid(stmt,before);
+    }
+
+    private void resolveStatement(StatementNode stmt) {
         switch (stmt) {
             case VariableDeclaration vd -> walkVarDecl(vd);
             case FunctionDeclaration fd  -> walkFuncDecl(fd);
@@ -503,6 +527,13 @@ public final class NameResolver {
      * and visible during Pass 2.
      */
     private void walkExpression(ExpressionNode expr) {
+        if(expr==null)return;
+        int before=diagnostics.size();
+        resolveExpression(expr);
+        markInvalid(expr,before);
+    }
+
+    private void resolveExpression(ExpressionNode expr) {
         if (expr == null) return;
         switch (expr) {
             case OptionalGuardExpr guard -> walkExpression(guard.value());
@@ -927,6 +958,15 @@ public final class NameResolver {
         return resolveTypeNode(tn);
     }
 
+    final Set<Object> invalid = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    private void markInvalid(Object owner, int before) {
+        for(int i=before;i<diagnostics.size();i++)if(diagnostics.get(i).severity().equals("error")) {
+            invalid.add(owner);
+            break;
+        }
+    }
+
     final Map<Object,Symbol> selectedDeclarations = new IdentityHashMap<>();
     final Map<TypeNode,Type> selectedAnnotations = new IdentityHashMap<>();
     final Map<TypeNode,Symbol> selectedTypes = new IdentityHashMap<>();
@@ -934,6 +974,7 @@ public final class NameResolver {
 
     public Type resolveTypeNode(TypeNode tn) {
         if (tn == null) return Type.Error.INSTANCE; // Contextual expression parameter; resolved by the checker.
+        int before=diagnostics.size();
         Type resolved = switch (tn) {
             case NamedType nt -> {
                 if (nt.name().equals("void") || nt.name().equals("never")) {
@@ -979,6 +1020,8 @@ public final class NameResolver {
                 yield new Type.Func(paramTypes, ret, ft.isAsync());
             }
         };
+        if(resolved==Type.Error.INSTANCE)invalid.add(tn);
+        markInvalid(tn,before);
         selectedAnnotations.put(tn,resolved);
         return resolved;
     }

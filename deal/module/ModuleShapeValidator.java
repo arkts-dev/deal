@@ -7,8 +7,7 @@ import deal.ast.*;
 import deal.diagnostics.CompilerDiagnostic;
 import deal.diagnostics.DiagnosticCode;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
 
 /**
  * Post-parse module shape validation (DEAL v1.2 module/top-level semantics).
@@ -48,13 +47,28 @@ public final class ModuleShapeValidator {
      */
     public static List<CompilerDiagnostic> validate(ProgramNode program, String file,
                                             boolean isDeclarationFile) {
-        List<CompilerDiagnostic> diagnostics = new ArrayList<>();
+        return inspect(program, isDeclarationFile).diagnostics();
+    }
+
+    record Validation(List<CompilerDiagnostic> diagnostics, Set<Object> invalid) {}
+
+    private static final class Checks {
+        final List<CompilerDiagnostic> diagnostics = new ArrayList<>();
+        final Set<Object> invalid = Collections.newSetFromMap(new IdentityHashMap<>());
+        void add(Object owner, CompilerDiagnostic diagnostic) {
+            invalid.add(owner);
+            diagnostics.add(diagnostic);
+        }
+    }
+
+    static Validation inspect(ProgramNode program, boolean isDeclarationFile) {
+        var diagnostics = new Checks();
 
         boolean seenNonImportTopLevel = false;
         for (StatementNode stmt : program.statements()) {
             if (stmt instanceof ImportDeclaration imp) {
                 if (seenNonImportTopLevel) {
-                    diagnostics.add(CompilerDiagnostic.error(DiagnosticCode.E1048,
+                    diagnostics.add(imp, CompilerDiagnostic.error(DiagnosticCode.E1048,
                         "Import declaration must precede all other top-level declarations",
                         imp.span()));
                 }
@@ -70,7 +84,7 @@ public final class ModuleShapeValidator {
             } else if (!isDeclarationFile) {
                 // Everything else (let, if, while, return, expression
                 // statements, ...) is not a module top-level declaration.
-                diagnostics.add(CompilerDiagnostic.error(DiagnosticCode.E1049,
+                diagnostics.add(stmt, CompilerDiagnostic.error(DiagnosticCode.E1049,
                     "Only imports, functions, classes, and exports are allowed at module top level",
                     stmt.span()));
             }
@@ -78,7 +92,7 @@ public final class ModuleShapeValidator {
             // the top-level statement itself is never a nested context.
             checkTopLevelBody(stmt, diagnostics, isDeclarationFile);
         }
-        return diagnostics;
+        return new Validation(List.copyOf(diagnostics.diagnostics), Collections.unmodifiableSet(diagnostics.invalid));
     }
 
     private static boolean isTopLevelDeclaration(StatementNode stmt) {
@@ -88,7 +102,7 @@ public final class ModuleShapeValidator {
     }
 
     private static void checkExportedBody(ExportDeclaration exp,
-                                          List<CompilerDiagnostic> diagnostics) {
+                                          Checks diagnostics) {
         StatementNode decl = exp.declaration();
         if (decl instanceof FunctionDeclaration fd) {
             checkBody(fd, diagnostics);
@@ -100,9 +114,9 @@ public final class ModuleShapeValidator {
      * {@code .d.deal} declaration files (E1051), at any nesting depth.
      */
     private static void checkBody(FunctionDeclaration fd,
-                                  List<CompilerDiagnostic> diagnostics) {
+                                  Checks diagnostics) {
         if (fd.isExternal()) {
-            diagnostics.add(CompilerDiagnostic.error(DiagnosticCode.E1051,
+            diagnostics.add(fd, CompilerDiagnostic.error(DiagnosticCode.E1051,
                 "Function declaration '" + fd.name()
                     + "' must have a body in implementation files",
                 fd.span()));
@@ -115,7 +129,7 @@ public final class ModuleShapeValidator {
      * Structural class and import declarations have no executable contexts.
      */
     private static void checkTopLevelBody(StatementNode stmt,
-                                          List<CompilerDiagnostic> diagnostics,
+                                          Checks diagnostics,
                                           boolean isDeclarationFile) {
         switch (stmt) {
             case FunctionDeclaration fd ->
@@ -138,15 +152,15 @@ public final class ModuleShapeValidator {
      * implementation file are rejected with E1051.
      */
     private static void checkNested(StatementNode stmt,
-                                    List<CompilerDiagnostic> diagnostics,
+                                    Checks diagnostics,
                                     boolean isDeclarationFile) {
         switch (stmt) {
             case ImportDeclaration imp ->
-                diagnostics.add(CompilerDiagnostic.error(DiagnosticCode.E1050,
+                diagnostics.add(imp, CompilerDiagnostic.error(DiagnosticCode.E1050,
                     "Import declarations are only allowed at module top level",
                     imp.span()));
             case ExportDeclaration exp ->
-                diagnostics.add(CompilerDiagnostic.error(DiagnosticCode.E1050,
+                diagnostics.add(exp, CompilerDiagnostic.error(DiagnosticCode.E1050,
                     "Export declarations are only allowed at module top level",
                     exp.span()));
             case Block b -> {
@@ -161,7 +175,7 @@ public final class ModuleShapeValidator {
                 checkNested(fd.body(), diagnostics, isDeclarationFile);
             }
             case ClassDeclaration cd -> {
-                diagnostics.add(CompilerDiagnostic.error(DiagnosticCode.E1057,
+                diagnostics.add(cd, CompilerDiagnostic.error(DiagnosticCode.E1057,
                     "Local class declaration '" + cd.name()
                         + "' is not allowed; classes are module-level",
                     cd.span()));
@@ -226,7 +240,7 @@ public final class ModuleShapeValidator {
      * implementation files.
      */
     private static void checkExpression(ExpressionNode expr,
-                                        List<CompilerDiagnostic> diagnostics,
+                                        Checks diagnostics,
                                         boolean isDeclarationFile) {
         if (expr == null) return;
         switch (expr) {

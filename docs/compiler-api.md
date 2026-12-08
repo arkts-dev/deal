@@ -42,6 +42,7 @@ interface SourceSnapshot { // immutable; reject foreign/stale
     Type type(NodeRef<ExpressionNode> expression);
     List<CompilerDiagnostic> diagnostics();
     List<Reference> references();
+    boolean valid(NodeRef<?> node);
     CallTarget resolvedCall(NodeRef<CallExpr> call);
 }
 record Binding(NodeRef<?> declaration, Type type) {}
@@ -51,10 +52,10 @@ enum ReferenceKind { DECLARATION, READ, WRITE, TYPE, FIELD, IMPORT, CALL }
 record CallTarget(Dispatch dispatch, Set<BindingRef> candidates,
                   Optional<String> intrinsicId, boolean complete) {}
 enum Dispatch { STATIC, INTRINSIC, DYNAMIC, UNRESOLVED }
-// Unresolved/incomplete never proves safety.
+// Completeness describes dispatch, not validity/safety.
 ```
 
-Explicit supplied-module extension; no redirection/live resolution. No execution. Expressions: no contextual type unless supplied; expected `void` admits void/never, not discarded values. Expression/statement async context defaults to false. Declarations extend context module, preserve import order, reject context variables, return payload-only roots. Authored ranges retain fragment revisions, even for matching paths. Node/reference ranges use combined-module coordinates; `authoredRange` projects wholly contained ranges to payload diagnostic UTF-16 coordinates. Reuse unchanged dependency-closed immutable facts/traversal indexes; rebase handles, invalidate changes/importers. Invalid facts grant no proof. Preserve storage/refined types and nominal/nullish/readonly semantics. Canonical notation ≠ source spelling.
+Explicit supplied-module extension; no redirection/live resolution. No execution. Expressions: no contextual type unless supplied; expected `void` admits void/never, not discarded values. Expression/statement async context defaults to false. Declarations extend context module, preserve import order, reject context variables, return payload-only roots. Authored ranges retain fragment revisions, even for matching paths. Node/reference ranges use combined-module coordinates; `authoredRange` projects wholly contained ranges to payload diagnostic UTF-16 coordinates. Reuse unchanged dependency-closed immutable facts/traversal indexes; rebase handles, invalidate changes/importers. Preserve storage/refined types and nominal/nullish/readonly semantics. Canonical notation ≠ source spelling.
 
 ## Transformation
 

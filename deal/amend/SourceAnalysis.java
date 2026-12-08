@@ -222,6 +222,7 @@ public final class SourceAnalysis {
         final IdentityHashMap<ExpressionNode,Span> envelopes = new IdentityHashMap<>();
         final List<CompilerDiagnostic> diagnostics = new ArrayList<>();
         final Set<String> active = new HashSet<>();
+        final Set<Object> invalidShape = Collections.newSetFromMap(new IdentityHashMap<>());
         final FrozenResolver external;
         final Map<String,deal.module.FrontendPreparation.Parsed> parsed = new TreeMap<>();
         final Map<String,Set<String>> dependencies = new TreeMap<>();
@@ -300,7 +301,8 @@ public final class SourceAnalysis {
                 prepared.parse().expressionEnvelopes().forEach((node,span) ->
                     envelopes.put((ExpressionNode) copies.get(node), span));
                 diagnostics.addAll(prepared.shape());
-                diagnostics.addAll(deal.module.FrontendPreparation.declarations(ast, module.endsWith(".d.deal")));
+                prepared.invalidShape().forEach(node->invalidShape.add(copies.get(node)));
+                diagnostics.addAll(deal.module.FrontendPreparation.declarations(ast, module.endsWith(".d.deal"),invalidShape));
                 FunctionDeclaration scope=null;
                 if(fragmentScopeStart>=0 && module.equals(fragmentOrigins.module())) {
                     scope=ast.statements().stream().filter(s->s instanceof FunctionDeclaration
