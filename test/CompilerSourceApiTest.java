@@ -915,6 +915,18 @@ public final class CompilerSourceApiTest {
             new FragmentContext(check(""),"main.deal",Map.of("value",Type.String.INSTANCE),Map.of()));
         var read=withReference.snapshot().references().stream().filter(r->r.kind()==ReferenceKind.READ).findFirst().orElseThrow();
         require(withReference.authoredRange(read.range()).orElseThrow().startScalarOffset()==7,"reference range projects after supplementary text");
+        String payload="missing()";
+        var collision=SourceAnalysis.checkFragment(new FragmentInput("main.deal",payload,FragmentKind.EXPRESSION,Optional.of(Type.Number.INSTANCE)),
+            new FragmentContext(check("function f(): void {}"),"main.deal",Map.of(),Map.of()));
+        var error=collision.snapshot().diagnostics().stream().filter(d->d.code().equals("E2001")).findFirst().orElseThrow();
+        require(error.range().authoredRevision()!=null&&error.excerpt().sourceLength()==payload.length(),"colliding file retains payload evidence");
+        require(error.occurrence().sourceRevision().equals(error.range().authoredRevision()),"authored revision retained");
+        require(!error.occurrence().sourceRevisions().get("main.deal").equals(error.range().authoredRevision()),"combined module revision independently retained");
+        require(collision.authoredRange(error.range()).isEmpty(),"authored ranges cannot be projected twice");
+        var sameFile=SourceAnalysis.checkFragment(new FragmentInput("main.deal","1 + 2",FragmentKind.EXPRESSION,Optional.empty()),
+            new FragmentContext(check(""),"main.deal",Map.of(),Map.of()));
+        var printed=SourcePrinter.print(sameFile.snapshot(),sameFile.root().orElseThrow(),new PrintContext(Map.of(),Map.of()));
+        require(printed.origins().stream().allMatch(o->o.output().authoredRevision()==null&&o.input().orElseThrow().authoredRevision()!=null),"printer separates same-file domains");
     }
     private static void qualifiersAndEffects(){
         var base=check("class S {} function f(): void {}");

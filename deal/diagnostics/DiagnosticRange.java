@@ -33,8 +33,18 @@ public record DiagnosticRange(
     int startScalarOffset,
     int endScalarOffset,
     int scalarLength,
-    RangeOrigin origin
+    RangeOrigin origin,
+    String authoredRevision
 ) {
+    public DiagnosticRange(String file, int startLine, int startColumn, int endLine, int endColumn,
+                           int startScalarOffset, int endScalarOffset, int scalarLength, RangeOrigin origin) {
+        this(file,startLine,startColumn,endLine,endColumn,startScalarOffset,endScalarOffset,scalarLength,origin,null);
+    }
+
+    public DiagnosticRange inAuthoredFragment(String revision) {
+        return new DiagnosticRange(file,startLine,startColumn,endLine,endColumn,startScalarOffset,endScalarOffset,
+            scalarLength,origin,java.util.Objects.requireNonNull(revision));
+    }
     /**
      * The canonical synthetic range
      * {@code (file,1,1,1,1,0,0,0,SYNTHETIC)}: a zero-length range at

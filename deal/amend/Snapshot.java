@@ -29,6 +29,7 @@ final class Snapshot implements SourceSnapshot {
     final SourceAnalysis.FragmentOrigins fragmentOrigins;
     final Map<String,SourcePrinter.Positions> positions=new HashMap<>();
     final SourcePrinter.Positions fragmentPositions;
+    final String fragmentRevision;
 
     private final Map<String,List<Object>> moduleNodes=new LinkedHashMap<>();
     private final Map<String,List<Reference>> moduleReferences=new LinkedHashMap<>();
@@ -38,6 +39,7 @@ final class Snapshot implements SourceSnapshot {
         this.engine=engine;
         this.fragmentOrigins=engine.fragmentOrigins;
         this.fragmentPositions=fragmentOrigins==null?null:new SourcePrinter.Positions(fragmentOrigins.text());
+        this.fragmentRevision=fragmentOrigins==null?null:DiagnosticOccurrence.sourceRevision(fragmentOrigins.sourceId(),fragmentOrigins.text());
         var moduleCopies = new LinkedHashMap<String,SourceModule>();
         var scopeCopies = new IdentityHashMap<SymbolTable,SymbolTable>();
         new TreeMap<>(engine.modules).forEach((path,m) -> {
@@ -153,13 +155,12 @@ final class Snapshot implements SourceSnapshot {
         var notes=original.notes().stream().map(n->(DiagnosticNote)remapEvidence(n)).toList();
         var mapped=new CompilerDiagnostic(original.code(),original.severity(),original.message(),range,notes,original.diagnosticCode(),
             original.missingSymbols(),(DiagnosticFacts)remapEvidence(original.facts()),null,null);
-        String text=fragmentOrigins!=null&&range.file().equals(fragmentOrigins.sourceId())?fragmentOrigins.text():
+        String text=range.authoredRevision()!=null?fragmentOrigins.text():
             modules.containsKey(range.file())?modules.get(range.file()).source():null;
         if(text==null)return mapped;
         var revisions=new TreeMap<String,String>();
         modules.forEach((file,module)->revisions.put(file,DiagnosticOccurrence.sourceRevision(file,module.source())));
-        if(fragmentOrigins!=null)revisions.put(fragmentOrigins.sourceId(),
-            DiagnosticOccurrence.sourceRevision(fragmentOrigins.sourceId(),fragmentOrigins.text()));
+        if(fragmentOrigins!=null&&!modules.containsKey(fragmentOrigins.sourceId()))revisions.put(fragmentOrigins.sourceId(),fragmentRevision);
         return mapped.withExcerpt(DiagnosticExcerpt.fromSource(range.file(),text,range))
             .withOccurrence(DiagnosticOccurrence.fromSource(range.file(),text,mapped).withSourceRevisions(revisions));
     }
@@ -176,9 +177,10 @@ final class Snapshot implements SourceSnapshot {
     }
     Optional<DiagnosticRange> authoredRange(DiagnosticRange range){
         var f=fragmentOrigins;
-        if(f!=null&&range.origin()==RangeOrigin.SOURCE&&range.file().equals(f.module())
+        if(f!=null&&range.authoredRevision()==null&&range.origin()==RangeOrigin.SOURCE&&range.file().equals(f.module())
             &&range.startScalarOffset()>=f.start()&&range.endScalarOffset()<=f.end())
-            return Optional.of(fragmentPositions.range(f.sourceId(),range.startScalarOffset()-f.start(),range.endScalarOffset()-f.start()));
+            return Optional.of(fragmentPositions.range(f.sourceId(),range.startScalarOffset()-f.start(),range.endScalarOffset()-f.start())
+                .inAuthoredFragment(fragmentRevision));
         return Optional.empty();
     }
     @Override public List<Reference> references(){return List.copyOf(references);}

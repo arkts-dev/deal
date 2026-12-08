@@ -19,6 +19,7 @@ public final class DiagnosticJson {
     private final Map<Snapshot, Integer> fileIndexes = new LinkedHashMap<>();
     private final Map<String, Snapshot> current = new LinkedHashMap<>();
     private Snapshot primary;
+    private boolean authoredPrimary;
 
     public DiagnosticJson(Path projectRoot, DiagnosticSourceBatch batch) {
         this.projectRoot = projectRoot == null ? null : projectRoot.toAbsolutePath().normalize();
@@ -48,7 +49,10 @@ public final class DiagnosticJson {
     /** Locations without retained snapshot identity remain unavailable. */
     public Map<String, Object> location(DiagnosticRange range) {
         if (range == null || range.file() == null || range.file().isEmpty()) return null;
-        Snapshot snapshot = primary != null && primary.file().equals(range.file()) ? primary : current.get(range.file());
+        Snapshot snapshot = range.authoredRevision()!=null
+                ? primary!=null && primary.file().equals(range.file()) && primary.revision().equals(range.authoredRevision())
+                    ? primary : new Snapshot(range.file(),range.authoredRevision(),"current")
+                : primary != null && !authoredPrimary && primary.file().equals(range.file()) ? primary : current.get(range.file());
         if (snapshot == null) return null;
         var value = object("file", file(snapshot), "at", List.of(range.startLine(), range.startColumn(), range.endLine(), range.endColumn()));
         if (range.hasScalarOffsets()) value.put("offset", List.of(range.startScalarOffset(), range.endScalarOffset()));
@@ -142,6 +146,7 @@ public final class DiagnosticJson {
             DiagnosticEditOffer edit) {
         if (occurrence != null) occurrence.sourceRevisions().forEach((file, revision) ->
                 current.put(file, new Snapshot(file, revision, "current")));
+        authoredPrimary = range!=null && range.authoredRevision()!=null;
         primary = occurrence != null && range != null && !range.file().isEmpty()
                 ? new Snapshot(range.file(), occurrence.sourceRevision(), kind(occurrence.snapshotKind())) : null;
         var value = object("code", code, "severity", severity, "message", message,
@@ -171,6 +176,7 @@ public final class DiagnosticJson {
         if (edit != null && primary != null && edit.sourceRevision().equals(primary.revision()) && edit.file().equals(primary.file()))
             value.put("edit", object("file", file(primary), "offset", List.of(edit.startUtf16Offset(), edit.endUtf16Offset()), "expected", edit.expectedText(), "text", edit.replacement()));
         primary = null;
+        authoredPrimary = false;
         return value;
     }
 

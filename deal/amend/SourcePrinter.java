@@ -115,7 +115,7 @@ public final class SourcePrinter {
     static DiagnosticRange origin(Snapshot source,String module,int start,int end) {
         var f=source.fragmentOrigins;
         if(f!=null&&f.module().equals(module)&&start>=f.start()&&end<=f.end())
-            return source.fragmentPositions.range(f.sourceId(),start-f.start(),end-f.start());
+            return source.authoredRange(source.positions.get(module).range(module,start,end)).orElseThrow();
         return source.positions.get(module).range(module,start,end);
     }
     static PrintedSource render(Snapshot snapshot,String module,int start,int end,List<Patch> patches) {
@@ -137,9 +137,9 @@ public final class SourcePrinter {
             Optional<DiagnosticRange> origin=mapping.get(a);
             if(origin.isPresent()) {
                 DiagnosticRange first=origin.get(),last=mapping.get(b-1).orElse(first);
-                if(first.file().equals(last.file()))origin=Optional.of(new DiagnosticRange(first.file(),first.startLine(),first.startColumn(),
+                if(first.file().equals(last.file())&&Objects.equals(first.authoredRevision(),last.authoredRevision()))origin=Optional.of(new DiagnosticRange(first.file(),first.startLine(),first.startColumn(),
                     last.endLine(),last.endColumn(),first.startScalarOffset(),last.endScalarOffset(),
-                    last.endScalarOffset()-first.startScalarOffset(),RangeOrigin.SOURCE));
+                    last.endScalarOffset()-first.startScalarOffset(),RangeOrigin.SOURCE,first.authoredRevision()));
                 else origin=Optional.empty();
             }
             origins.add(new OriginLink(positions.range(module,a,b),origin));
