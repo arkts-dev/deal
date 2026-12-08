@@ -70,6 +70,10 @@ public final class CompilerSourceApiTest {
         try{s.modules().clear();throw new AssertionError("mutable modules");}catch(UnsupportedOperationException expected){checks++;}
         try{s.modules().get("main.deal").ast().statements().clear();throw new AssertionError("mutable ast");}catch(UnsupportedOperationException expected){checks++;}
         try{s.modules().get("main.deal").checks().symbolTable().remove("State");throw new AssertionError("mutable scopes");}catch(UnsupportedOperationException expected){checks++;}
+        var equal=check(text);
+        var handle=node(s,ClassDeclaration.class);
+        require(equal.node(handle).equals(s.node(handle))&&equal.node(handle)!=s.node(handle),"equal revisions transport handles, not AST objects");
+        require(equal.binding(binding(s,"State")).equals(s.binding(binding(s,"State"))),"equal revisions transport bindings");
         var foreign=check(text+"\n");
         try{foreign.node(node(s,ClassDeclaration.class));throw new AssertionError("foreign handle");}catch(IllegalArgumentException expected){checks++;}
     }
@@ -133,6 +137,11 @@ public final class CompilerSourceApiTest {
                 new FragmentContext(empty,"main.deal",Map.of(),Map.of()));
             require(!rejected.snapshot().diagnostics().isEmpty(),"fragment escape rejected: "+escape.getKey());
         }
+        try {
+            SourceAnalysis.checkFragment(new FragmentInput("decl.deal","class State {}",FragmentKind.DECLARATIONS,Optional.empty()),
+                new FragmentContext(empty,"main.deal",Map.of("state",Type.Number.INSTANCE),Map.of()));
+            throw new AssertionError("declaration fragment accepted context variables");
+        } catch(IllegalArgumentException expected) { require(expected.getMessage().contains("parameter scope"),expected); }
         var comment=SourceAnalysis.checkFragment(new FragmentInput("comment.deal","1 // trailing",FragmentKind.EXPRESSION,Optional.empty()),
             new FragmentContext(empty,"main.deal",Map.of(),Map.of()));
         require(comment.snapshot().diagnostics().isEmpty(),comment.snapshot().diagnostics());
@@ -330,8 +339,28 @@ public final class CompilerSourceApiTest {
         require(distinct.snapshot().modules().get("main.deal").source().contains("let x=left")
             &&distinct.snapshot().modules().get("main.deal").source().contains("let x=right"),"free rebinding is occurrence scoped");
     }
+    private static void fragmentCloneEffects(){
+        var base=check("class Box { n: number; } function probe(left: Box,right: Box): void { {} {} }");
+        var fragment=SourceAnalysis.checkFragment(new FragmentInput("main.deal","let alias=arg; alias.n=9;",FragmentKind.STATEMENTS,Optional.empty()),
+            new FragmentContext(base,"main.deal",Map.of("arg",base.binding(binding(base,"Box")).type()),Map.of()));
+        require(fragment.snapshot().diagnostics().isEmpty(),fragment.snapshot().diagnostics());
+        @SuppressWarnings("unchecked") var block=(NodeRef<StatementNode>)fragment.root().orElseThrow();
+        var slots=base.nodes().keySet().stream().filter(n->base.node(n) instanceof Block).toList();
+        var edits=new ArrayList<SourceEdit>();
+        for(int i=1;i<=2;i++)edits.add(new SourceEdit.InsertStatements(slots.get(i),0,List.of(new Replacement<>(fragment.snapshot(),block,Map.of(
+            binding(fragment.snapshot(),"arg"),binding(base,i==1?"left":"right"),
+            binding(fragment.snapshot(),"n"),binding(base,"n"))))));
+        var transformed=SourceTransform.apply(base,edits);accepted(transformed);
+        var snapshot=transformed.snapshot();var root=binding(snapshot,"probe");
+        var effect=EffectAnalysis.summarize(snapshot,Set.of(root)).get(root);
+        var field=new PathStep.Field(binding(snapshot,"n"));
+        require(effect.unknowns().isEmpty(),effect.unknowns());
+        require(effect.writes().equals(Set.of(new AccessPath(new HeapRoot.Binding(binding(snapshot,"left")),List.of(field)),
+            new AccessPath(new HeapRoot.Binding(binding(snapshot,"right")),List.of(field)))),"cloned fragment writes follow each explicit rebinding: "+effect);
+    }
     private static void adversarialEdits(){
         cloneOccurrences();
+        fragmentCloneEffects();
         var conflictingBase=check("function f(): void { let x=1; }");
         for(String name:List.of("f","x")) {
             var target=binding(conflictingBase,name);
