@@ -1195,7 +1195,7 @@ public final class AmendWorkspace {
                         return wrongKind(base, operation, target, "function-body");
                     }
                     if (value.body() == null) return nullSource(base, operation, target, "DEAL statements");
-                    if (looksLikeCompleteFunctionDeclaration(value.body())) {
+                    if (looksLikeCompleteFunctionDeclaration(value.body()) || !staysInsideBody(value.body(), modulePath)) {
                         return rejected(base, bodyStatementsOnly(operation, target));
                     }
                     replacements.add(new Replacement(
@@ -1208,7 +1208,7 @@ public final class AmendWorkspace {
                         return wrongKind(base, operation, target, "block");
                     }
                     if (value.body() == null) return nullSource(base, operation, target, "DEAL statements");
-                    if (looksLikeCompleteFunctionDeclaration(value.body())) {
+                    if (looksLikeCompleteFunctionDeclaration(value.body()) || !staysInsideBody(value.body(), modulePath)) {
                         return rejected(base, bodyStatementsOnly(operation, target));
                     }
                     replacements.add(new Replacement(
@@ -1835,6 +1835,19 @@ public final class AmendWorkspace {
                 "null or blank",
                 List.of(new RepairScope(operationName(operation), operation.targetId())),
                 contextRequest(base, target.id())));
+    }
+
+    /** Parsing successfully is insufficient: the first body must own both wrapper delimiters. */
+    private static boolean staysInsideBody(String payload, String modulePath) {
+        String head = "async function bodyScope(): Promise<void> {\n";
+        String wrapped = head + payload + "\n}";
+        var parsed = new Parser(new Lexer(wrapped, modulePath).tokenize().tokens(), modulePath).parse();
+        if (parsed.program().statements().size() != 1
+                || !(parsed.program().statements().get(0) instanceof FunctionDeclaration function)
+                || function.body() == null) return false;
+        Span body = function.body().span();
+        return body.startScalarOffset() == head.indexOf('{')
+                && body.endScalarOffset() == wrapped.length();
     }
 
     private static boolean looksLikeCompleteFunctionDeclaration(String source) {

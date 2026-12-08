@@ -18,6 +18,7 @@ public final class AmendWorkspaceTest {
         staleDigestRejectsWithoutMutation(baseline);
         functionReplacementIsAtomic(baseline);
         completeFunctionCannotMasqueradeAsBody(baseline);
+        bodyPayloadCannotEscapeItsScope();
         blockReplacementUsesRevisionScopedIdentity(baseline);
         schemaChangeRequiresStateReset(baseline);
         capabilitiesChangeAtomicallyWithProgramState(baseline);
@@ -1248,6 +1249,39 @@ public final class AmendWorkspaceTest {
                 "mis-shaped body edit must have a stable diagnostic");
         check(rejected.diagnostics().get(0).repairScopes().get(0).ownerId().equals(body.id()),
                 "repair must remain scoped to the requested body");
+    }
+
+    private static void bodyPayloadCannotEscapeItsScope() {
+        String source = "function f(): void { if (true) {} } function g(): void {}";
+        var inspection = AmendWorkspace.inspect(source, "scope.deal");
+        var owner = inspection.symbols().stream().filter(symbol -> symbol.name().equals("f")).findFirst().orElseThrow();
+        for (var target : inspection.nodes()) {
+            if (!target.ownerId().equals(owner.id()) || !List.of("function-body", "block").contains(target.kind())) continue;
+            for (String payload : List.of("} function injected(): void {", "} console.log(\"injected\"); {", "} /*")) {
+                AmendWorkspace.Operation operation = target.kind().equals("function-body")
+                        ? new AmendWorkspace.ReplaceFunctionBody(target.id(), payload)
+                        : new AmendWorkspace.ReplaceBlockBody(target.id(), payload);
+                var rejected = AmendWorkspace.applyChecked(source, "scope.deal",
+                        new CompilerProtocol.ChangeSetPrecondition(inspection.sourceDigest(),
+                                Map.of(target.id().value(), target.fingerprint())), List.of(operation));
+                check(!rejected.accepted() && rejected.source().equals(source), "body escape must preserve source");
+                check(rejected.diagnostics().get(0).code().equals("CP1007"), "body escape is a scope violation");
+                var precondition = new CompilerProtocol.ChangeSetPrecondition(inspection.sourceDigest(),
+                        Map.of(target.id().value(), target.fingerprint()));
+                String operationName = target.kind().equals("function-body")
+                        ? AmendWorkspace.REPLACE_FUNCTION_BODY : AmendWorkspace.REPLACE_BLOCK_BODY;
+                var change = AmendWorkspace.inspectChange(source, "scope.deal", inspection.sourceDigest(),
+                        List.of(target.id()), List.of(operationName));
+                var staged = AmendWorkspace.stageChange(source, "scope.deal", precondition, change, List.of(operation));
+                check(!staged.accepted(), "staging cannot authorize a body escape");
+            }
+            var accepted = AmendWorkspace.apply(source, "scope.deal", inspection.sourceDigest(),
+                    List.of(target.kind().equals("function-body")
+                            ? new AmendWorkspace.ReplaceFunctionBody(target.id(), "if (true) { console.log(\"}\"); } // trailing")
+                            : new AmendWorkspace.ReplaceBlockBody(target.id(), "if (true) { console.log(\"}\"); } // trailing")));
+            check(accepted.accepted() && accepted.source().endsWith("function g(): void {}"),
+                    "balanced nested bodies, braces in strings and trailing comments stay scoped");
+        }
     }
 
     private static void blockReplacementUsesRevisionScopedIdentity(CompilerProtocol.Inspection baseline) {
