@@ -71,13 +71,14 @@ public final class FrontendPreparation {
 
     public static Resolved resolve(String module, ProgramNode ast, ModuleResolver resolver,
             Function<String,CanonicalModuleIdentity> identities) {
-        return resolve(module, ast, resolver, identities, null);
+        return resolve(module, ast, resolver, identities, null, NameResolver.FragmentMode.BODY);
     }
 
     public static Resolved resolve(String module, ProgramNode ast, ModuleResolver resolver,
-            Function<String,CanonicalModuleIdentity> identities, FunctionDeclaration fragmentScope) {
+            Function<String,CanonicalModuleIdentity> identities, FunctionDeclaration fragmentScope,
+            NameResolver.FragmentMode fragmentMode) {
         NameResolver names = new NameResolver(module, resolver, new HashSet<>(), identities);
-        SymbolTable symbols = names.resolve(ast, fragmentScope);
+        SymbolTable symbols = names.resolve(ast, fragmentScope, fragmentMode);
         return new Resolved(names, symbols, exports(ast, symbols));
     }
 

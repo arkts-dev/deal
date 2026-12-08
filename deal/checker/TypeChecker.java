@@ -202,6 +202,8 @@ public final class TypeChecker {
     private record AssignmentCapture(NullNarrowing entry, Span creation) {}
     private final List<AssignmentCapture> assignmentCaptures = new ArrayList<>();
 
+    private final ReturnStatement fragmentExpression;
+
     private final Map<ClassDeclaration, SymbolTable> classDeclarationScopes =
         new LinkedHashMap<>();
 
@@ -211,6 +213,7 @@ public final class TypeChecker {
         this.modulePath = modulePath;
         this.rootTable = rootTable;
         this.nameResolver = nameResolver;
+        this.fragmentExpression = nameResolver.fragmentExpression();
         this.scopeMap = scopeMap;
         this.currentScope = rootTable;
     }
@@ -971,6 +974,11 @@ public final class TypeChecker {
                 checkExpression(rs.expr().get());
                 return;
             }
+            boolean fragment = rs == fragmentExpression;
+            if (fragment && nameResolver.inferFragmentExpression()) {
+                checkTerminatingPosition(rs.expr().get());
+                return;
+            }
             Type savedExpected = expectedType;
             Symbol.ClassSymbol savedContextual = contextualClassDecl;
             expectedType = currentReturnType;
@@ -989,7 +997,7 @@ public final class TypeChecker {
 
             if (exprType == Type.Error.INSTANCE || exprType instanceof Type.Never) return;
 
-            if (currentReturnType instanceof Type.Void || !isAssignable(currentReturnType, exprType)) {
+            if ((!fragment && currentReturnType instanceof Type.Void) || !isAssignable(currentReturnType, exprType)) {
                 if (!reportClassProviderCrossing(currentReturnType, exprType,
                         rs.expr().get().span())) {
                     diagnostics.add(withReadEvidence(CompilerDiagnostic.error(DiagnosticCode.E5003,

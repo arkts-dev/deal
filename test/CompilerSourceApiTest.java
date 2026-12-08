@@ -98,6 +98,19 @@ public final class CompilerSourceApiTest {
         require(authored.snapshot().diagnostics().isEmpty(),authored.snapshot().diagnostics());
         require(authored.snapshot().modules().get("main.deal").checks().symbolTable().resolve("fragment") instanceof deal.checker.Symbol.FunctionSymbol fn
             &&fn.declaration().span().startScalarOffset()==0,"authored name remains visible");
+        for(String expression:List.of("[]","{x: 1}")) {
+            var inferred=SourceAnalysis.checkFragment(new FragmentInput("infer.deal",expression,FragmentKind.EXPRESSION,Optional.empty()),emptyContext);
+            require(!inferred.snapshot().diagnostics().isEmpty(),"no invented contextual unknown: "+expression);
+            var contextual=SourceAnalysis.checkFragment(new FragmentInput("infer.deal",expression,FragmentKind.EXPRESSION,Optional.of(Type.Unknown.INSTANCE)),emptyContext);
+            require(contextual.snapshot().diagnostics().isEmpty(),contextual.snapshot().diagnostics());
+            require(!inferred.snapshot().revision().equals(contextual.snapshot().revision()),"typing context pins fragment revision");
+        }
+        for(var expected:List.of(Optional.<Type>empty(),Optional.<Type>of(Type.Void.INSTANCE))) {
+            var voidCall=SourceAnalysis.checkFragment(new FragmentInput("void.deal","console.log(\"x\")",FragmentKind.EXPRESSION,expected),emptyContext);
+            require(voidCall.snapshot().diagnostics().isEmpty(),voidCall.snapshot().diagnostics());
+        }
+        var notVoid=SourceAnalysis.checkFragment(new FragmentInput("void.deal","1",FragmentKind.EXPRESSION,Optional.of(Type.Void.INSTANCE)),emptyContext);
+        require(notVoid.snapshot().diagnostics().stream().anyMatch(d->d.code().equals("E5003")),"expected void is not discard context");
         for(var escape:Map.of(FragmentKind.EXPRESSION,"1; } function injected(): number { return 2",
                 FragmentKind.TYPE,"number { return 1; } function another(): number",
                 FragmentKind.STATEMENTS,"} function injected(): void {").entrySet()) {

@@ -72,6 +72,8 @@ public final class SourceAnalysis {
         Engine engine=new Engine(sources,base.engine.external,base.engine);
         engine.fragmentOrigins=new FragmentOrigins(module,input.sourceId(),start,end,input.text());
         if(input.kind()!=FragmentKind.DECLARATIONS) engine.fragmentScopeStart=start-head.length();
+        if(input.kind()==FragmentKind.EXPRESSION) engine.fragmentMode=input.expected().isEmpty()
+            ?NameResolver.FragmentMode.INFER_EXPRESSION:NameResolver.FragmentMode.CONTEXTUAL_EXPRESSION;
         engine.checkAll();
         // A clean combined module does not prove that the payload occupied its
         // requested slot. Check the wrapper's exact producer-owned geometry.
@@ -167,6 +169,7 @@ public final class SourceAnalysis {
         FragmentOrigins fragmentOrigins;
         int fragmentScopeStart=-1;
         FunctionDeclaration fragmentScope;
+        NameResolver.FragmentMode fragmentMode=NameResolver.FragmentMode.BODY;
         Engine(Map<String,String> sources, ModuleResolver external) { this(sources,external,null); }
         Engine(Map<String,String> sources, ModuleResolver external, Engine previous) {
             if(!(external instanceof FrozenResolver))
@@ -243,7 +246,7 @@ public final class SourceAnalysis {
                         .map(FunctionDeclaration.class::cast).findFirst().orElse(null);
                     fragmentScope=scope;
                 }
-                var resolved = deal.module.FrontendPreparation.resolve(module, ast, this, identities, scope);
+                var resolved = deal.module.FrontendPreparation.resolve(module, ast, this, identities, scope, fragmentMode);
                 var names = resolved.names();
                 var checks = deal.module.FrontendPreparation.check(module, ast, resolved);
                 diagnostics.addAll(prepared.lex().diagnostics()); diagnostics.addAll(prepared.parse().diagnostics());

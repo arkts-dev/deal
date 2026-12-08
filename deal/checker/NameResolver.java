@@ -77,6 +77,17 @@ public final class NameResolver {
 
     private FunctionDeclaration fragmentScope;
 
+    public enum FragmentMode { BODY, INFER_EXPRESSION, CONTEXTUAL_EXPRESSION }
+    private FragmentMode fragmentMode;
+
+    ReturnStatement fragmentExpression() {
+        if (fragmentMode == FragmentMode.BODY || fragmentScope == null || fragmentScope.body() == null) return null;
+        var statements = fragmentScope.body().statements();
+        return statements.size() == 1 && statements.getFirst() instanceof ReturnStatement r ? r : null;
+    }
+
+    boolean inferFragmentExpression() { return fragmentMode == FragmentMode.INFER_EXPRESSION; }
+
     /** Loop nesting depth — used to validate break/continue (F8). */
     private int loopDepth = 0;
 
@@ -187,12 +198,13 @@ public final class NameResolver {
      * Runs name resolution on a program and returns the populated symbol table.
      */
     public SymbolTable resolve(ProgramNode program) {
-        return resolve(program, null);
+        return resolve(program, null, FragmentMode.BODY);
     }
 
     /** A fragment's synthetic function owns a body scope, not a lexical name. */
-    public SymbolTable resolve(ProgramNode program, FunctionDeclaration fragmentScope) {
+    public SymbolTable resolve(ProgramNode program, FunctionDeclaration fragmentScope, FragmentMode fragmentMode) {
         this.fragmentScope = fragmentScope;
+        this.fragmentMode = fragmentMode;
         seedIntrinsics();
         processImports(program);
         hoistClassDeclarations(program);

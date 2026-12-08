@@ -62,7 +62,7 @@ final class Snapshot implements SourceSnapshot {
         engine.sources.forEach((path,text)->fingerprint.append(path.length()).append(':').append(path)
             .append(text.length()).append(':').append(text));
         fingerprint.append(engine.external.fingerprint());
-        if(fragmentOrigins!=null)fingerprint.append(fragmentOrigins);
+        if(fragmentOrigins!=null)fingerprint.append(fragmentOrigins).append(';').append(engine.fragmentMode);
         revision=new Revision(SourceAnalysis.digest(fingerprint.toString()));
         diagnostics=engine.diagnostics.stream().map(this::diagnostic).toList();
         var reused=new HashSet<String>();
