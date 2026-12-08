@@ -48,6 +48,21 @@ public final class EffectHeapLifecycleTest {
             CompilerSourceApiTest.require(!summary.writes().isEmpty(),test.name()+": assignment observed");
         }
     }
+    private static void invalidFactDependencies(){
+        for(Map<String,String> sources:List.of(
+            Map.of("host.d.deal","export function h(x: number,x: number): number;",
+                "main.deal","import * as host from \"host\"; function probe(): number { return host.h(1,2); } function clean(): number { return 1; }"),
+            Map.of("main.deal","class Box { n: Missing; } function probe(value: Box): void {} function clean(): number { return 1; }"))) {
+            var source=SourceAnalysis.check(sources,new StubModuleResolver());
+            CompilerSourceApiTest.require(!source.diagnostics().isEmpty(),"invalid fixture diagnosed");
+            var root=CompilerSourceApiTest.binding(source,"probe");
+            CompilerSourceApiTest.require(EffectAnalysis.summarize(source,Set.of(root)).get(root).unknowns().stream()
+                .anyMatch(u->u.kind()==UnknownKind.UNRESOLVED_TYPE),"consumed invalid fact grants no proof");
+            var clean=CompilerSourceApiTest.binding(source,"clean");
+            CompilerSourceApiTest.require(EffectAnalysis.summarize(source,Set.of(clean)).get(clean).unknowns().isEmpty(),
+                "unrelated valid function remains usable");
+        }
+    }
     private static void neverHostCompletion(){
         for(boolean async:List.of(false,true)) {
             var source=CompilerSourceApiTest.check(Map.of("host.d.deal",async
@@ -105,5 +120,5 @@ public final class EffectHeapLifecycleTest {
             List.of(new PathStep.Field(CompilerSourceApiTest.binding(source,"n"))))),
             "capture observes later binding assignments");
     }
-    public static void main(String[] args){run();closureEnvironments();liveCallbackInputs();neverHostCompletion();System.out.println("EffectHeapLifecycleTest: all cases passed");}
+    public static void main(String[] args){run();closureEnvironments();liveCallbackInputs();neverHostCompletion();invalidFactDependencies();System.out.println("EffectHeapLifecycleTest: all cases passed");}
 }
