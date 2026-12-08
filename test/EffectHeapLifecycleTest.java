@@ -1,6 +1,8 @@
 package deal.test;
 
 import deal.amend.*;
+import deal.codegen.Backend;
+import java.nio.file.*;
 import java.util.*;
 
 /** Heap-slot ownership and observable alias effects, through public source APIs only. */
@@ -80,14 +82,21 @@ public final class EffectHeapLifecycleTest {
         var root=CompilerSourceApiTest.binding(caught,"probe");
         CompilerSourceApiTest.require(!EffectAnalysis.summarize(caught,Set.of(root)).get(root).writes().isEmpty(),"never host remains catchable");
     }
-    private static void liveCallbackInputs(){
+    private static void liveCallbackInputs(StringBuilder program, StringBuilder main, StringBuilder expected){
+        int index=0;
         for(String traversal:List.of(
                 "own.map((row: Box,index: number): number => { if(index === 0) { own[1]=borrowed; } row.n=9; return 0; });",
                 "Array.from(own,(row: Box,index: number): number => { if(index === 0) { own.push(borrowed); } row.n=9; return 0; });",
                 "own.some((row: Box,index: number): boolean => { if(index === 0) { own[1]=borrowed; } row.n=9; return false; });")) {
-            var source=CompilerSourceApiTest.check("class Box { n: number; } function probe(borrowed: Box): void { "
-                +"let own: Box[]=[{n:0},{n:1}]; "+traversal+" }");
-            var root=CompilerSourceApiTest.binding(source,"probe");
+            String name="traverse"+index++;
+            String probe="function "+name+"(borrowed: Box): void { let own: Box[]="
+                +(traversal.startsWith("Array.from")?"[{n:0}]":"[{n:0},{n:1}]")+"; "+traversal+" }\n";
+            var source=CompilerSourceApiTest.check("class Box { n: number; } "+probe);
+            var root=CompilerSourceApiTest.binding(source,name);
+            program.append(probe);
+            main.append("{ let borrowed: Box = {n:0}; ").append(name)
+                .append("(borrowed); console.log(String(borrowed.n)); }\n");
+            expected.append("9\n");
             var summary=EffectAnalysis.summarize(source,Set.of(root)).get(root);
             CompilerSourceApiTest.require(summary.unknowns().isEmpty(),summary.unknowns());
             CompilerSourceApiTest.require(summary.writes().contains(new AccessPath(
@@ -96,13 +105,22 @@ public final class EffectHeapLifecycleTest {
                 "traversal reloads future-element origins: "+traversal+" "+summary);
         }
     }
-    private static void closureEnvironments(){
+    private static void closureEnvironments(StringBuilder program, StringBuilder main, StringBuilder expected){
+        int index=0;
         for(String implementation:List.of(
                 "function make(x: Box): () => Box { return (): Box => x; }",
                 "function make(x: Box): () => Box { let held = x; return (): Box => held; }")) {
-            var source=CompilerSourceApiTest.check("class Box { n: number; } "+implementation
-                +" function probe(left: Box,right: Box): void { let a=make(left); let b=make(right); a().n=9; }");
-            var root=CompilerSourceApiTest.binding(source,"probe");
+            int occurrence=index++;
+            String name="capture"+occurrence;
+            String factory="make"+occurrence;
+            String probe=implementation.replace("make(",factory+"(")+"\nfunction "+name
+                +"(left: Box,right: Box): void { let a="+factory+"(left); let b="+factory+"(right); a().n=9; }\n";
+            var source=CompilerSourceApiTest.check("class Box { n: number; } "+probe);
+            var root=CompilerSourceApiTest.binding(source,name);
+            program.append(probe);
+            main.append("{ let left: Box={n:0}; let right: Box={n:0}; ").append(name)
+                .append("(left,right); console.log(String(left.n)+\":\"+String(right.n)); }\n");
+            expected.append("9:0\n");
             var summary=EffectAnalysis.summarize(source,Set.of(root)).get(root);
             for(String parameter:List.of("left","right"))
                 CompilerSourceApiTest.require(summary.writes().contains(new AccessPath(
@@ -120,5 +138,17 @@ public final class EffectHeapLifecycleTest {
             List.of(new PathStep.Field(CompilerSourceApiTest.binding(source,"n"))))),
             "capture observes later binding assignments");
     }
-    public static void main(String[] args){run();closureEnvironments();liveCallbackInputs();neverHostCompletion();invalidFactDependencies();System.out.println("EffectHeapLifecycleTest: all cases passed");}
+    public static void main(String[] args) throws Exception {
+        run();neverHostCompletion();invalidFactDependencies();
+        var program=new StringBuilder("class Box { n: number; }\n");
+        var main=new StringBuilder("export function main(): void {\n");
+        var expected=new StringBuilder();
+        closureEnvironments(program,main,expected);
+        liveCallbackInputs(program,main,expected);
+        Path root=Files.createTempDirectory("effect-capture-traversal-");
+        try { CompositionProductionTest.execute(program.append(main).append('}').toString(),expected.toString(),root,null,
+            List.of(Backend.JS,Backend.LUAJIT,Backend.JVM,Backend.LLVM)); }
+        finally { CompositionProductionTest.remove(root); }
+        System.out.println("EffectHeapLifecycleTest: all cases and cross-backend execution passed");
+    }
 }
