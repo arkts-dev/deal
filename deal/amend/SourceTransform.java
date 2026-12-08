@@ -91,7 +91,8 @@ public final class SourceTransform {
                 for(var patch:SourcePrinter.namePatches(base,module,names,imports)) {
                     List<Change> list=changes.computeIfAbsent(module,k->new ArrayList<>());
                     boolean replaced=list.stream().anyMatch(c->patch.start()>=c.start()&&patch.end()<=c.end()&&c.start()!=c.end());
-                    if(!replaced)list.add(new Change(patch.start(),patch.end(),tokenPatch(module,patch)));
+                    if(replaced)throw new IllegalArgumentException("Overlapping source edits: binding edit inside replacement");
+                    list.add(new Change(patch.start(),patch.end(),tokenPatch(module,patch)));
                 }
             }
             var sources=base.sources();var origins=new ArrayList<OriginLink>();

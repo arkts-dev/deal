@@ -268,6 +268,15 @@ public final class CompilerSourceApiTest {
         accepted(retarget);require(retarget.snapshot().modules().get("b.deal").source().contains("\"./c\""),"retarget import atomically");
     }
     private static void adversarialEdits(){
+        var conflictingBase=check("function f(): void { let x=1; }");
+        for(String name:List.of("f","x")) {
+            var target=binding(conflictingBase,name);
+            var conflict=SourceTransform.apply(conflictingBase,List.of(new SourceEdit.Remove(conflictingBase.binding(target).declaration()),
+                new SourceEdit.Rename(target,"renamed")));
+            require(!conflict.accepted()&&conflict.snapshot()==conflictingBase,"removing and renaming one binding must reject");
+            require(conflict.diagnostics().stream().anyMatch(d->d.message().contains("Overlapping source edits")),
+                "logical edit conflict is diagnosed before rechecking");
+        }
         var base=check("function f(x: number): number { return x + 1; }");
         var foreign=check("function g(): number { return 3; }");
         var stale=SourceTransform.apply(base,List.of(new SourceEdit.Remove(node(foreign,FunctionDeclaration.class))));
