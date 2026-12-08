@@ -291,7 +291,32 @@ public final class CompilerSourceApiTest {
         var retarget=SourceTransform.apply(insert.snapshot(),List.of(new SourceEdit.RetargetImport(binding(insert.snapshot(),"A"),"./c")));
         accepted(retarget);require(retarget.snapshot().modules().get("b.deal").source().contains("\"./c\""),"retarget import atomically");
     }
+    private static void cloneOccurrences(){
+        var base=check("function f(): void { { let x=1; x=x+1; } {} {} }");
+        var blocks=base.nodes().keySet().stream().filter(n->base.node(n) instanceof Block).toList();
+        var replacement=new Replacement<>(base,(NodeRef<StatementNode>)(NodeRef<?>)blocks.get(1),Map.of());
+        var result=SourceTransform.apply(base,List.of(new SourceEdit.InsertStatements(blocks.get(2),0,List.of(replacement)),
+            new SourceEdit.InsertStatements(blocks.get(3),0,List.of(replacement))));
+        accepted(result);
+        var x=binding(base,"x");
+        require(Set.of(result.bindings().get(x),result.clones().get(0).get(x),result.clones().get(1).get(x)).size()==3,
+            "surviving base binding and repeated clones have distinct identities");
+        var donor=check("function helper(dep: number): void { { let x=dep; x=x+1; } }");
+        var donorBlock=donor.nodes().keySet().stream().filter(n->donor.node(n) instanceof Block).toList().getLast();
+        var destination=check("function f(left: number,right: number): void { {} {} }");
+        var slots=destination.nodes().keySet().stream().filter(n->destination.node(n) instanceof Block).toList();
+        var dep=binding(donor,"dep");
+        var copy=(NodeRef<StatementNode>)(NodeRef<?>)donorBlock;
+        var distinct=SourceTransform.apply(destination,List.of(
+            new SourceEdit.InsertStatements(slots.get(1),0,List.of(new Replacement<>(donor,copy,Map.of(dep,binding(destination,"left"))))),
+            new SourceEdit.InsertStatements(slots.get(2),0,List.of(new Replacement<>(donor,copy,Map.of(dep,binding(destination,"right")))))));
+        accepted(distinct);
+        require(distinct.clones().size()==2&&!distinct.bindings().containsKey(binding(donor,"x")),"one-to-many donor mapping is occurrence scoped");
+        require(distinct.snapshot().modules().get("main.deal").source().contains("let x=left")
+            &&distinct.snapshot().modules().get("main.deal").source().contains("let x=right"),"free rebinding is occurrence scoped");
+    }
     private static void adversarialEdits(){
+        cloneOccurrences();
         var conflictingBase=check("function f(): void { let x=1; }");
         for(String name:List.of("f","x")) {
             var target=binding(conflictingBase,name);

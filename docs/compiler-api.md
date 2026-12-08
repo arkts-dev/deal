@@ -79,7 +79,7 @@ sealed interface SourceEdit {
 }
 record TransformResult(boolean accepted, SourceSnapshot snapshot,
     Map<BindingRef,BindingRef> bindings, List<CompilerDiagnostic> diagnostics,
-    List<OriginLink> origins) {}
+    List<OriginLink> origins, List<Map<BindingRef,BindingRef>> clones) {}
 record OriginLink(DiagnosticRange output,
                   Optional<DiagnosticRange> input) {} // token-level; empty = synthetic
 
@@ -91,7 +91,7 @@ record PrintContext(Map<BindingRef,String> names,
 record PrintedSource(String source, List<OriginLink> origins) {}
 ```
 
-Atomic; base-relative module/block/class insertion. Allocate before rebinding; targets: base/inserted bindings. Return mapping. Clone locals; explicitly rebind free bindings. Reject stale/overlapping edits/capture/collisions; rejection returns base. Rename uses/contextual fields. Reparse/recheck candidates. Deterministic printing preserves evaluation/operators/precedence/qualifiers/UTF-16; token origins distinguish synthesis.
+Atomic; base-relative module/block/class insertion. Allocate before rebinding; targets: base/inserted bindings. Return surviving base bindings and uniquely inserted non-base bindings in `bindings`. Clone locals independently per replacement occurrence; `clones` contains the local binding maps in edit order (and list order within insertions). Explicitly rebind free bindings to surviving base or uniquely inserted bindings; ambiguous cross-clone targets reject. Reject stale/overlapping edits/capture/collisions; rejection returns base. Rename uses/contextual fields. Reparse/recheck candidates. Deterministic printing preserves evaluation/operators/precedence/qualifiers/UTF-16; token origins distinguish synthesis.
 
 ## Effect facts
 

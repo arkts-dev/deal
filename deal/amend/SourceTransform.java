@@ -8,7 +8,8 @@ import java.util.*;
 public final class SourceTransform {
     private SourceTransform() {}
     private record Change(int start,int end,PrintedSource value) {}
-    private record Provenance(OriginLink link,Snapshot owner) {}
+    private record Provenance(OriginLink link,int occurrence) {}
+    private static final int BASE=-1;
     private record Selection(Replacement<?> replacement,Set<BindingRef> locals) {}
 
     public static TransformResult apply(SourceSnapshot source,List<SourceEdit> edits) {
@@ -26,17 +27,17 @@ public final class SourceTransform {
         final Map<String,List<Change>> changes=new LinkedHashMap<>();
         final List<Selection> selections=new ArrayList<>();
         final Map<BindingRef,Snapshot> bindingSources=new LinkedHashMap<>();
-        final Map<BindingRef,BindingRef> rebindings=new LinkedHashMap<>();
-        final Set<NodeRef<?>> removed=new HashSet<>();
+        int rendering;
+        final Map<BindingRef,Integer> donorCounts=new HashMap<>();
         final IdentityHashMap<PrintedSource,List<Provenance>> provenance=new IdentityHashMap<>();
         final List<Provenance> outputProvenance=new ArrayList<>();
-        final IdentityHashMap<Snapshot,Map<DiagnosticRange,List<OriginLink>>> originIndex=new IdentityHashMap<>();
-        List<OriginLink> outputs(Snapshot owner,DiagnosticRange origin) {
-            if(owner==base&&!changes.containsKey(origin.file()))return List.of(new OriginLink(origin,Optional.of(origin)));
-            return originIndex.getOrDefault(owner,Map.of()).getOrDefault(origin,List.of());
+        final Map<Integer,Map<DiagnosticRange,List<OriginLink>>> originIndex=new HashMap<>();
+        List<OriginLink> outputs(int occurrence,DiagnosticRange origin) {
+            if(occurrence==BASE&&!changes.containsKey(origin.file()))return List.of(new OriginLink(origin,Optional.of(origin)));
+            return originIndex.getOrDefault(occurrence,Map.of()).getOrDefault(origin,List.of());
         }
-        PrintedSource owned(PrintedSource printed,Snapshot owner){
-            provenance.put(printed,printed.origins().stream().map(o->new Provenance(o,owner)).toList());return printed;
+        PrintedSource owned(PrintedSource printed,int occurrence){
+            provenance.put(printed,printed.origins().stream().map(o->new Provenance(o,occurrence)).toList());return printed;
         }
         PrintedSource combine(String module,List<PrintedSource> pieces){
             PrintedSource printed=concat(module,pieces);var entries=new ArrayList<Provenance>();int offset=0;
@@ -45,7 +46,7 @@ public final class SourceTransform {
                 for(Provenance entry:provenance.getOrDefault(piece,List.of())) {
                     var link=entry.link();int a=SourceSyntax.charOffset(piece.source(),link.output().startScalarOffset());
                     int b=SourceSyntax.charOffset(piece.source(),link.output().endScalarOffset());
-                    entries.add(new Provenance(new OriginLink(positions.range(module,offset+a,offset+b),link.input()),entry.owner()));
+                    entries.add(new Provenance(new OriginLink(positions.range(module,offset+a,offset+b),link.input()),entry.occurrence()));
                 }offset+=piece.source().length();
             }provenance.put(printed,List.copyOf(entries));return printed;
         }
@@ -102,9 +103,9 @@ public final class SourceTransform {
                 var pieces=new ArrayList<PrintedSource>();int cursor=0;
                 for(Change change:list) {
                     if(change.start()<cursor ||change.end()<change.start())throw new IllegalArgumentException("Overlapping source edits");
-                    pieces.add(owned(SourcePrinter.render(base,module,cursor,change.start(),List.of()),base));pieces.add(change.value());cursor=change.end();
+                    pieces.add(owned(SourcePrinter.render(base,module,cursor,change.start(),List.of()),BASE));pieces.add(change.value());cursor=change.end();
                 }
-                pieces.add(owned(SourcePrinter.render(base,module,cursor,text.length(),List.of()),base));
+                pieces.add(owned(SourcePrinter.render(base,module,cursor,text.length(),List.of()),BASE));
                 PrintedSource printed=combine(module,pieces);sources.put(module,printed.source());origins.addAll(printed.origins());
                 outputProvenance.addAll(provenance.getOrDefault(printed,List.of()));
             }
@@ -114,18 +115,30 @@ public final class SourceTransform {
                     .map(d->d.occurrence()==null?d:d.withOccurrence(d.occurrence().withSnapshotKind(
                         DiagnosticOccurrence.SnapshotKind.REJECTED_CANDIDATE))).toList(),origins);
             for(Provenance entry:outputProvenance) entry.link().input().ifPresent(input ->
-                originIndex.computeIfAbsent(entry.owner(),k->new HashMap<>())
+                originIndex.computeIfAbsent(entry.occurrence(),k->new HashMap<>())
                     .computeIfAbsent(input,k->new ArrayList<>()).add(entry.link()));
-            Map<BindingRef,BindingRef> mapping=mapBindings(candidate);
-            verifyReferences(candidate,mapping);
-            return new TransformResult(true,candidate,mapping,candidate.diagnostics(),origins);
+            var declarations=indexDeclarations(candidate);
+            var mapping=new LinkedHashMap<>(mapBindings(base,BASE,base.bindings.keySet(),declarations));
+            var clones=new ArrayList<Map<BindingRef,BindingRef>>();
+            for(int i=0;i<selections.size();i++) {
+                var selection=selections.get(i);
+                var local=mapBindings(SourceAnalysis.snapshot(selection.replacement().source()),i,selection.locals(),declarations);
+                if(local.size()!=selection.locals().size())throw new IllegalArgumentException("Cloned declaration lost after edit");
+                clones.add(local);
+                local.forEach((old,next)->{
+                    if(!base.bindings.containsKey(old)&&donorCounts.get(old)==1)mapping.put(old,next);
+                });
+            }
+            verifyReferences(candidate,mapping,clones);
+            return new TransformResult(true,candidate,mapping,candidate.diagnostics(),origins,clones);
         }
         void select(Replacement<?> replacement) {
             Snapshot source=SourceAnalysis.snapshot(replacement.source());Object root=source.node(replacement.node());
             var locals=new LinkedHashSet<BindingRef>();
             SourceSyntax.walk(root,node->{BindingRef b=source.declarations.get(node);if(b!=null)locals.add(b);});
             for(BindingRef b:locals) {
-                if(bindingSources.putIfAbsent(b,source)!=null&&source!=base)throw new IllegalArgumentException("Ambiguous duplicated declaration identity");
+                bindingSources.putIfAbsent(b,source);
+                donorCounts.merge(b,1,Integer::sum);
             }
             selections.add(new Selection(replacement,Set.copyOf(locals)));
         }
@@ -135,8 +148,10 @@ public final class SourceTransform {
                 source.binding(entry.getKey());Snapshot target=bindingSources.get(entry.getValue());
                 if(target==null)throw new IllegalArgumentException("Rebinding target is neither base nor inserted declaration");
                 target.binding(entry.getValue());
-                BindingRef previous=rebindings.putIfAbsent(entry.getKey(),entry.getValue());
-                if(previous!=null&&!previous.equals(entry.getValue()))throw new IllegalArgumentException("Inconsistent rebinding");
+                if(selection.locals().contains(entry.getKey()))
+                    throw new IllegalArgumentException("Cannot rebind a clone-local binding");
+                if(!base.bindings.containsKey(entry.getValue())&&donorCounts.getOrDefault(entry.getValue(),0)>1)
+                    throw new IllegalArgumentException("Ambiguous free rebinding to multiple clone occurrences");
             }
             Object root=source.node(replacement.node());
             SourceSyntax.walk(root,node->{BindingRef target=source.target(node);
@@ -145,7 +160,10 @@ public final class SourceTransform {
             });
         }
         PrintedSource render(Replacement<?> replacement,String destination) {
+            int occurrence=rendering++;
             Snapshot source=SourceAnalysis.snapshot(replacement.source());var spellings=new LinkedHashMap<BindingRef,String>();
+            // A clone from base still observes the transaction's explicit renames.
+            for(var entry:names.entrySet())if(source.bindings.containsKey(entry.getKey()))spellings.put(entry.getKey(),entry.getValue());
             for(var entry:replacement.rebindings().entrySet()) {
                 BindingRef target=entry.getValue();Snapshot owner=bindingSources.get(target);
                 String spelling=names.getOrDefault(target,owner.bindingName(target));
@@ -155,9 +173,7 @@ public final class SourceTransform {
                 }
                 spellings.put(entry.getKey(),spelling);
             }
-            // A clone from base still observes the transaction's explicit renames.
-            for(var entry:names.entrySet())if(source.bindings.containsKey(entry.getKey()))spellings.put(entry.getKey(),entry.getValue());
-            PrintedSource printed=owned(SourcePrinter.print(source,replacement.node(),new PrintContext(spellings,Map.of())),source);
+            PrintedSource printed=owned(SourcePrinter.print(source,replacement.node(),new PrintContext(spellings,Map.of())),occurrence);
             Object root=source.node(replacement.node());
             if(root instanceof ExpressionNode||root instanceof TypeNode)
                 printed=combine(destination,List.of(new PrintedSource("(",List.of()),printed,new PrintedSource(")",List.of())));
@@ -177,7 +193,6 @@ public final class SourceTransform {
             Object node=base.node(target);String text=base.modules.get(target.module()).source();
             int start=base.start(node),end=base.end(node);
             changes.computeIfAbsent(target.module(),k->new ArrayList<>()).add(new Change(start,end,value));
-            removed.add(target);
         }
         void insert(NodeRef<?> container,List<?> children,int index,List<PrintedSource> nodes) {
             if(index<0||index>children.size())throw new IllegalArgumentException("Invalid base-relative insertion index");
@@ -191,28 +206,27 @@ public final class SourceTransform {
         PrintedSource tokenPatch(String module,SourcePrinter.Patch patch) {
             var links=new ArrayList<OriginLink>();
             for(var token:SourceSyntax.tokens(patch.text(),module))if(token.scalarLength()>0)links.add(new OriginLink(token.range(module),patch.origin()));
-            return owned(new PrintedSource(patch.text(),links),base);
+            return owned(new PrintedSource(patch.text(),links),BASE);
         }
         private record DeclarationKey(DiagnosticRange range,boolean expression) {}
-        Map<BindingRef,BindingRef> mapBindings(Snapshot candidate) {
-            var mapping=new LinkedHashMap<BindingRef,BindingRef>();
+        Map<DeclarationKey,List<BindingRef>> indexDeclarations(Snapshot candidate) {
             var declarations=new HashMap<DeclarationKey,List<BindingRef>>();
             candidate.bindings.forEach((binding,value)->{
                 Object node=candidate.node(value.declaration());
                 var key=new DeclarationKey(bindingOrigin(candidate,node,binding),node instanceof FunctionExpr);
                 declarations.computeIfAbsent(key,k->new ArrayList<>()).add(binding);
             });
-            for(var entry:bindingSources.entrySet()) {
-                Snapshot owner=entry.getValue();Object declaration=owner.node(owner.binding(entry.getKey()).declaration());
-                DiagnosticRange oldRange=bindingOrigin(owner,declaration,entry.getKey());
-                if(owner==base && !changes.containsKey(owner.ref(declaration).module())) {
-                    var unchanged=declarations.getOrDefault(new DeclarationKey(oldRange,declaration instanceof FunctionExpr),List.of());
-                    if(unchanged.size()==1)mapping.put(entry.getKey(),unchanged.getFirst());
-                    continue;
-                }
-                for(OriginLink link:outputs(owner,oldRange))
+            return declarations;
+        }
+        Map<BindingRef,BindingRef> mapBindings(Snapshot owner,int occurrence,Set<BindingRef> bindings,
+                Map<DeclarationKey,List<BindingRef>> declarations) {
+            var mapping=new LinkedHashMap<BindingRef,BindingRef>();
+            for(var binding:bindings) {
+                Object declaration=owner.node(owner.binding(binding).declaration());
+                DiagnosticRange oldRange=bindingOrigin(owner,declaration,binding);
+                for(OriginLink link:outputs(occurrence,oldRange))
                     for(BindingRef next:declarations.getOrDefault(new DeclarationKey(link.output(),declaration instanceof FunctionExpr),List.of())) {
-                        BindingRef previous=mapping.putIfAbsent(entry.getKey(),next);
+                        BindingRef previous=mapping.putIfAbsent(binding,next);
                         if(previous!=null&&!previous.equals(next))throw new IllegalArgumentException("Ambiguous cloned binding mapping");
                     }
             }
@@ -234,10 +248,8 @@ public final class SourceTransform {
             }
             return false;
         }
-        void verifyReferences(Snapshot candidate,Map<BindingRef,BindingRef> mapping) {
+        void verifyReferences(Snapshot candidate,Map<BindingRef,BindingRef> mapping,List<Map<BindingRef,BindingRef>> clones) {
             // Rechecking alone does not detect type-compatible capture. Verify each surviving bound token.
-            var owners=new LinkedHashSet<Snapshot>();owners.add(base);
-            selections.forEach(s->owners.add(SourceAnalysis.snapshot(s.replacement().source())));
             var candidateReferences=new HashMap<String,NavigableMap<Integer,List<Reference>>>();
             var candidatePatches=new IdentityHashMap<Reference,SourcePrinter.Patch>();
             for(Reference next:candidate.references) {
@@ -248,19 +260,27 @@ public final class SourceTransform {
                 patch.origin().ifPresent(range -> candidateReferences.computeIfAbsent(range.file(),k->new TreeMap<>())
                     .computeIfAbsent(range.startScalarOffset(),k->new ArrayList<>()).add(next));
             }
-            for(Snapshot owner:owners)for(Reference ref:owner.references) {
+            for(int occurrence=BASE;occurrence<selections.size();occurrence++) {
+                Selection selection=occurrence==BASE?null:selections.get(occurrence);
+                Snapshot owner=selection==null?base:SourceAnalysis.snapshot(selection.replacement().source());
+                var shorthandNodes=Collections.newSetFromMap(new IdentityHashMap<Object,Boolean>());
+                for(Object node:owner.syntax.values()) if(node instanceof Property p&&p.key()==null
+                    &&p.value() instanceof IdentifierExpr id&&p.name().equals(id.name())
+                    &&owner.start(p)==owner.start(id)&&owner.end(p)==owner.end(id)) {
+                    shorthandNodes.add(p);shorthandNodes.add(id);
+                }
+                for(Reference ref:owner.references) {
                 if(ref.target().isEmpty()||ref.kind()==ReferenceKind.CALL)continue;
                 Object n=owner.node(ref.occurrence());if(n instanceof FunctionExpr)continue;
-                if(owner==base&&retargeted(n))continue;
-                BindingRef expected=ref.target().get();expected=rebindings.getOrDefault(expected,expected);
-                BindingRef mapped=mapping.get(expected);
+                if(selection==null&&retargeted(n))continue;
+                BindingRef expected=ref.target().get();
+                BindingRef mapped=selection==null?mapping.get(expected):clones.get(occurrence).get(expected);
+                if(selection!=null&&mapped==null)mapped=mapping.get(selection.replacement().rebindings().get(expected));
                 SourcePrinter.Patch old=SourcePrinter.bindingPatch(owner,n,ref.target().get(),owner.bindingName(ref.target().get()));
                 DiagnosticRange original=old.origin().orElseThrow();
-                boolean shorthand=owner.nodes.keySet().stream().map(owner::node).anyMatch(node->node instanceof Property p
-                    &&p.key()==null&&p.value() instanceof IdentifierExpr id&&p.name().equals(id.name())
-                    &&owner.start(p)==owner.start(n)&&owner.end(p)==owner.end(n));
+                boolean shorthand=shorthandNodes.contains(n);
                 boolean roleSurvived=false;
-                List<OriginLink> links=outputs(owner,original);
+                List<OriginLink> links=outputs(occurrence,original);
                 for(OriginLink link:links) {
                     if(mapped==null)throw new IllegalArgumentException("Surviving occurrence lost its binding: "+owner.bindingName(ref.target().get()));
                     boolean found=false;
@@ -295,6 +315,7 @@ public final class SourceTransform {
                 }
                 if(shorthand&&!links.isEmpty()&&!roleSurvived)
                     throw new IllegalArgumentException("Lost shorthand binding role: "+owner.bindingName(ref.target().get()));
+                }
             }
         }
     }
