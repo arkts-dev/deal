@@ -155,7 +155,21 @@ public final class CompilerSourceApiTest {
         require(result.writes().stream().anyMatch(p->p.steps().contains(new PathStep.Field(binding(alias,"n")))),"function alias substitution");
         require(result.unknowns().isEmpty(),"known alias target");
     }
+    private static void shorthandRenames(){
+        var record=check("function f(): string { let x=\"value\"; let r: Record<string,string>={x}; return r[\"x\"] as string; }");
+        var local=SourceTransform.apply(record,List.of(new SourceEdit.Rename(binding(record,"x"),"y")));
+        accepted(local);
+        require(local.snapshot().modules().get("main.deal").source().contains("{x: y}"),"local rename preserves Record key");
+        var object=check("class Box { x: string; } function f(): Box { let x=\"value\"; return {x}; }");
+        var field=object.references().stream().filter(r->r.kind()==ReferenceKind.DECLARATION&&object.node(r.occurrence()) instanceof ClassField).findFirst().orElseThrow().target().orElseThrow();
+        var value=object.references().stream().filter(r->r.kind()==ReferenceKind.DECLARATION&&object.node(r.occurrence()) instanceof VariableDeclaration).findFirst().orElseThrow().target().orElseThrow();
+        var renamedValue=SourceTransform.apply(object,List.of(new SourceEdit.Rename(value,"y")));accepted(renamedValue);
+        require(renamedValue.snapshot().modules().get("main.deal").source().contains("{x: y}"),"class shorthand value is independent of field");
+        var renamedField=SourceTransform.apply(object,List.of(new SourceEdit.Rename(field,"y")));accepted(renamedField);
+        require(renamedField.snapshot().modules().get("main.deal").source().contains("{y: x}"),"class shorthand field is independent of value");
+    }
     private static void rebindings(){
+        shorthandRenames();
         var base=check("function target(): number { return 7; } function main(): void {}");
         var donor=check("function source(): number { return 1; } function helper(): number { return source(); }");
         NodeRef<StatementNode> helper=(NodeRef<StatementNode>)(NodeRef<?>)donor.binding(binding(donor,"helper")).declaration();

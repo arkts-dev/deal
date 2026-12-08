@@ -40,6 +40,22 @@ public final class SourcePrinter {
                     Patch patch=bindingPatch(source,node,entry.getKey(),entry.getValue());
                     result.put(patch.start(),patch);
                 }
+        // Shorthand has two independent roles at one token: the authored key
+        // and the checked value binding. Render both roles together, once.
+        for(var occurrence:source.nodes.keySet())if(occurrence.module().equals(module)
+                &&source.node(occurrence) instanceof Property property
+                &&property.key()==null&&property.value() instanceof IdentifierExpr value
+                &&property.name().equals(value.name())
+                &&source.start(property)==source.start(value)&&source.end(property)==source.end(value)) {
+            BindingRef field=source.target(property),binding=source.target(value);
+            String key=names.getOrDefault(field,property.name());
+            String expression=names.getOrDefault(binding,value.name());
+            if(!key.equals(property.name())||!expression.equals(value.name())) {
+                int start=source.start(property),end=source.end(property);
+                result.put(start,new Patch(start,end,key.equals(expression)?key:key+": "+expression,
+                    Optional.of(origin(source,module,start,end))));
+            }
+        }
         for(var entry:imports.entrySet()) {
             Object node=source.node(source.binding(entry.getKey()).declaration());
             if(!(node instanceof ImportDeclaration))throw new IllegalArgumentException("Not an import binding");

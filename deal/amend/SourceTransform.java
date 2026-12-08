@@ -253,7 +253,12 @@ public final class SourceTransform {
                 BindingRef mapped=mapping.get(expected);
                 SourcePrinter.Patch old=SourcePrinter.bindingPatch(owner,n,ref.target().get(),owner.bindingName(ref.target().get()));
                 DiagnosticRange original=old.origin().orElseThrow();
-                for(OriginLink link:outputs(owner,original)) {
+                boolean shorthand=owner.nodes.keySet().stream().map(owner::node).anyMatch(node->node instanceof Property p
+                    &&p.key()==null&&p.value() instanceof IdentifierExpr id&&p.name().equals(id.name())
+                    &&owner.start(p)==owner.start(n)&&owner.end(p)==owner.end(n));
+                boolean roleSurvived=false;
+                List<OriginLink> links=outputs(owner,original);
+                for(OriginLink link:links) {
                     if(mapped==null)throw new IllegalArgumentException("Surviving occurrence lost its binding: "+owner.bindingName(ref.target().get()));
                     boolean found=false;
                     var located=candidateReferences.getOrDefault(link.output().file(),Collections.emptyNavigableMap())
@@ -261,17 +266,18 @@ public final class SourceTransform {
                         .values().stream().flatMap(Collection::stream).toList();
                     for(Reference next:located) {
                         if(next.target().isEmpty()||next.kind()==ReferenceKind.CALL)continue;
+                        if(shorthand&&next.kind()!=ref.kind())continue;
                         Object target=candidate.node(next.occurrence());if(target instanceof FunctionExpr)continue;
                         var patch=candidatePatches.get(next);
                         boolean namespacePrefix=next.kind()==ReferenceKind.READ&&candidate.node(candidate.binding(next.target().get()).declaration()) instanceof ImportDeclaration;
                         if(namespacePrefix&&!(owner.node(owner.binding(ref.target().get()).declaration()) instanceof ImportDeclaration))continue;
                         if(patch.origin().filter(r->r.file().equals(link.output().file())&&r.startScalarOffset()>=link.output().startScalarOffset()
                             &&r.endScalarOffset()<=link.output().endScalarOffset()).isPresent()&&(ref.kind()==ReferenceKind.IMPORT||next.kind()!=ReferenceKind.IMPORT)) {
-                            found=true;
+                            found=true;roleSurvived=true;
                             if(!next.target().get().equals(mapped))throw new IllegalArgumentException("Binding capture/collision after edit: "+owner.bindingName(ref.target().get())+" expected="+mapped+" actual="+next.target().get()+" kind="+next.kind());
                         }
                     }
-                    if(!found) {
+                    if(!found&&!shorthand) {
                         // A qualified spelling has a separate namespace-prefix token. Its member token
                         // carries the same authored origin and is validated by the next link.
                         boolean qualifiedPrefix=located.stream().anyMatch(r->r.kind()==ReferenceKind.READ&&r.target().isPresent()
@@ -284,6 +290,8 @@ public final class SourceTransform {
                         if(!qualifiedPrefix)throw new IllegalArgumentException("Lost bound occurrence after edit: "+owner.bindingName(ref.target().get())+" token="+link.output());
                     }
                 }
+                if(shorthand&&!links.isEmpty()&&!roleSurvived)
+                    throw new IllegalArgumentException("Lost shorthand binding role: "+owner.bindingName(ref.target().get()));
             }
         }
     }
