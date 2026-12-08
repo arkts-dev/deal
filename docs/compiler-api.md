@@ -51,7 +51,7 @@ enum Dispatch { STATIC, INTRINSIC, DYNAMIC, UNRESOLVED }
 // Unresolved/incomplete never proves safety.
 ```
 
-Fragments check supplied declarations/imports/variables/expected-types without execution. Expression fragments with no expected type are inferred without a contextual type; an explicit `void` expects a void expression, not a discarded value. Expression and statement slots have a synchronous enclosing scope; nested authored functions retain their own async context. Unchanged dependency-closed modules reuse immutable checked facts and occurrence traversal indexes; all exposed node/binding references are rebased to the new snapshot revision. Changed modules and their importers are invalidated. Invalid facts grant no proof. Preserve storage/refined types, nominal/nullish/readonly semantics. Canonical notation ≠ source spelling.
+Fragments check supplied declarations/imports/variables/expected-types without execution. Expression fragments with no expected type are inferred without a contextual type; an explicit `void` expects a void expression, not a discarded value. Expression and statement slots have a synchronous enclosing scope; nested authored functions retain their own async context. Declaration fragments extend the context module after its leading imports and expose a root containing only payload statements. They do not accept context variables. Unchanged dependency-closed modules reuse immutable checked facts and occurrence traversal indexes; all exposed node/binding references are rebased to the new snapshot revision. Changed modules and their importers are invalidated. Invalid facts grant no proof. Preserve storage/refined types, nominal/nullish/readonly semantics. Canonical notation ≠ source spelling.
 
 ## Transformation
 

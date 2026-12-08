@@ -841,10 +841,21 @@ public final class CompilerSourceApiTest {
         var fragment=SourceAnalysis.checkFragment(new FragmentInput("literal.deal","{ n: 4 }",FragmentKind.EXPRESSION,Optional.of(type)),
             new FragmentContext(closure,"main.deal",Map.of(),Map.of("A","./a")));
         require(fragment.snapshot().diagnostics().isEmpty(),fragment.snapshot().diagnostics());
-        var declarations=SourceAnalysis.checkFragment(new FragmentInput("helpers.deal","function helper(): number { return 1; } function other(): number { return helper(); }",FragmentKind.DECLARATIONS,Optional.empty()),
-            new FragmentContext(closure,"main.deal",Map.of(),Map.of()));
+        var declarationContext=check(Map.of("a.deal","export class State { n: number; }",
+            "b.deal","export function value(): number { return 1; }",
+            "main.deal","import * as A from \"./a\"; function f(state: A.State): number { return state.n; }"));
+        String helpers="import * as B from \"./b\"; function helper(): number { return f({n: B.value()}); }";
+        var declarations=SourceAnalysis.checkFragment(new FragmentInput("helpers.deal",helpers,FragmentKind.DECLARATIONS,Optional.empty()),
+            new FragmentContext(declarationContext,"main.deal",Map.of(),Map.of()));
         require(declarations.snapshot().diagnostics().isEmpty(),declarations.snapshot().diagnostics());
-        require(declarations.snapshot().node(declarations.root().orElseThrow()) instanceof ProgramNode,"declaration list root");
+        var payload=(ProgramNode)declarations.snapshot().node(declarations.root().orElseThrow());
+        require(payload.statements().size()==2&&payload.statements().getFirst() instanceof ImportDeclaration i&&i.alias().equals("B")
+            &&payload.statements().getLast() instanceof FunctionDeclaration f&&f.name().equals("helper"),"root contains only payload declarations");
+        require(SourcePrinter.print(declarations.snapshot(),declarations.root().orElseThrow(),new PrintContext(Map.of(),Map.of())).source().equals(helpers),
+            "declaration root prints without context");
+        var unclosed=SourceAnalysis.checkFragment(new FragmentInput("helpers.deal","/*",FragmentKind.DECLARATIONS,Optional.empty()),
+            new FragmentContext(declarationContext,"main.deal",Map.of(),Map.of()));
+        require(unclosed.root().isEmpty()&&!unclosed.snapshot().diagnostics().isEmpty(),"declarations may not consume context");
     }
     private static void unicodeOrigins(){
         var s=check("// 😀\\r\\nfunction f(value: number): string { let text: string = \"😀\"; return `${text}:${value}`; }".replace("\\r\\n","\r\n"));

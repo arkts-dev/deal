@@ -35,6 +35,9 @@ public final class SourceAnalysis {
         String original = base.modules.get(module).source();
         context.variables().keySet().forEach(SourcePrinter::identifier);
         context.imports().keySet().forEach(SourcePrinter::identifier);
+        boolean declarations=input.kind()==FragmentKind.DECLARATIONS;
+        if(declarations&&!context.variables().isEmpty())
+            throw new IllegalArgumentException("Declaration fragments do not have a parameter scope");
         String name = "fragment";
 
         StringBuilder prefix = new StringBuilder();
@@ -58,16 +61,20 @@ public final class SourceAnalysis {
         };
         String tail = switch (input.kind()) {
             case DECLARATIONS -> "";
-            case TYPE -> " { let fragmentError: Error = { name: \"Fragment\", message: \"type\" }; throw fragmentError; }";
+            case TYPE -> "\n { let fragmentError: Error = { name: \"Fragment\", message: \"type\" }; throw fragmentError; }";
             case EXPRESSION -> "\n; }";
             case STATEMENTS -> "\n}";
         };
         // Keep the declaring module identity: no copied classes or invented nominal identities.
-        String text = input.kind()==FragmentKind.DECLARATIONS
-            ? prefix+input.text()+"\n"+original : prefix + original + "\n" + head + input.text() + tail;
+        int split=original.length();
+        if(declarations) for(StatementNode statement:base.modules.get(module).ast().statements()) {
+            if(!(statement instanceof ImportDeclaration)) { split=statement.span().startScalarOffset(); break; }
+        }
+        String before=prefix+original.substring(0,split)+"\n"+head;
+        String text=before+input.text()+tail+(declarations?"\n"+original.substring(split):"");
         var sources = base.sources();
         sources.put(module, text);
-        int start = input.kind()==FragmentKind.DECLARATIONS?prefix.length():(prefix + original + "\n" + head).length();
+        int start = before.length();
         int end = start + input.text().length();
         Engine engine=new Engine(sources,base.engine.external,base.engine);
         engine.fragmentOrigins=new FragmentOrigins(module,input.sourceId(),start,end,input.text());
@@ -77,31 +84,58 @@ public final class SourceAnalysis {
         engine.checkAll();
         // A clean combined module does not prove that the payload occupied its
         // requested slot. Check the wrapper's exact producer-owned geometry.
-        if(input.kind()!=FragmentKind.DECLARATIONS) {
+        Object payload=null;
+        var range=new SourcePrinter.Positions(text).range(module,start,end);
+        if(declarations) {
+            var authored=new ArrayList<StatementNode>();
+            boolean bounded=true;
+            for(var statement:engine.modules.get(module).ast().statements()) {
+                var span=statement.span();
+                if(span.endScalarOffset()<=start||span.startScalarOffset()>=end)continue;
+                if(span.startScalarOffset()<start||span.endScalarOffset()>end
+                    || !(statement instanceof ImportDeclaration || statement instanceof ExportDeclaration
+                        || statement instanceof FunctionDeclaration || statement instanceof ClassDeclaration)) {
+                    bounded=false; break;
+                }
+                authored.add(statement);
+            }
+            // Require the same statement boundaries at payload EOF as in context.
+            var lexed=new deal.lexer.Lexer(input.text(),input.sourceId()).tokenize();
+            var parsed=new deal.parser.Parser(lexed.tokens(),input.sourceId()).parse();
+            var standalone=parsed.program().statements();
+            bounded&=lexed.diagnostics().isEmpty()&&parsed.diagnostics().isEmpty()&&standalone.size()==authored.size();
+            for(int i=0;bounded&&i<authored.size();i++) {
+                var local=standalone.get(i).span(); var combined=authored.get(i).span();
+                bounded=combined.startScalarOffset()==start+local.startScalarOffset()
+                    &&combined.endScalarOffset()==start+local.endScalarOffset();
+            }
+            if(bounded) {
+                var first=authored.isEmpty()?null:authored.getFirst().span();
+                var last=authored.isEmpty()?null:authored.getLast().span();
+                var span=first==null?new Span(module,range.startLine(),range.startColumn(),
+                    range.startLine(),range.startColumn(),start,start):new Span(module,
+                    first.startLine(),first.startColumn(),last.endLine(),last.endColumn(),
+                    first.startScalarOffset(),last.endScalarOffset());
+                engine.declarationFragment=new ProgramNode(span,List.copyOf(authored));
+                payload=engine.declarationFragment;
+            }
+        } else {
             FunctionDeclaration wrapper=engine.fragmentScope;
-            boolean bounded=wrapper!=null&&wrapper.body()!=null&&wrapper.span().endScalarOffset()==text.length();
-            if(bounded&&input.kind()==FragmentKind.TYPE)
-                bounded=wrapper.body().span().startScalarOffset()>=end;
-            if(bounded&&input.kind()==FragmentKind.EXPRESSION)
-                bounded=wrapper.body().statements().size()==1
-                    &&wrapper.body().statements().getFirst() instanceof ReturnStatement returned
-                    &&returned.expr().isPresent()&&returned.span().endScalarOffset()==end+2;
-            if(!bounded)engine.diagnostics.add(CompilerDiagnostic.error(DiagnosticCode.E6005,
-                "Fragment must occupy exactly the requested syntax slot",new SourcePrinter.Positions(text).range(module,start,end)));
-        }
-        Snapshot checked=new Snapshot(engine,base);
-        Optional<NodeRef<?>> root = checked.nodes.entrySet().stream()
-            .filter(e -> e.getKey().module().equals(module))
-            .filter(e -> {
-                Object n = checked.node(e.getKey());
-                int a = SourceSyntax.start(n, text), b = SourceSyntax.end(n, text);
-                return switch (input.kind()) {
-                    case EXPRESSION -> n instanceof ExpressionNode && a >= start && b <= end;
-                    case TYPE -> n instanceof TypeNode && a >= start && b <= end;
-                    case STATEMENTS -> n instanceof Block && a < start && b > end;
-                    case DECLARATIONS -> n instanceof ProgramNode;
+            if(wrapper!=null&&wrapper.body()!=null&&wrapper.span().endScalarOffset()==text.length()) {
+                payload=switch(input.kind()) {
+                    case STATEMENTS -> wrapper.body();
+                    case TYPE -> wrapper.body().span().startScalarOffset()>=end?wrapper.returnType():null;
+                    case EXPRESSION -> wrapper.body().statements().size()==1
+                        &&wrapper.body().statements().getFirst() instanceof ReturnStatement returned
+                        &&returned.span().endScalarOffset()==end+2?returned.expr().orElse(null):null;
+                    case DECLARATIONS -> throw new AssertionError();
                 };
-            }).max(Comparator.comparingInt(e -> e.getValue().scalarLength())).map(Map.Entry::getKey);
+            }
+        }
+        if(payload==null)engine.diagnostics.add(CompilerDiagnostic.error(DiagnosticCode.E6005,
+            "Fragment must occupy exactly the requested syntax slot",range));
+        Snapshot checked=new Snapshot(engine,base);
+        Optional<NodeRef<?>> root=payload==null?Optional.empty():Optional.of(checked.ref(payload));
         return new FragmentResult(checked, root);
     }
 
@@ -169,6 +203,7 @@ public final class SourceAnalysis {
         FragmentOrigins fragmentOrigins;
         int fragmentScopeStart=-1;
         FunctionDeclaration fragmentScope;
+        ProgramNode declarationFragment;
         NameResolver.FragmentMode fragmentMode=NameResolver.FragmentMode.BODY;
         Engine(Map<String,String> sources, ModuleResolver external) { this(sources,external,null); }
         Engine(Map<String,String> sources, ModuleResolver external, Engine previous) {
@@ -195,7 +230,8 @@ public final class SourceAnalysis {
                 var invalid=new HashSet<String>();
                 for(String module:this.sources.keySet())
                     if(!this.sources.get(module).equals(previous.sources.get(module))
-                        || !dependencies.get(module).equals(previous.dependencies.get(module))) invalid.add(module);
+                        || !dependencies.get(module).equals(previous.dependencies.get(module))
+                        || previous.fragmentOrigins!=null&&module.equals(previous.fragmentOrigins.module())) invalid.add(module);
                 boolean changed;
                 do { changed=false;
                     for(String module:this.sources.keySet()) if(!invalid.contains(module)

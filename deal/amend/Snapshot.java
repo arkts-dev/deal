@@ -79,6 +79,12 @@ final class Snapshot implements SourceSnapshot {
             } else {
                 var ordered=new ArrayList<Object>();moduleNodes.put(module,ordered);
                 index(m.ast(),module,m.checks().symbolTable());
+                if(engine.declarationFragment!=null && module.equals(fragmentOrigins.module())) {
+                    var payload=engine.declarationFragment;
+                    NodeRef<?> ref=new NodeRef<>(revision,module,nodes.size());
+                    nodes.put(ref,payload.span().range());syntax.put(ref,payload);handles.put(payload,ref);
+                    scopes.put(payload,m.checks().symbolTable());ordered.add(payload);
+                }
                 moduleNodes.put(module,List.copyOf(ordered));
             }
         });
