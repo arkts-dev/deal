@@ -48,6 +48,23 @@ public final class EffectHeapLifecycleTest {
             CompilerSourceApiTest.require(!summary.writes().isEmpty(),test.name()+": assignment observed");
         }
     }
+    private static void neverHostCompletion(){
+        for(boolean async:List.of(false,true)) {
+            var source=CompilerSourceApiTest.check(Map.of("host.d.deal",async
+                ?"export function stop(): Promise<never>;":"export function stop(): never;",
+                "main.deal","import * as host from \"host\"; "+(async?"async ":"")
+                    +"function probe(xs: number[]): "+(async?"Promise<void>":"void")+" { "
+                    +(async?"await ":"")+"host.stop(); xs[0]=9; }"));
+            var root=CompilerSourceApiTest.binding(source,"probe");
+            var summary=EffectAnalysis.summarize(source,Set.of(root)).get(root);
+            CompilerSourceApiTest.require(summary.unknowns().isEmpty()&&summary.writes().isEmpty(),
+                "never host has no normal continuation: "+summary);
+        }
+        var caught=CompilerSourceApiTest.check(Map.of("host.d.deal","export function stop(): never;",
+            "main.deal","import * as host from \"host\"; function probe(xs: number[]): void { try { host.stop(); } catch(e) { xs[0]=9; } }"));
+        var root=CompilerSourceApiTest.binding(caught,"probe");
+        CompilerSourceApiTest.require(!EffectAnalysis.summarize(caught,Set.of(root)).get(root).writes().isEmpty(),"never host remains catchable");
+    }
     private static void liveCallbackInputs(){
         for(String traversal:List.of(
                 "own.map((row: Box,index: number): number => { if(index === 0) { own[1]=borrowed; } row.n=9; return 0; });",
@@ -88,5 +105,5 @@ public final class EffectHeapLifecycleTest {
             List.of(new PathStep.Field(CompilerSourceApiTest.binding(source,"n"))))),
             "capture observes later binding assignments");
     }
-    public static void main(String[] args){run();closureEnvironments();liveCallbackInputs();System.out.println("EffectHeapLifecycleTest: all cases passed");}
+    public static void main(String[] args){run();closureEnvironments();liveCallbackInputs();neverHostCompletion();System.out.println("EffectHeapLifecycleTest: all cases passed");}
 }

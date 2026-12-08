@@ -373,8 +373,8 @@ public final class EffectAnalysis {
                     // A declared host call with only scalar inputs/results cannot
                     // obtain a caller heap alias. Keep the call fact and exception
                     // edge; this is a memory proof, not a determinism/effect proof.
-                    normal.join(before);
-                    mayThrow(normal,arguments.stream().flatMap(Set::stream).collect(java.util.stream.Collectors.toSet()));
+                    mayThrow(before,arguments.stream().flatMap(Set::stream).collect(java.util.stream.Collectors.toSet()));
+                    if(!(((Type.Func)source.binding(candidate).type()).returnType() instanceof Type.Never))normal.join(before);
                 } else complete=false;
             }
             if(!complete){normal.join(before);mayThrow(normal,arguments.stream().flatMap(Set::stream).collect(java.util.stream.Collectors.toSet()));unknown(call,UnknownKind.UNRESOLVED_CALL);arguments.forEach(a->escape(a,normal));escape(callee,normal);}
