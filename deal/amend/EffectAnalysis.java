@@ -9,12 +9,34 @@ public final class EffectAnalysis {
     private EffectAnalysis() {}
     private static final int CALL_LIMIT=32, PATH_LIMIT=24, LOOP_LIMIT=32;
 
+    /**
+     * Trusted host-memory behavior, never permission or determinism.
+     * READ_ONLY reads argument graphs without mutation, retention or source callbacks;
+     * it cannot mutate other source storage. An exceptional result is either a fresh
+     * Error or an Error reachable from the arguments, never a hidden borrowed alias.
+     */
+    public enum ExternalMemory { READ_ONLY }
+
     public static Map<BindingRef,EffectSummary> summarize(SourceSnapshot source,Set<BindingRef> roots) {
+        return summarize(source,roots,Map.of());
+    }
+
+    /** Contracts are keyed by this snapshot's external declaration bindings, not routing names. */
+    public static Map<BindingRef,EffectSummary> summarize(SourceSnapshot source,Set<BindingRef> roots,
+            Map<BindingRef,ExternalMemory> externalMemory) {
         Snapshot snapshot=SourceAnalysis.snapshot(source);var out=new LinkedHashMap<BindingRef,EffectSummary>();
+        externalMemory=Map.copyOf(externalMemory);
+        for(var entry:externalMemory.entrySet()) {
+            Binding binding=snapshot.binding(entry.getKey());
+            if(!(snapshot.node(binding.declaration()) instanceof FunctionDeclaration function)
+                ||!(function.isExternal()||function.body()==null)||!entry.getKey().module().endsWith(".d.deal")
+                ||!(binding.type() instanceof Type.Func signature)||!Analysis.scalarBoundary(signature.returnType())||signature.returnType() instanceof Type.Never)
+                throw new IllegalArgumentException("External memory contract requires a scalar-result host declaration");
+        }
         var ordered=new TreeSet<BindingRef>(Comparator.comparing(BindingRef::module).thenComparingLong(BindingRef::id));
         ordered.addAll(roots);
         for(BindingRef root:ordered) {
-            snapshot.binding(root);var analysis=new Analysis(snapshot);Object declaration=snapshot.node(snapshot.binding(root).declaration());
+            snapshot.binding(root);var analysis=new Analysis(snapshot,externalMemory);Object declaration=snapshot.node(snapshot.binding(root).declaration());
             analysis.invoke(declaration,List.of(),new State(),List.of(),new LinkedHashSet<>());
             out.put(root,analysis.result());
         }
@@ -70,6 +92,9 @@ public final class EffectAnalysis {
         final Map<NodeRef<?>,Set<AccessPath>> results=new LinkedHashMap<>();
         final Map<BindingRef,Set<AccessPath>> captures=new LinkedHashMap<>();
         final Deque<Handler> handlers=new ArrayDeque<>();
+        final Set<HeapRoot> decoded=new LinkedHashSet<>();
+        final Map<NodeRef<?>,Boolean> readOnly=new HashMap<>();
+        final Map<BindingRef,ExternalMemory> externalMemory;
         int remaining=100_000;
         boolean admit(Object node){if(remaining-- > 0)return true;unknown(node,UnknownKind.ANALYSIS_LIMIT);return false;}
         void mayThrow(State state,Set<AccessPath> values){
@@ -77,13 +102,14 @@ public final class EffectAnalysis {
             Handler handler=handlers.peek();
             if(handler!=null){handler.state.join(state);handler.values.addAll(values);}
         }
-        Analysis(Snapshot source){this.source=source;}
+        Analysis(Snapshot source,Map<BindingRef,ExternalMemory> externalMemory){this.source=source;this.externalMemory=externalMemory;}
         EffectSummary result(){return new EffectSummary(reads,writes,calls,escapes,returns,aliases,unknowns);}
         AccessPath binding(BindingRef binding){return new AccessPath(new HeapRoot.Binding(binding),List.of());}
         void unknown(Object n,UnknownKind kind){unknowns.add(new Unknown(source.ref(n),kind));}
         Set<AccessPath> union(Set<AccessPath> a,Set<AccessPath> b){var result=new LinkedHashSet<>(a);result.addAll(b);return result;}
         Set<AccessPath> step(Set<AccessPath> roots,PathStep step,Object at){
             var out=new LinkedHashSet<AccessPath>();for(AccessPath path:roots){
+                if(decoded.contains(path.root())){out.add(new AccessPath(path.root(),List.of()));continue;}
                 if(path.steps().size()>=PATH_LIMIT){unknown(at,UnknownKind.ANALYSIS_LIMIT);continue;}
                 var steps=new ArrayList<>(path.steps());steps.add(step);out.add(new AccessPath(path.root(),steps));
             }return out;
@@ -111,6 +137,10 @@ public final class EffectAnalysis {
             Block body=body(declaration);
             if(declaration instanceof FunctionDeclaration function && function.isExternal())body=null;
             if(body==null){mayThrow(state,Set.of());unknown(declaration,UnknownKind.UNRESOLVED_CALL);arguments.forEach(this::escape);return Set.of();}
+            if(active.contains(source.ref(declaration)) && readOnlyScalar(declaration)) {
+                // Whole-root reads cover every recursively reached descendant.
+                arguments.forEach(values->reads.addAll(reachable(values,state)));mayThrow(state,Set.of());return Set.of();
+            }
             if(context.size()>=CALL_LIMIT||!active.add(source.ref(declaration))){unknown(declaration,UnknownKind.ANALYSIS_LIMIT);arguments.forEach(this::escape);return Set.of();}
             Span declarationSpan=SourceSyntax.span(declaration);
             if(source.engine.diagnostics.stream().anyMatch(d->d.severity().equals("error")&&d.file().equals(declarationSpan.file())
@@ -172,7 +202,9 @@ public final class EffectAnalysis {
                     exits.join(statement(n.tryBlock(),state,context,active,returned));handlers.pop();
                     if(handler.state.reachable){
                         BindingRef b=source.declarations.get(n);
-                        if(b!=null){handler.values.add(binding(b));handler.state.variables.put(b,handler.values);alias(n,binding(b),handler.values);}
+                        if(b!=null){
+                            handler.values.add(binding(b));handler.state.variables.put(b,handler.values);alias(n,binding(b),handler.values);
+                        }
                         exits.join(statement(n.catchBlock(),handler.state,context,active,returned));state.join(handler.state);
                     }
                 }
@@ -309,20 +341,76 @@ public final class EffectAnalysis {
             for(AccessPath path:callee)if(path.root() instanceof HeapRoot.Binding b&&path.steps().isEmpty())candidates.add(b.binding());
             Set<AccessPath> result=new LinkedHashSet<>();boolean complete=!candidates.isEmpty();
             for(AccessPath path:callee)if(!(path.root() instanceof HeapRoot.Binding b&&path.steps().isEmpty()
-                &&(body(source.node(source.binding(b.binding()).declaration()))!=null||scalarDeclaration(b.binding()))))complete=false;
+                &&(body(source.node(source.binding(b.binding()).declaration()))!=null||scalarDeclaration(b.binding())
+                    ||externalMemory.containsKey(b.binding()))))complete=false;
             State before=state.copy(),normal=State.unreachable();
             for(BindingRef candidate:candidates){
                 Object declaration=source.node(source.binding(candidate).declaration());
                 if(body(declaration)!=null){State branch=before.copy();result.addAll(invoke(declaration,arguments,branch,nested,active));normal.join(branch);}
+                else if(externalMemory.containsKey(candidate)) {
+                    normal.join(before);
+                    arguments.forEach(values->reads.addAll(reachable(values,normal)));
+                    // A host can fail by throwing an argument: preserve that identity.
+                    mayThrow(normal,arguments.stream().flatMap(values->reachable(values,normal).stream()).collect(java.util.stream.Collectors.toSet()));
+                }
                 else if(scalarDeclaration(candidate)) {
                     // A declared host call with only scalar inputs/results cannot
                     // obtain a caller heap alias. Keep the call fact and exception
                     // edge; this is a memory proof, not a determinism/effect proof.
-                    normal.join(before);mayThrow(normal,Set.of());
+                    normal.join(before);
+                    mayThrow(normal,arguments.stream().flatMap(Set::stream).collect(java.util.stream.Collectors.toSet()));
                 } else complete=false;
             }
-            if(!complete){normal.join(before);mayThrow(normal,Set.of());unknown(call,UnknownKind.UNRESOLVED_CALL);arguments.forEach(a->escape(a,normal));escape(callee,normal);}
+            if(!complete){normal.join(before);mayThrow(normal,arguments.stream().flatMap(Set::stream).collect(java.util.stream.Collectors.toSet()));unknown(call,UnknownKind.UNRESOLVED_CALL);arguments.forEach(a->escape(a,normal));escape(callee,normal);}
             state.replace(normal);
+            return result;
+        }
+        /** Prove a recursive scalar-result closure has no stores/escapes or opaque calls. */
+        private boolean readOnlyScalar(Object declaration) {
+            NodeRef<?> ref=source.ref(declaration);
+            return readOnly.computeIfAbsent(ref,key->readOnlyScalar(declaration,new HashSet<>()));
+        }
+        private boolean readOnlyScalar(Object declaration,Set<NodeRef<?>> visiting) {
+            if(!visiting.add(source.ref(declaration)))return true;
+            if(visiting.size()>CALL_LIMIT)return false;
+            if(!(source.binding(source.declarations.get(declaration)).type() instanceof Type.Func signature)
+                ||!scalarBoundary(signature.returnType())||signature.returnType() instanceof Type.Never||body(declaration)==null)return false;
+            var locals=new HashSet<BindingRef>();
+            SourceSyntax.walk(declaration,n->{BindingRef b=source.declarations.get(n);if(b!=null)locals.add(b);});
+            final boolean[] valid={true};
+            SourceSyntax.walk(body(declaration),n->{
+                if(!valid[0])return;
+                if(n instanceof ThrowStatement||n instanceof DeleteStatement||n instanceof FunctionExpr
+                    ||n instanceof FunctionDeclaration){valid[0]=false;return;}
+                if(n instanceof AssignmentExpr a && (!(a.target() instanceof IdentifierExpr)
+                    ||!locals.contains(source.target(a.target())))){valid[0]=false;return;}
+                if(n instanceof IdentifierExpr id) {
+                    BindingRef b=source.target(id);
+                    if(b!=null && !locals.contains(b)) {
+                        Object target=source.node(source.binding(b).declaration());
+                        if(!(target instanceof FunctionDeclaration||target instanceof ImportDeclaration))valid[0]=false;
+                    }
+                }
+                if(n instanceof CallExpr call) {
+                    CallTarget target=source.resolvedCall(source.ref(call));
+                    if(target.dispatch()==Dispatch.INTRINSIC && target.complete()) {
+                        IntrinsicMemory effect=memory(source.module(call).checks().selections().intrinsics().get(call));
+                        if(effect!=IntrinsicMemory.SCALAR && effect!=IntrinsicMemory.READ
+                            &&!target.intrinsicId().orElse("").equals("Object.keys"))valid[0]=false;
+                    } else if(target.dispatch()==Dispatch.STATIC && target.complete()) {
+                        for(BindingRef b:target.candidates())if(!readOnlyScalar(source.node(source.binding(b).declaration()),visiting))valid[0]=false;
+                    } else valid[0]=false;
+                }
+            });
+            return valid[0];
+        }
+        private Set<AccessPath> reachable(Set<AccessPath> roots,State state) {
+            var result=new LinkedHashSet<>(roots);boolean changed;
+            do {
+                changed=false;
+                for(var entry:state.heap.entrySet())if(result.stream().anyMatch(p->p.root().equals(entry.getKey().root())))
+                    changed|=result.addAll(entry.getValue());
+            } while(changed);
             return result;
         }
         private boolean scalarDeclaration(BindingRef binding) {
@@ -368,7 +456,7 @@ public final class EffectAnalysis {
                 // The runtime traverses arbitrary depth without invoking source hooks.
                 // A whole-root read conservatively includes every reachable descendant;
                 // there is no alias-bearing result, mutation or external escape.
-                arguments.forEach(reads::addAll);
+                arguments.forEach(values->reads.addAll(reachable(values,state)));
                 return Set.of();
             }
             if(id.equals("Object.keys")||id.equals("Object.hasOwn"))
@@ -378,7 +466,9 @@ public final class EffectAnalysis {
                 if(array)items.addAll(dereference(elements,state));
                 if(method.equals("concat")&&!arguments.isEmpty())reads.addAll(step(arguments.get(0),new PathStep.Element(),call));
                 if(id.equals("JSON.parse")) {
-                    unknown(call,UnknownKind.UNSUPPORTED); // recursive decoded interior has no finite exact alias expansion
+                    // Collapse the entirely fresh decoded graph, not its later stores.
+                    // A borrowed value injected into it must still be dereferenced.
+                    for(AccessPath root:fresh){decoded.add(root.root());items.add(root);}
                 }
                 if(method.equals("concat")&&!arguments.isEmpty())items.addAll(dereference(step(arguments.get(0),new PathStep.Element(),call),state));
                 int callback=method.equals("map")||method.equals("filter")||method.equals("toSorted")?0:id.equals("Array.from")?1:-1;

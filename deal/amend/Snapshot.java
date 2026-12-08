@@ -30,13 +30,21 @@ final class Snapshot implements SourceSnapshot {
     final Map<String,SourcePrinter.Positions> positions=new HashMap<>();
     final SourcePrinter.Positions fragmentPositions;
 
-    Snapshot(SourceAnalysis.Engine engine) {
+    private final Map<String,List<Object>> moduleNodes=new LinkedHashMap<>();
+    private final Map<String,List<Reference>> moduleReferences=new LinkedHashMap<>();
+
+    Snapshot(SourceAnalysis.Engine engine) { this(engine,null); }
+    Snapshot(SourceAnalysis.Engine engine, Snapshot previous) {
         this.engine=engine;
         this.fragmentOrigins=engine.fragmentOrigins;
         this.fragmentPositions=fragmentOrigins==null?null:new SourcePrinter.Positions(fragmentOrigins.text());
         var moduleCopies = new LinkedHashMap<String,SourceModule>();
         var scopeCopies = new IdentityHashMap<SymbolTable,SymbolTable>();
         new TreeMap<>(engine.modules).forEach((path,m) -> {
+            if(previous!=null && previous.engine.modules.get(path)==m) {
+                moduleCopies.put(path,previous.modules.get(path));
+                return;
+            }
             CheckResult c=m.checks();
             var scopes=new LinkedHashMap<StatementNode,SymbolTable>();
             c.scopeMap().forEach((n,s)->scopes.put(n,SymbolTable.immutableCopy(s,scopeCopies)));
@@ -48,7 +56,8 @@ final class Snapshot implements SourceSnapshot {
             moduleCopies.put(path,new SourceModule(m.source(),m.ast(),copy));
         });
         modules=Collections.unmodifiableMap(moduleCopies);
-        modules.forEach((path,m)->positions.put(path,new SourcePrinter.Positions(m.source())));
+        modules.forEach((path,m)->positions.put(path,previous!=null && previous.modules.get(path)==m
+            ? previous.positions.get(path) : new SourcePrinter.Positions(m.source())));
         var fingerprint=new StringBuilder("source-api-v1;frontend-v1.6;");
         engine.sources.forEach((path,text)->fingerprint.append(path.length()).append(':').append(path)
             .append(text.length()).append(':').append(text));
@@ -56,18 +65,78 @@ final class Snapshot implements SourceSnapshot {
         if(fragmentOrigins!=null)fingerprint.append(fragmentOrigins);
         revision=new Revision(SourceAnalysis.digest(fingerprint.toString()));
         diagnostics=engine.diagnostics.stream().map(this::diagnostic).toList();
-        modules.forEach((module,m)->index(m.ast(),module,m.checks().symbolTable()));
-        modules.forEach((module,m)->declare(m.ast(),module));
-        modules.forEach((module,m)->reference(m.ast(),module,null,false));
+        var reused=new HashSet<String>();
+        modules.forEach((module,m)->{
+            if(previous!=null && previous.modules.get(module)==m) {
+                reused.add(module);
+                var ordered=previous.moduleNodes.get(module);
+                moduleNodes.put(module,ordered);
+                for(Object node:ordered) {
+                    NodeRef<?> old=previous.handles.get(node),ref=new NodeRef<>(revision,module,nodes.size());
+                    nodes.put(ref,previous.nodes.get(old));syntax.put(ref,node);handles.put(node,ref);
+                    scopes.put(node,previous.scopes.get(node));
+                }
+            } else {
+                var ordered=new ArrayList<Object>();moduleNodes.put(module,ordered);
+                index(m.ast(),module,m.checks().symbolTable());
+                moduleNodes.put(module,List.copyOf(ordered));
+            }
+        });
+        modules.forEach((module,m)->{
+            if(!reused.contains(module))declare(m.ast(),module);
+            else for(Object node:moduleNodes.get(module)) {
+                BindingRef old=previous.declarations.get(node);
+                if(old==null)continue;
+                BindingRef binding=new BindingRef(revision,module,ref(node).id());
+                bindings.put(binding,new Binding(ref(node),previous.bindings.get(old).type()));
+                declarations.put(node,binding);
+                Span span=node instanceof TryStatement t?t.catchVarSpan():SourceSyntax.span(node);
+                declarationRanges.put(span.range(),binding);
+                references.add(new Reference(ref(node),ReferenceKind.DECLARATION,Optional.of(binding),SourceSyntax.span(node).range()));
+            }
+        });
+        if(previous!=null)previous.symbolTargets.forEach((symbol,old)->{
+            if(reused.contains(old.module())) {
+                BindingRef binding=declarations.get(previous.syntax.get(previous.bindings.get(old).declaration()));
+                if(binding!=null)symbolTargets.put(symbol,binding);
+            }
+        });
+        // Rebase every handle into this revision, including cross-module targets.
+        // Reuse is dependency-closed: no reused index refers to a changed declaration.
+        modules.forEach((module,m)->{
+            if(!reused.contains(module))reference(m.ast(),module,null,false);
+            else {
+                for(Object node:moduleNodes.get(module)) {
+                    BindingRef old=previous.targets.get(previous.handles.get(node));
+                    if(old!=null)targets.put(ref(node),rebase(previous,old));
+                }
+                for(Reference old:previous.moduleReferences.get(module))if(old.kind()!=ReferenceKind.DECLARATION)references.add(new Reference(
+                    ref(previous.syntax.get(old.occurrence())),old.kind(),old.target().map(b->rebase(previous,b)),old.range()));
+            }
+        });
+        modules.keySet().forEach(module->moduleReferences.put(module,new ArrayList<>()));
+        references.forEach(r->moduleReferences.get(r.occurrence().module()).add(r));
+        moduleReferences.replaceAll((module,values)->List.copyOf(values));
         references.forEach(reference->reference.target().ifPresent(binding->
             bindingReferences.computeIfAbsent(binding,k->new ArrayList<>()).add(reference)));
-        modules.forEach((module,m)->SourceSyntax.walk(m.ast(),n->{if(n instanceof CallExpr call) calls.put(ref(call),callTarget(call));}));
+        modules.forEach((module,m)->moduleNodes.get(module).forEach(n->{if(n instanceof CallExpr call) calls.put(ref(call),callTarget(call));}));
         for(String module:modules.keySet()) {
+            if(reused.contains(module)) {
+                tokens.put(module,previous.tokens(module));
+                tokenPositions.put(module,previous.tokenPositions.get(module));
+                continue;
+            }
             var byOffset=new TreeMap<Integer,deal.lexer.Token>();
             tokens(module).forEach(token->byOffset.put(token.startScalarOffset(),token));
             tokenPositions.put(module,Collections.unmodifiableNavigableMap(byOffset));
         }
         engine.external.sealed=true;
+    }
+    private BindingRef rebase(Snapshot previous,BindingRef old) {
+        Object declaration=previous.syntax.get(previous.bindings.get(old).declaration());
+        BindingRef result=declarations.get(declaration);
+        if(result==null)throw new IllegalStateException("Reused reference lost its defining declaration");
+        return result;
     }
     @Override public Revision revision(){return revision;}
     @Override public Map<String,SourceModule> modules(){return modules;}
@@ -139,6 +208,7 @@ final class Snapshot implements SourceSnapshot {
         if(node instanceof FunctionExpr f)scope=checks.scopeMap().getOrDefault(f.body(),scope);
         NodeRef<?> ref=new NodeRef<>(revision,module,nodes.size());
         nodes.put(ref,SourceSyntax.span(node).range());syntax.put(ref,node);handles.put(node,ref);scopes.put(node,scope);
+        moduleNodes.get(module).add(node);
         if(node instanceof ForOfStatement loop) {
             SymbolTable bodyScope=checks.scopeMap().get(loop.body());
             if(bodyScope!=null)scopes.put(node,bodyScope);

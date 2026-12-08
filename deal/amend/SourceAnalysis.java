@@ -25,7 +25,7 @@ public final class SourceAnalysis {
     static SourceSnapshot recheck(Map<String,String> sources, Snapshot base) {
         var engine=new Engine(sources,base.engine.external,base.engine);
         engine.checkAll();
-        return new Snapshot(engine);
+        return new Snapshot(engine,base);
     }
 
     public static FragmentResult checkFragment(FragmentInput input, FragmentContext context) {
@@ -72,7 +72,7 @@ public final class SourceAnalysis {
         Engine engine=new Engine(sources,base.engine.external,base.engine);
         engine.fragmentOrigins=new FragmentOrigins(module,input.sourceId(),start,end,input.text());
         engine.checkAll();
-        Snapshot checked=new Snapshot(engine);
+        Snapshot checked=new Snapshot(engine,base);
         Optional<NodeRef<?>> root = checked.nodes.entrySet().stream()
             .filter(e -> e.getKey().module().equals(module))
             .filter(e -> {

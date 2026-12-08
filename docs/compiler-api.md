@@ -51,7 +51,7 @@ enum Dispatch { STATIC, INTRINSIC, DYNAMIC, UNRESOLVED }
 // Unresolved/incomplete never proves safety.
 ```
 
-Fragments check supplied declarations/imports/variables/expected-types without execution. Invalid facts grant no proof. Preserve storage/refined types, nominal/nullish/readonly semantics. Canonical notation ≠ source spelling.
+Fragments check supplied declarations/imports/variables/expected-types without execution. Unchanged dependency-closed modules reuse immutable checked facts and occurrence traversal indexes; all exposed node/binding references are rebased to the new snapshot revision. Changed modules and their importers are invalidated. Invalid facts grant no proof. Preserve storage/refined types, nominal/nullish/readonly semantics. Canonical notation ≠ source spelling.
 
 ## Transformation
 
@@ -96,6 +96,9 @@ Atomic; base-relative module/block/class insertion. Allocate before rebinding; t
 ```java
 // EffectAnalysis
 static Map<BindingRef,EffectSummary> summarize(SourceSnapshot source, Set<BindingRef> roots);
+static Map<BindingRef,EffectSummary> summarize(SourceSnapshot source, Set<BindingRef> roots,
+    Map<BindingRef,ExternalMemory> externalMemory);
+enum ExternalMemory { READ_ONLY }
 sealed interface HeapRoot {
     record Binding(BindingRef binding) implements HeapRoot {}
     record Allocation(NodeRef<?> site,
@@ -115,7 +118,11 @@ record EffectSummary(Set<AccessPath> reads, Set<AccessPath> writes,
     Set<Alias> aliases, Set<Unknown> unknowns) {}
 ```
 
-Transitively substitute arguments; include callbacks/captures/control-flow/exceptions. Allocation sites abstract executions. Aliases: bindings/results/elements → allocation/borrowed roots; joins union targets. Fresh storage ≠ fresh elements. Missing facts/limits produce unknowns. Caller decides admission.
+Transitively substitute arguments; include callbacks/captures/control-flow/exceptions. Allocation sites abstract executions. Aliases: bindings/results/elements → allocation/borrowed roots; joins union targets. Fresh storage ≠ fresh elements. JSON.parse reconstructs a fresh graph whose arbitrary-depth interior is collapsed to its allocation root; injected borrowed aliases remain tracked. Checked scalar-result read-only recursive closures use whole-root reads rather than recursive unrolling; mutation, opaque calls and unsupported recursion retain bounded unknowns. Memory completeness does not prove termination.
+
+External reference-bearing calls remain unknown by default. Trusted hosts may supply READ_ONLY contracts keyed by snapshot-issued external declaration bindings: no source-storage mutation, argument retention or source callbacks; scalar result only (not never). Exceptional results must be fresh Errors or Errors reachable from arguments, not hidden borrowed aliases. Contracts assert host behavior; the compiler does not verify native implementations. Calls, whole-graph reads and exceptional paths remain recorded, including an argument Error thrown without replacement. Local, foreign/stale and reference-result contracts reject. No contract grants determinism, permission or invocation currentness. Consumers must thread this optional inventory explicitly; adding core support does not change existing UI/embedding admission automatically.
+
+Missing facts/limits produce unknowns. Caller decides admission.
 
 ## Amendment and compilation
 

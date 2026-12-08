@@ -23,7 +23,7 @@ public final class CompilerSourceApiTest {
     @SuppressWarnings("unchecked") static <N>NodeRef<N> node(SourceSnapshot s,Class<N> cls){return (NodeRef<N>)s.nodes().keySet().stream().filter(r->cls.isInstance(s.node(r))).findFirst().orElseThrow();}
     static void accepted(TransformResult r){require(r.accepted(),r.diagnostics());}
     public static void main(String[] args) throws Exception {
-        suppliedDirectoryImports();basic();rename();fragments();assembly();printer();modules();importedNominals();selectedOperations();geometry();closureReuse();closureScaling();productionFrontendParity();invalidClosures();effects();clockEffects();scalarHostEffects();splicing();callbacks();rebindings();visibility();replacementForms();dependencySnapshots();unicodeOrigins();qualifiersAndEffects();adversarialEdits();effectOperations();uninitializedEffects();parenthesizedPrinter();cStyleLoops();printerCorpus();runtime();
+        suppliedDirectoryImports();basic();rename();fragments();assembly();printer();modules();importedNominals();selectedOperations();geometry();closureReuse();closureScaling();productionFrontendParity();invalidClosures();effects();clockEffects();scalarHostEffects();boundaryEffects();splicing();callbacks();rebindings();visibility();replacementForms();dependencySnapshots();unicodeOrigins();qualifiersAndEffects();adversarialEdits();effectOperations();uninitializedEffects();parenthesizedPrinter();cStyleLoops();printerCorpus();runtime();
         System.out.println("CompilerSourceApiTest: "+checks+" checks passed");
     }
     private static void suppliedDirectoryImports(){
@@ -188,7 +188,7 @@ public final class CompilerSourceApiTest {
         var facts=EffectAnalysis.summarize(malformed,Set.of(binding(malformed,"good")));
         require(facts.get(binding(malformed,"good")).unknowns().isEmpty(),"unrelated error does not poison valid facts");
         var recursive=check("function f(x: number): number { if (x === 0) { return 0; } return f(x - 1); }");
-        require(EffectAnalysis.summarize(recursive,Set.of(binding(recursive,"f"))).get(binding(recursive,"f")).unknowns().stream().anyMatch(u->u.kind()==UnknownKind.ANALYSIS_LIMIT),"bounded recursive summary explicit");
+        require(EffectAnalysis.summarize(recursive,Set.of(binding(recursive,"f"))).get(binding(recursive,"f")).unknowns().isEmpty(),"read-only scalar recursion has a finite memory proof");
         var loop=check("class Row { n: number; } function f(rows: Row[]): void { for (let row of rows) { row.n = 1; } }");
         var result=EffectAnalysis.summarize(loop,Set.of(binding(loop,"f"))).get(binding(loop,"f"));
         require(result.writes().stream().anyMatch(p->p.steps().contains(new PathStep.Element())&&p.steps().contains(new PathStep.Field(binding(loop,"n")))),"loop element origin");
@@ -322,7 +322,7 @@ public final class CompilerSourceApiTest {
             var checked=check("function f(values: number[], texts: string[], text: string, n: number, record: Record<string, unknown>): void { "+expression+"; }");
             var effects=EffectAnalysis.summarize(checked,Set.of(binding(checked,"f"))).get(binding(checked,"f"));
             require(effects.calls().contains(new CallTarget(Dispatch.INTRINSIC,Set.of(),Optional.of(operation.id()),true)),"selected operation exposed: "+operation);
-            boolean unsupported=Set.of(IntrinsicOperation.CONSOLE_LOG,IntrinsicOperation.CONSOLE_ERROR,IntrinsicOperation.JSON_PARSE).contains(operation);
+            boolean unsupported=Set.of(IntrinsicOperation.CONSOLE_LOG,IntrinsicOperation.CONSOLE_ERROR).contains(operation);
             require(effects.unknowns().isEmpty()!=unsupported,"explicit memory classification: "+operation+" "+effects.unknowns());
             if(operation==IntrinsicOperation.JSON_STRINGIFY) {
                 require(effects.reads().stream().anyMatch(path -> path.root() instanceof HeapRoot.Binding b
@@ -365,6 +365,25 @@ public final class CompilerSourceApiTest {
         require(source.modules().get("main.deal").ast()!=upstream.snapshot().modules().get("main.deal").ast(),"transitive importer invalidated");
         require(source.modules().get("unrelated.deal").ast()==upstream.snapshot().modules().get("unrelated.deal").ast(),"unrelated closure retained");
         require(changed.bindings().containsKey(binding(source,"untouched")),"unchanged module bindings map to new revision");
+        var fragment=SourceAnalysis.checkFragment(new FragmentInput("reuse-expression","B.result()",FragmentKind.EXPRESSION,Optional.empty()),
+            new FragmentContext(source,"main.deal",Map.of(),Map.of())).snapshot();
+        for(String module:List.of("a.deal","b.deal","unrelated.deal"))
+            require(fragment.modules().get(module)==source.modules().get(module),"immutable checked dependency/index reused: "+module);
+        var rebuilt=check(fragment.modules().entrySet().stream().collect(java.util.stream.Collectors.toMap(Map.Entry::getKey,e->e.getValue().source())));
+        require(fragment.references().stream().map(r->r.kind()+":"+r.occurrence().module()+":"+r.occurrence().id()+":"+r.target().map(b->b.module()+":"+b.id())).toList()
+            .equals(rebuilt.references().stream().map(r->r.kind()+":"+r.occurrence().module()+":"+r.occurrence().id()+":"+r.target().map(b->b.module()+":"+b.id())).toList()),"rebased cached references equal independent full indexing");
+        for(var ref:fragment.nodes().keySet()) {
+            require(fragment.node(ref)==rebuilt.node(new NodeRef<>(rebuilt.revision(),ref.module(),ref.id()))
+                ||fragment.node(ref).equals(rebuilt.node(new NodeRef<>(rebuilt.revision(),ref.module(),ref.id()))),"rebased node order stable");
+            if(fragment.node(ref) instanceof CallExpr) {
+                var actual=fragment.resolvedCall((NodeRef<CallExpr>)(NodeRef<?>)ref);
+                var expected=rebuilt.resolvedCall(new NodeRef<CallExpr>(rebuilt.revision(),ref.module(),ref.id()));
+                require(actual.dispatch()==expected.dispatch()&&actual.complete()==expected.complete()
+                    &&actual.intrinsicId().equals(expected.intrinsicId())
+                    &&actual.candidates().stream().map(b->b.module()+":"+b.id()).collect(java.util.stream.Collectors.toSet())
+                        .equals(expected.candidates().stream().map(b->b.module()+":"+b.id()).collect(java.util.stream.Collectors.toSet())),"cached cross-module call identity equals rebuilt identity");
+            }
+        }
         var capture=check(Map.of("a.deal","export class Shape { x: number; }",
             "b.deal","import * as A from \"./a\"; function use(value: A.Shape): number { return value.x; }"));
         var donor=check("export class Shape { x: number; }");
@@ -492,6 +511,65 @@ public final class CompilerSourceApiTest {
         require(caught.unknowns().isEmpty(),"scalar host call memory proof keeps checked exception edges");
         require(caught.writes().stream().anyMatch(p->p.root().equals(new HeapRoot.Binding(binding(catches,"box")))&&!p.steps().isEmpty()),"scalar host call can throw before alias reset");
     }
+    private static void boundaryEffects(){
+        var caught=check(Map.of("host.d.deal","export function read(): Promise<number>; export function outcome(error: unknown): number;",
+            "main.deal","import * as host from \"host\"; async function probe(): Promise<number> { try { return await host.read(); } catch(e) { return host.outcome(e); } }"));
+        require(!EffectAnalysis.summarize(caught,Set.of(binding(caught,"probe"))).get(binding(caught,"probe")).unknowns().isEmpty(),"caught identity alone grants no native memory proof");
+        var summary=EffectAnalysis.summarize(caught,Set.of(binding(caught,"probe")),Map.of(binding(caught,"outcome"),EffectAnalysis.ExternalMemory.READ_ONLY)).get(binding(caught,"probe"));
+        require(summary.unknowns().isEmpty(),"contracted read-only Error boundary: "+summary);
+        require(summary.calls().size()==2,"native calls remain visible");
+        require(summary.escapes().isEmpty()&&summary.writes().isEmpty(),"read-only contract cannot retain or mutate Error");
+        try { EffectAnalysis.summarize(caught,Set.of(binding(caught,"probe")),Map.of(binding(caught,"probe"),EffectAnalysis.ExternalMemory.READ_ONLY));throw new AssertionError("local contract accepted"); }
+        catch(IllegalArgumentException expected){checks++;}
+        var foreign=check("function other(): number { return 1; }");
+        try { EffectAnalysis.summarize(caught,Set.of(binding(caught,"probe")),Map.of(binding(foreign,"other"),EffectAnalysis.ExternalMemory.READ_ONLY));throw new AssertionError("foreign contract accepted"); }
+        catch(IllegalArgumentException expected){checks++;}
+        for(String body:List.of("try { throw error; } catch(e) { return host.outcome(e); }",
+            "let own: Box = {error: error}; return host.outcome(own);",
+            "try { host.touch(error); } catch(e) { return host.outcome(e); } return 0;")) {
+            var borrowed=check(Map.of("host.d.deal","export function outcome(error: unknown): number; export function touch(error: unknown): void;",
+                "main.deal","import * as host from \"host\"; class Box { error: Error; } function probe(error: Error): number { "+body+" }"));
+            var effects=EffectAnalysis.summarize(borrowed,Set.of(binding(borrowed,"probe"))).get(binding(borrowed,"probe"));
+            require(!effects.unknowns().isEmpty(),"borrowed caught/nested host input remains unknown: "+body);
+        }
+        var json=check("function probe(text: string): number { let value: Record<string, unknown> = JSON.parse(text); return Object.keys(value).length; }");
+        require(EffectAnalysis.summarize(json,Set.of(binding(json,"probe"))).get(binding(json,"probe")).unknowns().isEmpty(),"contextual JSON parse memory proof");
+        var injected=check("function probe(text: string, borrowed: number[]): void { let value: Record<string, unknown> = JSON.parse(text); value[\"x\"] = borrowed; let alias = value[\"x\"] as number[]; alias[0] = 9; }");
+        var injection=EffectAnalysis.summarize(injected,Set.of(binding(injected,"probe"))).get(binding(injected,"probe"));
+        require(injection.writes().stream().anyMatch(p->p.root().equals(new HeapRoot.Binding(binding(injected,"borrowed")))),"decoded graph cannot hide injected borrowed alias");
+        var observed=check("function probe(text: string, borrowed: number[]): string | undefined { let value: Record<string, unknown> = JSON.parse(text); value[\"x\"] = borrowed; return JSON.stringify(value); }");
+        var observations=EffectAnalysis.summarize(observed,Set.of(binding(observed,"probe"))).get(binding(observed,"probe"));
+        require(observations.reads().stream().anyMatch(p->p.root().equals(new HeapRoot.Binding(binding(observed,"borrowed")))),"whole-graph reads include borrowed values stored into decoded graph");
+        String recursive="function equal(left: unknown, right: unknown): boolean { if (Array.isArray(left) && Array.isArray(right)) { let a = left as readonly unknown[]; let b = right as readonly unknown[]; let i = 0; while(i < a.length) { if(!equal(a[i],b[i])) { return false; } i = i+1; } } return left === right; }";
+        var equality=check(recursive+" function probe(left: string,right: string): boolean { return equal(JSON.parse(left),JSON.parse(right)); }");
+        require(EffectAnalysis.summarize(equality,Set.of(binding(equality,"probe"))).get(binding(equality,"probe")).unknowns().isEmpty(),"recursive equality over fresh JSON");
+        var objectEquality=check("function equal(left: unknown,right: unknown): boolean { if(typeof left === \"object\" && typeof right === \"object\" && left !== null && right !== null) { let a = left as Record<string, unknown>; let b = right as Record<string, unknown>; for(let key of Object.keys(a)) { if(!Object.hasOwn(b,key) || !equal(a[key],b[key])) { return false; } } return true; } return left === right; }");
+        var objectEffects=EffectAnalysis.summarize(objectEquality,Set.of(binding(objectEquality,"equal"))).get(binding(objectEquality,"equal"));
+        require(objectEffects.unknowns().isEmpty()&&objectEffects.writes().isEmpty(),"read-only recursive Record traversal: "+objectEffects.unknowns());
+        for(String param:List.of("left","right"))require(objectEffects.reads().stream().anyMatch(p->p.root().equals(new HeapRoot.Binding(binding(objectEquality,param)))&&p.steps().isEmpty()),"recursive traversal conservatively reads argument root: "+param);
+        var mutation=check("class Box { n: number; } function recur(box: Box, n: number): number { if(n === 0) { box.n = 9; return 0; } return recur(box,n-1); }");
+        require(EffectAnalysis.summarize(mutation,Set.of(binding(mutation,"recur"))).get(binding(mutation,"recur")).unknowns().stream().anyMatch(u->u.kind()==UnknownKind.ANALYSIS_LIMIT),"mutating recursion keeps bounded fallback");
+        for(String implementation:List.of(
+            "function a(xs: number[], n: number): number { return b(xs,n); } function b(xs: number[], n: number): number { if(n === 0) { xs[0] = 9; return 0; } return a(xs,n-1); }",
+            "function a(xs: number[], n: number): number { return a(xs,n-1); }")) {
+            var checked=check(implementation);var effect=EffectAnalysis.summarize(checked,Set.of(binding(checked,"a"))).get(binding(checked,"a"));
+            if(implementation.contains("xs[0]"))require(!effect.unknowns().isEmpty()&&!effect.writes().isEmpty(),"mutual recursion cannot hide a store");
+            else require(effect.unknowns().isEmpty(),"recursive memory proof is not a termination proof");
+        }
+        var retained=check(Map.of("host.d.deal","export function read(thrown: unknown): number;",
+            "main.deal","import * as host from \"host\"; function probe(error: Error): number { try { host.read(error); return 0; } catch(e) { (e as Error).message = \"changed\"; return 1; } }"));
+        var retainedEffect=EffectAnalysis.summarize(retained,Set.of(binding(retained,"probe")),Map.of(binding(retained,"read"),EffectAnalysis.ExternalMemory.READ_ONLY)).get(binding(retained,"probe"));
+        require(retainedEffect.writes().stream().anyMatch(p->p.root().equals(new HeapRoot.Binding(binding(retained,"error")))),"contracted host throw preserves argument Error identity: "+retainedEffect);
+        var referenceResult=check(Map.of("host.d.deal","export function value(error: unknown): unknown;","main.deal","function f(): void {}"));
+        try { EffectAnalysis.summarize(referenceResult,Set.of(binding(referenceResult,"f")),Map.of(binding(referenceResult,"value"),EffectAnalysis.ExternalMemory.READ_ONLY));throw new AssertionError("reference result contract accepted"); }
+        catch(IllegalArgumentException expected){checks++;}
+        var stale=SourceAnalysis.checkFragment(new FragmentInput("test","1",FragmentKind.EXPRESSION,Optional.empty()),new FragmentContext(caught,"main.deal",Map.of(),Map.of())).snapshot();
+        try { EffectAnalysis.summarize(stale,Set.of(binding(stale,"probe")),Map.of(binding(caught,"outcome"),EffectAnalysis.ExternalMemory.READ_ONLY));throw new AssertionError("stale contract accepted"); }
+        catch(IllegalArgumentException expected){checks++;}
+        var never=check(Map.of("host.d.deal","export function stop(error: unknown): never;","main.deal","import * as host from \"host\"; function f(error: Error): never { return host.stop(error); }"));
+        try { EffectAnalysis.summarize(never,Set.of(binding(never,"f")),Map.of(binding(never,"stop"),EffectAnalysis.ExternalMemory.READ_ONLY));throw new AssertionError("never contract fabricates completion"); }
+        catch(IllegalArgumentException expected){checks++;}
+    }
     private static void clockEffects(){
         var source=check("function clock(): number { return Date.now(); }");
         var clock=EffectAnalysis.summarize(source,Set.of(binding(source,"clock"))).get(binding(source,"clock"));
@@ -525,7 +603,7 @@ public final class CompilerSourceApiTest {
         var keyEffects=EffectAnalysis.summarize(keys,Set.of(binding(keys,"f"))).get(binding(keys,"f"));
         require(!keyEffects.reads().isEmpty()&&!keyEffects.writes().isEmpty(),"Record reflection and deletion effects");
         var json=check("function f(text: string): unknown { return JSON.parse(text); }");
-        require(EffectAnalysis.summarize(json,Set.of(binding(json,"f"))).get(binding(json,"f")).unknowns().stream().anyMatch(u->u.kind()==UnknownKind.UNSUPPORTED),"recursive parse interior explicit");
+        require(EffectAnalysis.summarize(json,Set.of(binding(json,"f"))).get(binding(json,"f")).unknowns().isEmpty(),"decoded recursive interior remains fresh");
     }
     private static void uninitializedEffects(){
         for(String body:List.of(
@@ -638,6 +716,13 @@ public final class CompilerSourceApiTest {
                 List.of(deal.codegen.Backend.JS,deal.codegen.Backend.LUAJIT,deal.codegen.Backend.JVM,deal.codegen.Backend.LLVM));
             checks++;
             CompositionProductionTest.execute(changed.snapshot().modules().get("main.deal").source(),"2:3:3\n",root.resolve("copies"),null,
+                List.of(deal.codegen.Backend.JS,deal.codegen.Backend.LUAJIT,deal.codegen.Backend.JVM,deal.codegen.Backend.LLVM));
+            checks++;
+            String decoded="function equal(a: unknown,b: unknown): boolean { if(Array.isArray(a) && Array.isArray(b)) { let left = a as readonly unknown[]; let right = b as readonly unknown[]; if(left.length !== right.length) { return false; } let i = 0; while(i < left.length) { if(!equal(left[i],right[i])) { return false; } i = i+1; } return true; } return a === b; } "
+                +"export function main(): void { let a: unknown = JSON.parse(\"[[[7]],8]\"); let b: unknown = JSON.parse(\"[[[7]],8]\"); let c: unknown = JSON.parse(\"[[[9]],8]\"); if(equal(a,b) && !equal(a,c)) { console.log(\"equal:unequal\"); } }";
+            var decodedSource=check(decoded);
+            require(EffectAnalysis.summarize(decodedSource,Set.of(binding(decodedSource,"equal"))).get(binding(decodedSource,"equal")).unknowns().isEmpty(),"executed recursive equality has complete memory summary");
+            CompositionProductionTest.execute(decoded,"equal:unequal\n",root.resolve("decoded-equality"),null,
                 List.of(deal.codegen.Backend.JS,deal.codegen.Backend.LUAJIT,deal.codegen.Backend.JVM,deal.codegen.Backend.LLVM));
             checks++;
         } finally { CompositionProductionTest.remove(root); }

@@ -18,8 +18,20 @@ final class SourceSyntax {
             || value instanceof Property || value instanceof FunctionTypeParam;
     }
 
+    private static final ClassValue<java.lang.reflect.Method> SPANS=new ClassValue<>() {
+        @Override protected java.lang.reflect.Method computeValue(Class<?> type) {
+            try{return type.getMethod("span");}
+            catch(NoSuchMethodException error){throw new IllegalArgumentException("Not syntax",error);}
+        }
+    };
+    private static final ClassValue<List<java.lang.reflect.Method>> CHILDREN=new ClassValue<>() {
+        @Override protected List<java.lang.reflect.Method> computeValue(Class<?> type) {
+            return Arrays.stream(type.getRecordComponents()).filter(c->!c.getName().equals("span"))
+                .map(java.lang.reflect.RecordComponent::getAccessor).toList();
+        }
+    };
     static Span span(Object node) {
-        try { return (Span) node.getClass().getMethod("span").invoke(node); }
+        try { return (Span) SPANS.get(node.getClass()).invoke(node); }
         catch (ReflectiveOperationException e) { throw new IllegalArgumentException("Not syntax", e); }
     }
 
@@ -39,8 +51,7 @@ final class SourceSyntax {
 
     private static void components(Object node, Consumer<Object> visit) {
         try {
-            for (var component : node.getClass().getRecordComponents())
-                if (!component.getName().equals("span")) visit.accept(component.getAccessor().invoke(node));
+            for (var accessor : CHILDREN.get(node.getClass()))visit.accept(accessor.invoke(node));
         } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
     }
 

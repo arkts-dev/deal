@@ -6,7 +6,7 @@ module closures through inspect/print/transform/recheck and production execution
 reuse tests assert transitive invalidation and unchanged-importer binding preservation. Supplied directory imports retain checked member declarations and file-before-index precedence.
 Effect tests pair borrowed mutations across abrupt completions with fresh-storage positives
 and execute the same cases across backends; include loop updates, nested catches and callees.
-Source API memory tests retain scalar-only external call facts/exception edges, conservative reference-bearing external calls, and JSON.stringify whole-root reads without mutations/escapes.
+Source API memory tests retain scalar-only external call facts/exception edges and default-unknown reference-bearing external calls. Explicit trusted read-only contracts preserve call/read/exception facts and thrown borrowed Error identity; reject local, stale and never-result contracts. JSON parse fresh-graph tests include contextual decoding and injected borrowed aliases; recursive read-only positives pair with mutating/mutual recursion negatives. JSON.stringify whole-root reads include injected aliases without mutations/escapes. Fragment reuse tests compare revision-rebased cached occurrence/call indexes against independent full indexing.
 Record scaling observations without elapsed-time acceptance thresholds. Keep regression details in
 executable tests rather than policy inventories.
 
