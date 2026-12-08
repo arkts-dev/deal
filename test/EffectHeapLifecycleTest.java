@@ -1,0 +1,52 @@
+package deal.test;
+
+import deal.amend.*;
+import java.util.*;
+
+/** Heap-slot ownership and observable alias effects, through public source APIs only. */
+public final class EffectHeapLifecycleTest {
+    private record Case(String name,String body,Set<String> borrowedWrites) {}
+    private static final List<Case> CASES=List.of(
+        new Case("scalar-initializer", "let own: Box = {notes: \"\"}; own.notes = \"x\"; return own;",Set.of()),
+        new Case("rebound-parameter", "borrowed = {notes: \"\"}; borrowed.notes = \"x\"; return borrowed;",Set.of()),
+        new Case("asserted-initializer", "let own: Box = {notes: ((null as unknown) as string)}; own.notes = \"x\"; return own;",Set.of()),
+        new Case("nested-initializer", "let own: Pair = {left: {notes: \"\"}, right: {notes: \"\"}}; own.left.notes = \"x\"; return own.left;",Set.of()),
+        new Case("borrowed-injection", "let own: Pair = {left: {notes: \"\"}, right: {notes: \"\"}}; own.left = borrowed; own.left.notes = \"x\"; return own.left;",Set.of("borrowed")),
+        new Case("field-independence", "let item: Box = {notes: \"\"}; let own: Pair = {left: item, right: item}; own.left = borrowed; own.right.notes = \"x\"; return own.right;",Set.of()),
+        new Case("array-injection", "let own: Box[] = []; own.push(borrowed); own[0].notes = \"x\"; return own[0];",Set.of("borrowed")),
+        new Case("array-independence", "let first: Box[] = []; let own: Box[][] = [first, first]; own[0] = [borrowed]; first.push(other); first[0].notes = \"x\"; return first[0];",Set.of("other")),
+        new Case("borrowed-field", "borrowed.notes = \"x\"; return borrowed;",Set.of("borrowed")),
+        new Case("nested-borrowed", "let own: Pair = {left: borrowed, right: other}; own.left.notes = \"x\"; return own.left;",Set.of("borrowed")),
+        new Case("branch-copy", "let own: Pair = {left: borrowed, right: other}; if(flag) { own.left = other; } own.left.notes = \"x\"; return own.left;",Set.of("borrowed","other")),
+        new Case("loop-copy", "let own: Box = {notes: \"\"}; while(flag) { own.notes = \"x\"; break; } return own;",Set.of()),
+        new Case("catch-copy", "let own: Box = {notes: \"\"}; try { let error: Error = {name: \"Error\", message: \"stop\"}; throw error; } catch(e) { own.notes = \"x\"; } return own;",Set.of()),
+        new Case("returned-alias", "let own: Pair = {left: borrowed, right: other}; let held = own.left; own.left = other; held.notes = \"x\"; return held;",Set.of("borrowed"))
+    );
+    static void run(){
+        for(Case test:CASES) {
+            var source=CompilerSourceApiTest.check("class Box { notes: string; } class Pair { left: Box; right: Box; } "
+                +"function probe(borrowed: Box, other: Box, flag: boolean): Box { "+test.body()+" }");
+            var summary=EffectAnalysis.summarize(source,Set.of(CompilerSourceApiTest.binding(source,"probe")))
+                .get(CompilerSourceApiTest.binding(source,"probe"));
+            var writes=new LinkedHashSet<String>();
+            for(String parameter:List.of("borrowed","other")) {
+                var root=new HeapRoot.Binding(CompilerSourceApiTest.binding(source,parameter));
+                if(summary.writes().contains(new AccessPath(root,List.of(new PathStep.Field(CompilerSourceApiTest.binding(source,"notes"))))))writes.add(parameter);
+            }
+            CompilerSourceApiTest.require(summary.unknowns().isEmpty(),test.name()+": complete effects: "+summary.unknowns());
+            CompilerSourceApiTest.require(writes.equals(test.borrowedWrites()),test.name()+": expected borrowed writes "+test.borrowedWrites()+", actual "+writes);
+            var returned=new LinkedHashSet<String>();
+            for(String parameter:List.of("borrowed","other"))
+                if(summary.returns().stream().anyMatch(p->p.root().equals(new HeapRoot.Binding(CompilerSourceApiTest.binding(source,parameter)))))returned.add(parameter);
+            Set<String> expectedReturned=switch(test.name()) {
+                case "borrowed-injection","array-injection","borrowed-field","nested-borrowed","returned-alias" -> Set.of("borrowed");
+                case "array-independence" -> Set.of("other");
+                case "branch-copy" -> Set.of("borrowed","other");
+                default -> Set.of();
+            };
+            CompilerSourceApiTest.require(!summary.returns().isEmpty()&&returned.equals(expectedReturned),test.name()+": exact return origins: "+returned);
+            CompilerSourceApiTest.require(!summary.writes().isEmpty(),test.name()+": assignment observed");
+        }
+    }
+    public static void main(String[] args){run();System.out.println("EffectHeapLifecycleTest: all cases passed");}
+}

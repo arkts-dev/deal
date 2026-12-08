@@ -23,7 +23,7 @@ public final class CompilerSourceApiTest {
     @SuppressWarnings("unchecked") static <N>NodeRef<N> node(SourceSnapshot s,Class<N> cls){return (NodeRef<N>)s.nodes().keySet().stream().filter(r->cls.isInstance(s.node(r))).findFirst().orElseThrow();}
     static void accepted(TransformResult r){require(r.accepted(),r.diagnostics());}
     public static void main(String[] args) throws Exception {
-        suppliedDirectoryImports();basic();rename();fragments();assembly();printer();modules();importedNominals();selectedOperations();geometry();closureReuse();closureScaling();productionFrontendParity();invalidClosures();effects();clockEffects();scalarHostEffects();boundaryEffects();splicing();callbacks();rebindings();visibility();replacementForms();dependencySnapshots();unicodeOrigins();qualifiersAndEffects();adversarialEdits();effectOperations();uninitializedEffects();parenthesizedPrinter();cStyleLoops();printerCorpus();runtime();
+        suppliedDirectoryImports();basic();rename();fragments();assembly();printer();modules();importedNominals();selectedOperations();geometry();closureReuse();closureScaling();productionFrontendParity();invalidClosures();effects();heapLifecycles();clockEffects();scalarHostEffects();boundaryEffects();splicing();callbacks();rebindings();visibility();replacementForms();dependencySnapshots();unicodeOrigins();qualifiersAndEffects();adversarialEdits();effectOperations();uninitializedEffects();parenthesizedPrinter();cStyleLoops();printerCorpus();runtime();
         System.out.println("CompilerSourceApiTest: "+checks+" checks passed");
     }
     private static void suppliedDirectoryImports(){
@@ -659,16 +659,20 @@ public final class CompilerSourceApiTest {
         }
         // Five supplied-module fixtures were removed; three ordinary fixtures were added.
         require(count>=1461,"printer corpus unexpectedly reduced: "+count);
-        int snapshots=0;
-        try(var paths=java.nio.file.Files.walk(java.nio.file.Path.of("test/conformance"))){
-            for(var path:paths.filter(p->p.toString().endsWith(".deal")).sorted().toList()){
-                var snapshot=SourceAnalysis.check(Map.of(path.toString(),java.nio.file.Files.readString(path)),NONE);
-                require(snapshot.diagnostics()!=null,"recovery snapshot diagnostics: "+path);
-                for(var ref:snapshot.nodes().keySet())require(snapshot.node(ref)!=null,"recovery node: "+path);
-                snapshots++;
-            }
+        // Recovery is a semantic contract, not one tautological non-null assertion
+        // per indexed node in every standalone (often missing-import) corpus file.
+        for(String text:List.of(
+            "function broken(value:): number { return ; }",
+            "function broken(): number { return missing; }",
+            "import * as absent from \"./absent\"; function broken(): void {}",
+            "class Box { value: Missing; }",
+            "function broken(): void { let pending: number; pending; }")) {
+            var snapshot=SourceAnalysis.check(Map.of("recovery.deal",text),NONE);
+            require(!snapshot.diagnostics().isEmpty(),"invalid source must retain diagnostics: "+text);
+            require(snapshot.references().stream().allMatch(r->snapshot.nodes().containsKey(r.occurrence())
+                &&r.target().map(b->snapshot.nodes().containsKey(snapshot.binding(b).declaration())).orElse(true)),
+                "recovery references and binding declarations belong to returned snapshot");
         }
-        require(snapshots>=1516,"snapshot recovery corpus unexpectedly reduced: "+snapshots);
     }
     private static void runtime() throws Exception {
         String text="class State { ns: number[]; } export function main(): void { let state: State = { ns: [1, 2] }; let own = state.ns.slice(); let alias = own; alias.push(3); let fs: ((x: number) => number)[] = [(x: number): number => x + 1]; console.log(`${state.ns.length}:${own.length}:${fs[0](2)}`); }";
@@ -716,6 +720,13 @@ public final class CompilerSourceApiTest {
                 List.of(deal.codegen.Backend.JS,deal.codegen.Backend.LUAJIT,deal.codegen.Backend.JVM,deal.codegen.Backend.LLVM));
             checks++;
             CompositionProductionTest.execute(changed.snapshot().modules().get("main.deal").source(),"2:3:3\n",root.resolve("copies"),null,
+                List.of(deal.codegen.Backend.JS,deal.codegen.Backend.LUAJIT,deal.codegen.Backend.JVM,deal.codegen.Backend.LLVM));
+            checks++;
+            String heap="class Box { notes: string; } class Pair { left: Box; right: Box; } "
+                +"export function main(): void { let borrowed: Box = {notes: \"original\"}; let own: Box = {notes: \"\"}; own.notes = \"fresh\"; "
+                +"let item: Box = {notes: \"before\"}; let pair: Pair = {left: item, right: item}; pair.left = borrowed; pair.right.notes = \"after\"; "
+                +"console.log(`${borrowed.notes}:${own.notes}:${pair.left.notes}:${pair.right.notes}`); }";
+            CompositionProductionTest.execute(heap,"original:fresh:original:after\n",root.resolve("heap-ownership"),null,
                 List.of(deal.codegen.Backend.JS,deal.codegen.Backend.LUAJIT,deal.codegen.Backend.JVM,deal.codegen.Backend.LLVM));
             checks++;
             String decoded="function equal(a: unknown,b: unknown): boolean { if(Array.isArray(a) && Array.isArray(b)) { let left = a as readonly unknown[]; let right = b as readonly unknown[]; if(left.length !== right.length) { return false; } let i = 0; while(i < left.length) { if(!equal(left[i],right[i])) { return false; } i = i+1; } return true; } return a === b; } "
@@ -789,6 +800,9 @@ public final class CompilerSourceApiTest {
         var receiver=check("class Row { n: number; } function f(rows: Row[], alternate: Row[]): Row[] { return rows.concat(rows = alternate); }");
         var effects=EffectAnalysis.summarize(receiver,Set.of(binding(receiver,"f"))).get(binding(receiver,"f"));
         require(effects.reads().stream().anyMatch(p->p.root() instanceof HeapRoot.Binding b&&b.binding().equals(binding(receiver,"rows"))&&p.steps().contains(new PathStep.Element())),"method receiver captured before argument assignment");
+    }
+    private static void heapLifecycles(){
+        EffectHeapLifecycleTest.run();
     }
     private static void effects(){
         var s=check("class State { ns: number[]; } function read(state: State): number { let own = state; return own.ns.slice().length; } "

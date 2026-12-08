@@ -44,7 +44,10 @@ public final class EffectAnalysis {
     }
     private static final class State {
         final Map<BindingRef,Set<AccessPath>> variables=new LinkedHashMap<>();
-        final Map<AccessPath,Set<AccessPath>> heap=new LinkedHashMap<>();
+        // Heap slots own their mutable origin sets; expression results may be immutable
+        // or shared between fields. Never retain either as mutable analysis storage.
+        final Map<AccessPath,LinkedHashSet<AccessPath>> heap=new LinkedHashMap<>();
+        void initialize(AccessPath slot,Set<AccessPath> values){heap.put(slot,new LinkedHashSet<>(values));}
         boolean reachable=true;
         State copy(){var s=new State();s.replace(this);return s;}
         void replace(State other){
@@ -287,7 +290,7 @@ public final class EffectAnalysis {
                 case ArrayLiteralExpr n -> {
                     Set<AccessPath> roots=allocation(n,context),items=new LinkedHashSet<>();
                     for(ExpressionNode e:n.elements())items.addAll(expression(e,state,context,active));
-                    for(AccessPath slot:step(roots,new PathStep.Element(),n)){state.heap.put(slot,items);alias(n,slot,items);}yield roots;
+                    for(AccessPath slot:step(roots,new PathStep.Element(),n)){state.initialize(slot,items);alias(n,slot,items);}yield roots;
                 }
                 case ObjectLiteralExpr n -> {
                     Set<AccessPath> roots=allocation(n,context);
@@ -295,7 +298,7 @@ public final class EffectAnalysis {
                         if(p.key()!=null)expression(p.key(),state,context,active);Set<AccessPath> v=expression(p.value(),state,context,active);
                         if(n.properties().size()>1&&n.properties().stream().anyMatch(property->property.staticName()==null))mayThrow(state,Set.of());
                         BindingRef field=source.target(p);PathStep key=field!=null?new PathStep.Field(field):p.staticName()!=null?new PathStep.Key(p.staticName()):new PathStep.Element();
-                        for(AccessPath slot:step(roots,key,p)){state.heap.put(slot,v);alias(p,slot,v);}
+                        for(AccessPath slot:step(roots,key,p)){state.initialize(slot,v);alias(p,slot,v);}
                     }yield roots;
                 }
                 case FunctionExpr n -> {
