@@ -1313,12 +1313,15 @@ public final class AmendWorkspace {
         requireSameGeometry(source, parserSource);
         String sourceDigest = digest(source);
         SemanticId moduleId = new SemanticId("deal:module:" + modulePath);
-        LexResult lexed = new Lexer(parserSource, modulePath).tokenize();
-        ParseResult parsed = new Parser(lexed.tokens(), modulePath).parse();
+        var prepared = deal.module.FrontendPreparation.parse(parserSource, modulePath, modulePath.endsWith(".d.deal"));
+        LexResult lexed = prepared.lex();
+        ParseResult parsed = prepared.parse();
         List<CompilerDiagnostic> rawDiagnostics = new ArrayList<>(lexed.diagnostics());
         rawDiagnostics.addAll(parsed.diagnostics());
-        NameResolver names = new NameResolver(modulePath, resolver);
-        SymbolTable symbols = names.resolve(parsed.program());
+        var resolved = deal.module.FrontendPreparation.resolve(modulePath, parsed.program(), resolver,
+                deal.module.FrontendPreparation.isolatedIdentities(List.of(modulePath)));
+        NameResolver names = resolved.names();
+        SymbolTable symbols = resolved.symbols();
         // Recovery ASTs can omit later declarations. Their unresolved names must not
         // authorize adding dependencies until the syntax has been repaired.
         if (rawDiagnostics.stream().noneMatch(value -> value.severity().equals("error"))) {
@@ -1327,13 +1330,17 @@ public final class AmendWorkspace {
             }
         }
         if (rawDiagnostics.stream().noneMatch(value -> value.severity().equals("error"))) {
-            CheckResult checked = TypeChecker.check(modulePath, symbols, names, parsed.program());
+            CheckResult checked = deal.module.FrontendPreparation.check(modulePath, parsed.program(), resolved);
             // Field types can be resolved lazily by the checker; retain their owning diagnostics.
             names.diagnostics().stream().filter(value -> !rawDiagnostics.contains(value)).forEach(rawDiagnostics::add);
             for (CompilerDiagnostic diagnostic : checked.diagnostics()) {
                 if (!rawDiagnostics.contains(diagnostic)) rawDiagnostics.add(diagnostic);
             }
         }
+
+        // Shape errors block admission, not otherwise valid semantic recovery.
+        rawDiagnostics.addAll(prepared.shape());
+        rawDiagnostics.addAll(deal.module.FrontendPreparation.declarations(parsed.program(), modulePath.endsWith(".d.deal")));
 
         SourceIndex index = new SourceIndex(source);
         Map<String, FunctionInfo> functionsByName = new LinkedHashMap<>();

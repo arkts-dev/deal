@@ -19,6 +19,7 @@ public final class AmendWorkspaceTest {
         functionReplacementIsAtomic(baseline);
         completeFunctionCannotMasqueradeAsBody(baseline);
         bodyPayloadCannotEscapeItsScope();
+        amendmentFrontendRejectsInvalidModuleShapes();
         blockReplacementUsesRevisionScopedIdentity(baseline);
         schemaChangeRequiresStateReset(baseline);
         capabilitiesChangeAtomicallyWithProgramState(baseline);
@@ -302,7 +303,12 @@ public final class AmendWorkspaceTest {
                 && deal.diagnostics.DiagnosticStructuredOutput.toJson(List.of(pinnedSyntax)).contains("\"text\":\";\""),
                 "same exact offer on CLI and amendment transports");
             String repairedSyntax = offer.applyChosen("semicolon.deal", syntaxSource);
-            check(AmendWorkspace.inspect(repairedSyntax, "semicolon.deal").diagnostics().isEmpty(), "chosen syntax insertion rechecks");
+            var repairedDiagnostics = AmendWorkspace.inspect(repairedSyntax, "semicolon.deal").diagnostics();
+            if (syntaxSource.startsWith("let")) {
+                check(repairedDiagnostics.stream().anyMatch(d -> d.code().equals("E1049"))
+                    && repairedDiagnostics.stream().noneMatch(d -> d.code().equals("E1053")),
+                    "punctuation repair removes the syntax defect but not the module-shape defect");
+            } else check(repairedDiagnostics.isEmpty(), "chosen syntax insertion rechecks");
             check(CompilerProtocolJson.encode(syntaxDiagnostic).contains("\"edit\":{")
                 && CompilerProtocolJson.encode(syntaxDiagnostic).contains(offer.sourceRevision()), "offer is attached and revision pinned in amendment JSON");
             boolean staleOffer = false;
@@ -1249,6 +1255,18 @@ public final class AmendWorkspaceTest {
                 "mis-shaped body edit must have a stable diagnostic");
         check(rejected.diagnostics().get(0).repairScopes().get(0).ownerId().equals(body.id()),
                 "repair must remain scoped to the requested body");
+    }
+
+    private static void amendmentFrontendRejectsInvalidModuleShapes() {
+        for (String source : List.of("let x: number = 1;", "function f(): number;")) {
+            var inspection = AmendWorkspace.inspect(source, "shape.deal");
+            check(!inspection.diagnostics().isEmpty(), "inspection shares production module-shape validation");
+            var rejected = AmendWorkspace.apply(source, "shape.deal", inspection.sourceDigest(),
+                    List.of(new AmendWorkspace.AddDeclaration(inspection.moduleId(), "function g(): void {}")));
+            check(!rejected.accepted() && rejected.source().equals(source), "invalid base cannot authorize edits");
+        }
+        var declaration = AmendWorkspace.inspect("export function h(): number;", "host.d.deal");
+        check(declaration.diagnostics().isEmpty(), "declaration-file mode retains external signatures");
     }
 
     private static void bodyPayloadCannotEscapeItsScope() {
