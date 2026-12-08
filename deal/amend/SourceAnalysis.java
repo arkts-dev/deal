@@ -54,12 +54,16 @@ public final class SourceAnalysis {
         String params = String.join(", ", new TreeMap<>(context.variables()).entrySet().stream()
             .map(e -> e.getKey() + ": " + typeText(e.getValue(), typeContext, module)).toList());
         String expected = input.expected().map(t -> typeText(t, typeContext, module)).orElse("unknown");
+        if(context.async() && (declarations || input.kind()==FragmentKind.TYPE))
+            throw new IllegalArgumentException("Only executable fragments have an async context");
+        String function = context.async()?"async function ":"function ";
+        String result = input.kind()==FragmentKind.STATEMENTS && input.expected().isEmpty()?"void":expected;
+        if(context.async()) result="Promise<"+result+">";
         String head = switch (input.kind()) {
             case DECLARATIONS -> "";
             case TYPE -> "function " + name + "(): ";
-            case EXPRESSION -> "function " + name + "(" + params + "): " + expected + " { return ";
-            case STATEMENTS -> "function " + name + "(" + params + "): "
-                + input.expected().map(t -> typeText(t, typeContext, module)).orElse("void") + " {\n";
+            case EXPRESSION -> function + name + "(" + params + "): " + result + " { return ";
+            case STATEMENTS -> function + name + "(" + params + "): " + result + " {\n";
         };
         String tail = switch (input.kind()) {
             case DECLARATIONS -> "";

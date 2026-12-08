@@ -24,7 +24,7 @@ enum FragmentKind { EXPRESSION, STATEMENTS, DECLARATIONS, TYPE }
 record FragmentInput(String sourceId, String text, FragmentKind kind,
                      Optional<Type> expected) {}
 record FragmentContext(SourceSnapshot declarations, String module,
-    Map<String,Type> variables, Map<String,String> imports) {}
+    Map<String,Type> variables, Map<String,String> imports, boolean async) {}
 record FragmentResult(SourceSnapshot snapshot, Optional<NodeRef<?>> root) {
     Optional<DiagnosticRange> authoredRange(DiagnosticRange moduleRange);
 }
@@ -53,7 +53,7 @@ enum Dispatch { STATIC, INTRINSIC, DYNAMIC, UNRESOLVED }
 // Unresolved/incomplete never proves safety.
 ```
 
-Check fragments without execution. Expressions: no contextual type unless supplied; expected `void` admits void/never, not discarded values. Expression/statement enclosing scopes are currently synchronous. Declaration fragments extend the context module, preserve import order, reject context variables, and return payload-only roots. Fragment source IDs must currently differ from context module paths. Node/reference ranges use combined-module coordinates; `authoredRange` projects wholly contained ranges to payload diagnostic UTF-16 coordinates. Reuse immutable checked facts/traversal indexes for unchanged dependency-closed modules; rebase handles, invalidate changed modules/importers. Invalid facts grant no proof. Preserve storage/refined types and nominal/nullish/readonly semantics. Canonical notation ≠ source spelling.
+Check fragments without execution. Expressions: no contextual type unless supplied; expected `void` admits void/never, not discarded values. Expression/statement async context defaults to false. Declarations extend context module, preserve import order, reject context variables, return payload-only roots. Fragment source IDs must currently differ from context module paths. Node/reference ranges use combined-module coordinates; `authoredRange` projects wholly contained ranges to payload diagnostic UTF-16 coordinates. Reuse immutable checked facts/traversal indexes for unchanged dependency-closed modules; rebase handles, invalidate changed modules/importers. Invalid facts grant no proof. Preserve storage/refined types and nominal/nullish/readonly semantics. Canonical notation ≠ source spelling.
 
 ## Transformation
 

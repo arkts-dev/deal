@@ -88,6 +88,21 @@ public final class CompilerSourceApiTest {
     private static void fragments(){
         var empty=check("");
         var emptyContext=new FragmentContext(empty,"main.deal",Map.of(),Map.of());
+        var asyncBase=check("async function load(): Promise<number> { return 1; }");
+        var sync=new FragmentContext(asyncBase,"main.deal",Map.of(),Map.of());
+        var async=new FragmentContext(asyncBase,"main.deal",Map.of(),Map.of(),true);
+        var awaited=new FragmentInput("await.deal","await load()",FragmentKind.EXPRESSION,Optional.of(Type.Number.INSTANCE));
+        var syncResult=SourceAnalysis.checkFragment(awaited,sync);
+        require(syncResult.snapshot().diagnostics().stream().anyMatch(d->d.code().equals("E3012")),"sync default rejects await");
+        var asyncResult=SourceAnalysis.checkFragment(awaited,async);
+        require(asyncResult.root().isPresent()&&asyncResult.snapshot().diagnostics().isEmpty(),asyncResult.snapshot().diagnostics());
+        require(!asyncResult.snapshot().revision().equals(syncResult.snapshot().revision()),"async context pins revision");
+        var statements=SourceAnalysis.checkFragment(new FragmentInput("await.deal","let n: number = await load(); return n;",
+            FragmentKind.STATEMENTS,Optional.of(Type.Number.INSTANCE)),async);
+        require(statements.root().isPresent()&&statements.snapshot().diagnostics().isEmpty(),statements.snapshot().diagnostics());
+        var nested=SourceAnalysis.checkFragment(new FragmentInput("await.deal","(): number => await load()",
+            FragmentKind.EXPRESSION,Optional.empty()),async);
+        require(nested.snapshot().diagnostics().stream().anyMatch(d->d.code().equals("E3012")),"nested sync function does not inherit async");
         for(String expression:List.of("fragment()","fragment_()")) {
             var invalid=SourceAnalysis.checkFragment(new FragmentInput("untyped.deal",expression,FragmentKind.EXPRESSION,Optional.empty()),emptyContext);
             require(invalid.snapshot().diagnostics().stream().anyMatch(d->d.code().equals("E2001")),"no invented binding: "+expression);
