@@ -94,6 +94,13 @@ public final class EffectAnalysis {
         final Set<Alias> aliases=new LinkedHashSet<>();final Set<Unknown> unknowns=new LinkedHashSet<>();
         final Map<NodeRef<?>,Set<AccessPath>> results=new LinkedHashMap<>();
         final Map<BindingRef,Set<AccessPath>> captures=new LinkedHashMap<>();
+        // A declaration can stand for several runtime cells. Once captured, retain
+        // every environment represented by that binding, including later writes.
+        final Map<BindingRef,Set<AccessPath>> capturedValues=new LinkedHashMap<>();
+        void assign(State state,BindingRef binding,Set<AccessPath> values){
+            state.variables.put(binding,new LinkedHashSet<>(values));
+            if(capturedValues.containsKey(binding))capturedValues.get(binding).addAll(values);
+        }
         final Deque<Handler> handlers=new ArrayDeque<>();
         final Set<HeapRoot> decoded=new LinkedHashSet<>();
         final Map<NodeRef<?>,Boolean> readOnly=new HashMap<>();
@@ -154,7 +161,7 @@ public final class EffectAnalysis {
                 BindingRef b=source.declarations.get(params.get(i));
                 if(b==null){unknown(params.get(i),UnknownKind.UNRESOLVED_TYPE);continue;}
                 Set<AccessPath> value=i<arguments.size()?arguments.get(i):Set.of(binding(b));
-                state.variables.put(b,new LinkedHashSet<>(value));alias(params.get(i),binding(b),value);
+                assign(state,b,value);alias(params.get(i),binding(b),value);
             }
             var returned=new LinkedHashSet<AccessPath>();Exits exits=statement(body,state,context,active,returned);
             state.join(exits.returns);
@@ -170,7 +177,7 @@ public final class EffectAnalysis {
                 }}
                 case VariableDeclaration n -> {
                     Set<AccessPath> value=n.initializer()==null?Set.of():expression(n.initializer(),state,context,active);BindingRef target=source.declarations.get(n);
-                    if(target!=null){state.variables.put(target,new LinkedHashSet<>(value));alias(n,binding(target),value);}
+                    if(target!=null){assign(state,target,value);alias(n,binding(target),value);}
                 }
                 case FunctionDeclaration n -> {BindingRef b=source.declarations.get(n);if(b!=null){state.variables.put(b,Set.of(binding(b)));capture(n,b,state);}}
                 case ClassDeclaration ignored -> { }
@@ -229,7 +236,7 @@ public final class EffectAnalysis {
                 if(at instanceof ForOfStatement){
                     Set<AccessPath> elements=step(items,new PathStep.Element(),at);reads.addAll(elements);
                     if(at instanceof ForOfStatement loop&&source.typeOf(loop.iterable()) instanceof Type.Array)mayThrow(iteration,Set.of());
-                    if(iterator!=null)iteration.variables.put(iterator,dereference(elements,iteration));
+                    if(iterator!=null)assign(iteration,iterator,dereference(elements,iteration));
                 }
                 Exits bodyExits=statement(body,iteration,context,active,returned);
                 after.join(bodyExits.breaks);exits.returns.join(bodyExits.returns);
@@ -257,7 +264,8 @@ public final class EffectAnalysis {
             Set<AccessPath> value=switch(node) {
                 case IdentifierExpr n -> {BindingRef target=source.target(n);
                     if(target==null){if(source.typeOf(n)==Type.Error.INSTANCE)unknown(n,UnknownKind.UNRESOLVED_TYPE);yield Set.of();}
-                    AccessPath slot=binding(target);reads.add(slot);yield state.variables.getOrDefault(target,Set.of(slot));
+                    AccessPath slot=binding(target);reads.add(slot);
+                    yield union(state.variables.getOrDefault(target,Set.of(slot)),capturedValues.getOrDefault(target,Set.of()));
                 }
                 case LiteralExpr ignored -> Set.of();
                 case MemberAccessExpr n -> {
@@ -279,7 +287,7 @@ public final class EffectAnalysis {
                     Set<AccessPath> result=expression(n.value(),state,context,active);
                     if(!(n.target() instanceof IdentifierExpr))mayThrow(state,Set.of());
                     writes.addAll(slots);
-                    if(n.target() instanceof IdentifierExpr&&source.target(n.target())!=null)state.variables.put(source.target(n.target()),new LinkedHashSet<>(result));
+                    if(n.target() instanceof IdentifierExpr&&source.target(n.target())!=null)assign(state,source.target(n.target()),result);
                     else for(AccessPath slot:slots) {
                         if(!state.heap.containsKey(slot))state.heap.put(slot,new LinkedHashSet<>(Set.of(slot)));
                         state.heap.get(slot).addAll(result);
@@ -513,12 +521,21 @@ public final class EffectAnalysis {
         void capture(Object node,BindingRef binding,State state){
             var locals=new HashSet<BindingRef>();SourceSyntax.walk(node,child->{BindingRef local=source.declarations.get(child);if(local!=null)locals.add(local);});
             var captured=new LinkedHashSet<AccessPath>();SourceSyntax.walk(node,child->{BindingRef target=source.target(child);
-                if(target!=null&&!locals.contains(target)){captured.add(binding(target));captured.addAll(state.variables.getOrDefault(target,Set.of(binding(target))));}});
+                if(target!=null&&!locals.contains(target)){
+                    captured.add(binding(target));
+                    Set<AccessPath> values=state.variables.getOrDefault(target,Set.of(binding(target)));
+                    capturedValues.computeIfAbsent(target,k->new LinkedHashSet<>()).addAll(values);
+                    captured.addAll(capturedValues.get(target));
+                }});
             captures.computeIfAbsent(binding,k->new LinkedHashSet<>()).addAll(captured);alias(node,binding(binding),captured);
         }
         void escapeCaptures(Set<AccessPath> paths){
-            for(AccessPath path:paths)if(path.root() instanceof HeapRoot.Binding b)
-                escapes.addAll(captures.getOrDefault(b.binding(),Set.of()));
+            for(AccessPath path:paths)if(path.root() instanceof HeapRoot.Binding b) {
+                Set<AccessPath> values=captures.getOrDefault(b.binding(),Set.of());
+                escapes.addAll(values);
+                for(AccessPath value:values)if(value.root() instanceof HeapRoot.Binding captured)
+                    escapes.addAll(capturedValues.getOrDefault(captured.binding(),Set.of()));
+            }
         }
         void escape(Set<AccessPath> paths){escapes.addAll(paths);escapeCaptures(paths);}
         void escape(Set<AccessPath> paths,State state){

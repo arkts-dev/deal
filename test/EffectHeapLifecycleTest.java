@@ -48,5 +48,29 @@ public final class EffectHeapLifecycleTest {
             CompilerSourceApiTest.require(!summary.writes().isEmpty(),test.name()+": assignment observed");
         }
     }
-    public static void main(String[] args){run();System.out.println("EffectHeapLifecycleTest: all cases passed");}
+    private static void closureEnvironments(){
+        for(String implementation:List.of(
+                "function make(x: Box): () => Box { return (): Box => x; }",
+                "function make(x: Box): () => Box { let held = x; return (): Box => held; }")) {
+            var source=CompilerSourceApiTest.check("class Box { n: number; } "+implementation
+                +" function probe(left: Box,right: Box): void { let a=make(left); let b=make(right); a().n=9; }");
+            var root=CompilerSourceApiTest.binding(source,"probe");
+            var summary=EffectAnalysis.summarize(source,Set.of(root)).get(root);
+            for(String parameter:List.of("left","right"))
+                CompilerSourceApiTest.require(summary.writes().contains(new AccessPath(
+                    new HeapRoot.Binding(CompilerSourceApiTest.binding(source,parameter)),
+                    List.of(new PathStep.Field(CompilerSourceApiTest.binding(source,"n"))))),
+                    "shared abstract closure must retain every captured environment: "+parameter+" "+summary);
+            CompilerSourceApiTest.require(summary.unknowns().isEmpty(),summary.unknowns());
+        }
+        var source=CompilerSourceApiTest.check("class Box { n: number; } function probe(left: Box,right: Box): void { "
+            +"let held=left; let a=(): Box => held; held=right; a().n=9; }");
+        var root=CompilerSourceApiTest.binding(source,"probe");
+        var summary=EffectAnalysis.summarize(source,Set.of(root)).get(root);
+        CompilerSourceApiTest.require(summary.writes().contains(new AccessPath(
+            new HeapRoot.Binding(CompilerSourceApiTest.binding(source,"right")),
+            List.of(new PathStep.Field(CompilerSourceApiTest.binding(source,"n"))))),
+            "capture observes later binding assignments");
+    }
+    public static void main(String[] args){run();closureEnvironments();System.out.println("EffectHeapLifecycleTest: all cases passed");}
 }
