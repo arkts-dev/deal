@@ -17,8 +17,9 @@ static boolean isAssignable(Type actual, Type target);
 static String render(Type type);
 static String render(TypeNode node, CanonicalTypeText.Context context);
 
-// SourceAnalysis: freeze/hash closure/configuration/profile.
+// SourceAnalysis: deterministic frozen revisions.
 static SourceSnapshot check(Map<String,String> sources, ModuleResolver resolver);
+static SourceSnapshot extend(SourceSnapshot base, Map<String,String> additions);
 static FragmentResult checkFragment(FragmentInput input, FragmentContext context);
 enum FragmentKind { EXPRESSION, STATEMENTS, DECLARATIONS, TYPE }
 record FragmentInput(String sourceId, String text, FragmentKind kind,
@@ -53,7 +54,7 @@ enum Dispatch { STATIC, INTRINSIC, DYNAMIC, UNRESOLVED }
 // Unresolved/incomplete never proves safety.
 ```
 
-Check fragments without execution. Expressions: no contextual type unless supplied; expected `void` admits void/never, not discarded values. Expression/statement async context defaults to false. Declarations extend context module, preserve import order, reject context variables, return payload-only roots. Authored ranges retain fragment revisions, even for matching paths. Node/reference ranges use combined-module coordinates; `authoredRange` projects wholly contained ranges to payload diagnostic UTF-16 coordinates. Reuse immutable checked facts/traversal indexes for unchanged dependency-closed modules; rebase handles, invalidate changed modules/importers. Invalid facts grant no proof. Preserve storage/refined types and nominal/nullish/readonly semantics. Canonical notation ≠ source spelling.
+Explicit supplied-module extension; no redirection/live resolution. No execution. Expressions: no contextual type unless supplied; expected `void` admits void/never, not discarded values. Expression/statement async context defaults to false. Declarations extend context module, preserve import order, reject context variables, return payload-only roots. Authored ranges retain fragment revisions, even for matching paths. Node/reference ranges use combined-module coordinates; `authoredRange` projects wholly contained ranges to payload diagnostic UTF-16 coordinates. Reuse unchanged dependency-closed immutable facts/traversal indexes; rebase handles, invalidate changes/importers. Invalid facts grant no proof. Preserve storage/refined types and nominal/nullish/readonly semantics. Canonical notation ≠ source spelling.
 
 ## Transformation
 
@@ -91,7 +92,7 @@ record PrintContext(Map<BindingRef,String> names,
 record PrintedSource(String source, List<OriginLink> origins) {}
 ```
 
-Atomic; base-relative module/block/class insertion. Allocate before explicitly rebinding free bindings to surviving base or unique insertions. `bindings` maps surviving base and uniquely inserted donor bindings; `clones` maps independent locals per replacement in edit/list order. Reject ambiguous rebindings and stale/overlapping/capturing/colliding edits; return base. Rename uses/contextual fields. Reparse/recheck candidates. Deterministic printing preserves evaluation/operators/precedence/qualifiers/UTF-16. Token origins distinguish synthesis, input (authored fragment where applicable), and output text.
+Atomic; base-relative module/block/class insertion. Allocate before explicitly rebinding free bindings to surviving base or unique insertions. `bindings` maps surviving base and uniquely inserted donor bindings; `clones` maps independent locals per replacement in edit/list order. Reject ambiguous rebindings and stale/overlapping/capturing/colliding edits; return base. Rename uses/contextual fields. Reparse/recheck candidates. Deterministic printing preserves evaluation/operators/precedence/qualifiers/UTF-16. Token origins distinguish synthesis, authored inputs and emitted outputs.
 
 ## Effect facts
 
@@ -120,7 +121,7 @@ record EffectSummary(Set<AccessPath> reads, Set<AccessPath> writes,
     Set<Alias> aliases, Set<Unknown> unknowns) {}
 ```
 
-Transitively substitute arguments; include callbacks/captures/control-flow/exceptions. Allocation sites abstract executions. Aliases: bindings/results/elements → allocation/borrowed roots; joins union targets. Fresh storage ≠ fresh elements. JSON.parse: fresh graph, arbitrary-depth interior collapsed to allocation root; track injected borrows. Checked read-only scalar-result recursive closures use whole-root reads, not unrolling; mutation/opaque calls/unsupported recursion retain bounded unknowns. Memory completeness does not prove termination.
+Substitute arguments transitively; include callbacks/captures/flow/exceptions. Allocation sites abstract executions. Aliases: bindings/results/elements → allocation/borrowed roots; joins union targets. Fresh storage ≠ fresh elements. JSON.parse: fresh graph, arbitrary-depth interior collapsed to allocation root; track injected borrows. Checked read-only scalar-result recursive closures use whole-root reads, not unrolling; mutation/opaque calls/unsupported recursion retain bounded unknowns. Memory completeness does not prove termination.
 
 External reference-bearing calls default to unknown. Trusted host READ_ONLY contracts are keyed by snapshot-issued external declaration bindings: no source-storage mutation/argument retention/source callbacks; scalar result, excluding never. Throws: fresh or argument-reachable Errors, no hidden borrows. Unverified host assertions; record calls/whole-graph reads/exceptions, preserving thrown argument identity. Reject local/foreign/stale/reference-result contracts. No determinism/permission/invocation-currentness guarantees. Consumers supply optional contracts explicitly; no automatic UI/embedding admission changes.
 
@@ -166,6 +167,6 @@ CompilationOutcome outcome();
 List<CompilerDiagnostic> diagnostics();
 ```
 
-Amendments: atomic, revision/fingerprint-checked, module-local; repairs: grant-limited. Validators integrate caller checks; local acceptance ≠ project-build proof. Compilation resolves/checks/lowers/emits projects.
+Amendments: atomic, revision/fingerprint-checked, module-local; repairs: grant-limited. Transactional caller validation; local acceptance ≠ build proof. Compilation resolves/checks/lowers/emits.
 
 Edit handles are snapshot-scoped, unlike nominal identities. Callers own layout/ports/preservation/recovery. No view-specific APIs. Diagnostics retain [v3 evidence](diagnostics-protocol-v3.md).

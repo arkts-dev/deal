@@ -22,6 +22,28 @@ public final class SourceAnalysis {
         return new Snapshot(engine);
     }
 
+    /** Extend with explicitly supplied modules, without opening the frozen resolver. */
+    public static SourceSnapshot extend(SourceSnapshot source, Map<String,String> additions) {
+        var base=snapshot(source);
+        var sources=base.sources();
+        for(var entry:Map.copyOf(additions).entrySet())
+            if(sources.putIfAbsent(entry.getKey(),entry.getValue())!=null)
+                throw new IllegalArgumentException("Dependency already supplied: "+entry.getKey());
+        if(additions.isEmpty())return base;
+        var engine=new Engine(sources,base.engine.external,base.engine);
+        // Extension can fill unavailable imports, but cannot redirect an existing dependency.
+        base.engine.parsed.forEach((module,prepared)->{
+            for(var statement:prepared.parse().program().statements())if(statement instanceof ImportDeclaration imp) {
+                String spec=imp.modulePath();
+                String before=base.engine.target(spec,module),after=engine.target(spec,module);
+                if(!Objects.equals(before,after)&&(before!=null||base.engine.external.exports.containsKey(engine.external.key(spec,module))))
+                    throw new IllegalArgumentException("Extension would redirect dependency: "+module+" -> "+spec);
+            }
+        });
+        engine.checkAll();
+        return new Snapshot(engine,base);
+    }
+
     static SourceSnapshot recheck(Map<String,String> sources, Snapshot base) {
         var engine=new Engine(sources,base.engine.external,base.engine);
         engine.checkAll();

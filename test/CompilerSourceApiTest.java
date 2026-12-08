@@ -876,6 +876,23 @@ public final class CompilerSourceApiTest {
         var second=SourceAnalysis.check(input,provider);require(!first.revision().equals(second.revision()),"provider interface included in digest");
         var changed=SourceTransform.apply(first,List.of(new SourceEdit.Rename(binding(first,"f"),"renamed")));accepted(changed);
         require(changed.snapshot().diagnostics().isEmpty(),"transform uses frozen dependency, not live provider");
+        var calls=new java.util.concurrent.atomic.AtomicInteger();
+        ModuleResolver noLive=new ModuleResolver(){
+            public Map<String,Type> resolveModule(String p,String f,Set<String> progress) throws ModuleNotFoundException {
+                calls.incrementAndGet();throw new ModuleNotFoundException(p);
+            }
+            public Symbol.ClassSymbol resolveClassSymbol(String n,String p,String f){throw new AssertionError("unexpected live resolution");}
+        };
+        var incomplete=SourceAnalysis.check(Map.of("main.deal","import * as Host from \"./host\"; function f(): number { return Host.value(); }"),noLive);
+        require(!incomplete.diagnostics().isEmpty()&&calls.get()==1,"initial provider reported missing dependency");
+        var extended=SourceAnalysis.extend(incomplete,Map.of("host.deal","export function value(): number { return 7; }"));
+        require(extended.diagnostics().isEmpty()&&calls.get()==1,extended.diagnostics());
+        require(!extended.revision().equals(incomplete.revision())&&!incomplete.modules().containsKey("host.deal"),"extension leaves base untouched");
+        require(SourceAnalysis.extend(incomplete,Map.of("host.deal","export function value(): number { return 7; }")).revision().equals(extended.revision()),"equal extensions have equal revisions");
+        try {
+            SourceAnalysis.extend(first,Map.of("host.deal","export function value(): number { return 7; }"));
+            throw new AssertionError("extension redirected a frozen external import");
+        } catch(IllegalArgumentException expected) { require(expected.getMessage().contains("redirect"),expected); }
         var closure=check(Map.of("a.deal","export class State { n: number; }","main.deal","function f(): void {}"));
         Type type=closure.binding(binding(closure,"State")).type();
         var fragment=SourceAnalysis.checkFragment(new FragmentInput("literal.deal","{ n: 4 }",FragmentKind.EXPRESSION,Optional.of(type)),
