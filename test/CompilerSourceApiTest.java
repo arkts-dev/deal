@@ -86,6 +86,17 @@ public final class CompilerSourceApiTest {
         require(changed.snapshot().modules().get("main.deal").source().contains("other: \"field\""),"contextual keys, not string values");
     }
     private static void fragments(){
+        var empty=check("");
+        for(var escape:Map.of(FragmentKind.EXPRESSION,"1; } function injected(): number { return 2",
+                FragmentKind.TYPE,"number { return 1; } function another(): number",
+                FragmentKind.STATEMENTS,"} function injected(): void {").entrySet()) {
+            var rejected=SourceAnalysis.checkFragment(new FragmentInput("escape.deal",escape.getValue(),escape.getKey(),Optional.empty()),
+                new FragmentContext(empty,"main.deal",Map.of(),Map.of()));
+            require(!rejected.snapshot().diagnostics().isEmpty(),"fragment escape rejected: "+escape.getKey());
+        }
+        var comment=SourceAnalysis.checkFragment(new FragmentInput("comment.deal","1 // trailing",FragmentKind.EXPRESSION,Optional.empty()),
+            new FragmentContext(empty,"main.deal",Map.of(),Map.of()));
+        require(comment.snapshot().diagnostics().isEmpty(),comment.snapshot().diagnostics());
         var base=check("class State { ns: number[]; }");
         Type state=base.binding(binding(base,"State")).type();
         var context=new FragmentContext(base,"main.deal",Map.of("state",state),Map.of());

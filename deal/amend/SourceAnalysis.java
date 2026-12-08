@@ -59,7 +59,7 @@ public final class SourceAnalysis {
         String tail = switch (input.kind()) {
             case DECLARATIONS -> "";
             case TYPE -> " { let fragmentError: Error = { name: \"Fragment\", message: \"type\" }; throw fragmentError; }";
-            case EXPRESSION -> "; }";
+            case EXPRESSION -> "\n; }";
             case STATEMENTS -> "\n}";
         };
         // Keep the declaring module identity: no copied classes or invented nominal identities.
@@ -72,6 +72,23 @@ public final class SourceAnalysis {
         Engine engine=new Engine(sources,base.engine.external,base.engine);
         engine.fragmentOrigins=new FragmentOrigins(module,input.sourceId(),start,end,input.text());
         engine.checkAll();
+        // A clean combined module does not prove that the payload occupied its
+        // requested slot. Check the wrapper's exact producer-owned geometry.
+        if(input.kind()!=FragmentKind.DECLARATIONS) {
+            var program=engine.modules.get(module).ast();
+            FunctionDeclaration wrapper=program.statements().stream()
+                .filter(s->s instanceof FunctionDeclaration f&&f.span().startScalarOffset()==start-head.length())
+                .map(s->(FunctionDeclaration)s).findFirst().orElse(null);
+            boolean bounded=wrapper!=null&&wrapper.span().endScalarOffset()==text.length();
+            if(bounded&&input.kind()==FragmentKind.TYPE)
+                bounded=wrapper.body().span().startScalarOffset()>=end;
+            if(bounded&&input.kind()==FragmentKind.EXPRESSION)
+                bounded=wrapper.body().statements().size()==1
+                    &&wrapper.body().statements().getFirst() instanceof ReturnStatement returned
+                    &&returned.expr().isPresent()&&returned.span().endScalarOffset()==end+2;
+            if(!bounded)engine.diagnostics.add(CompilerDiagnostic.error(DiagnosticCode.E6005,
+                "Fragment must occupy exactly the requested syntax slot",new SourcePrinter.Positions(text).range(module,start,end)));
+        }
         Snapshot checked=new Snapshot(engine,base);
         Optional<NodeRef<?>> root = checked.nodes.entrySet().stream()
             .filter(e -> e.getKey().module().equals(module))
