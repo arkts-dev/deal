@@ -211,8 +211,8 @@ public final class CompilerSourceApiTest {
             "rejection diagnostics identify rejected candidate");
         var invalid=SourceAnalysis.check(Map.of("provider.deal","export function h(n: number): void {}",
             "main.deal","import * as p from \"./provider\"; function f(): void { p.h(\"bad\"); }"),new StubModuleResolver());
-        require(invalid.diagnostics().stream().filter(d->d.code().equals("E5001")).allMatch(d->
-            d.occurrence().sourceRevisions().keySet().containsAll(Set.of("provider.deal","main.deal"))),
+        var argumentError=invalid.diagnostics().stream().filter(d->d.code().equals("E5001")).findFirst().orElseThrow();
+        require(argumentError.occurrence().sourceRevisions().keySet().containsAll(Set.of("provider.deal","main.deal")),
             "cross-module evidence owns source revision inventory");
     }
     private static void shorthandRenames(){
@@ -865,7 +865,16 @@ public final class CompilerSourceApiTest {
         require(changed.origins().stream().anyMatch(o->o.output().startScalarOffset()>=0&&output.substring(o.output().startScalarOffset(),o.output().endScalarOffset()).equals("renamed")&&o.input().isPresent()),"template token origin");
         require(changed.origins().stream().allMatch(o->o.output().endScalarOffset()<=output.length()),"UTF-16 offsets in source bounds");
         var fragment=SourceAnalysis.checkFragment(new FragmentInput("unicode-hole.deal","\"😀\" + missing",FragmentKind.EXPRESSION,Optional.of(Type.String.INSTANCE)),new FragmentContext(check("function f(): void {}"),"main.deal",Map.of(),Map.of()));
-        require(fragment.snapshot().diagnostics().stream().anyMatch(d->d.file().equals("unicode-hole.deal")&&d.range().startScalarOffset()==7),"UTF-16 diagnostic remap after supplementary char");
+        var missing=fragment.snapshot().diagnostics().stream().filter(d->d.file().equals("unicode-hole.deal")&&d.range().startScalarOffset()==7).findFirst().orElseThrow();
+        var identifier=node(fragment.snapshot(),IdentifierExpr.class);
+        require(fragment.authoredRange(fragment.snapshot().nodes().get(identifier)).orElseThrow().equals(missing.range()),
+            "node and diagnostic agree in authored UTF-16 coordinates");
+        require(fragment.authoredRange(fragment.snapshot().nodes().get(node(fragment.snapshot(),ProgramNode.class))).isEmpty(),
+            "context module has no authored fragment projection");
+        var withReference=SourceAnalysis.checkFragment(new FragmentInput("ref-hole.deal","\"😀\" + value",FragmentKind.EXPRESSION,Optional.of(Type.String.INSTANCE)),
+            new FragmentContext(check(""),"main.deal",Map.of("value",Type.String.INSTANCE),Map.of()));
+        var read=withReference.snapshot().references().stream().filter(r->r.kind()==ReferenceKind.READ).findFirst().orElseThrow();
+        require(withReference.authoredRange(read.range()).orElseThrow().startScalarOffset()==7,"reference range projects after supplementary text");
     }
     private static void qualifiersAndEffects(){
         var base=check("class S {} function f(): void {}");

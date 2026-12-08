@@ -31,6 +31,8 @@ public final class SourceAnalysis {
     public static FragmentResult checkFragment(FragmentInput input, FragmentContext context) {
         var base = snapshot(context.declarations());
         if (!base.modules.containsKey(context.module())) throw new IllegalArgumentException("Unknown context module");
+        if (base.modules.containsKey(input.sourceId()))
+            throw new IllegalArgumentException("Fragment source ID must differ from context module paths");
         String module = context.module();
         String original = base.modules.get(module).source();
         context.variables().keySet().forEach(SourcePrinter::identifier);

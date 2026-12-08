@@ -25,7 +25,9 @@ record FragmentInput(String sourceId, String text, FragmentKind kind,
                      Optional<Type> expected) {}
 record FragmentContext(SourceSnapshot declarations, String module,
     Map<String,Type> variables, Map<String,String> imports) {}
-record FragmentResult(SourceSnapshot snapshot, Optional<NodeRef<?>> root) {}
+record FragmentResult(SourceSnapshot snapshot, Optional<NodeRef<?>> root) {
+    Optional<DiagnosticRange> authoredRange(DiagnosticRange moduleRange);
+}
 record Revision(String digest) {}
 record NodeRef<N>(Revision revision, String module, long id) {}
 record BindingRef(Revision revision, String module, long id) {}
@@ -51,7 +53,7 @@ enum Dispatch { STATIC, INTRINSIC, DYNAMIC, UNRESOLVED }
 // Unresolved/incomplete never proves safety.
 ```
 
-Fragments check supplied declarations/imports/variables/expected-types without execution. Expression fragments with no expected type are inferred without a contextual type; an explicit `void` expects a void expression, not a discarded value. Expression and statement slots have a synchronous enclosing scope; nested authored functions retain their own async context. Declaration fragments extend the context module after its leading imports and expose a root containing only payload statements. They do not accept context variables. Unchanged dependency-closed modules reuse immutable checked facts and occurrence traversal indexes; all exposed node/binding references are rebased to the new snapshot revision. Changed modules and their importers are invalidated. Invalid facts grant no proof. Preserve storage/refined types, nominal/nullish/readonly semantics. Canonical notation ≠ source spelling.
+Fragments check supplied declarations/imports/variables/expected-types without execution. Expression fragments with no expected type are inferred without a contextual type; an explicit `void` expects a void expression, not a discarded value. Expression and statement slots have a synchronous enclosing scope; nested authored functions retain their own async context. Declaration fragments extend the context module after its leading imports and expose a root containing only payload statements. They do not accept context variables. Fragment source IDs must differ from context module paths. Node, reference and printer coordinates remain in the combined module; `authoredRange` projects wholly contained ranges into the fragment's UTF-16 coordinate domain used for payload diagnostics. Unchanged dependency-closed modules reuse immutable checked facts and occurrence traversal indexes; all exposed node/binding references are rebased to the new snapshot revision. Changed modules and their importers are invalidated. Invalid facts grant no proof. Preserve storage/refined types, nominal/nullish/readonly semantics. Canonical notation ≠ source spelling.
 
 ## Transformation
 

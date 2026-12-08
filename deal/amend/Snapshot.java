@@ -165,13 +165,7 @@ final class Snapshot implements SourceSnapshot {
     }
     private Object remapEvidence(Object value){
         if(value==null||fragmentOrigins==null)return value;
-        if(value instanceof DiagnosticRange range){
-            var f=fragmentOrigins;
-            if(range.origin()==RangeOrigin.SOURCE&&range.file().equals(f.module())
-                &&range.startScalarOffset()>=f.start()&&range.endScalarOffset()<=f.end())
-                return fragmentPositions.range(f.sourceId(),range.startScalarOffset()-f.start(),range.endScalarOffset()-f.start());
-            return range;
-        }
+        if(value instanceof DiagnosticRange range)return authoredRange(range).orElse(range);
         if(value instanceof List<?> list)return list.stream().map(this::remapEvidence).toList();
         if(!value.getClass().isRecord())return value;
         try{
@@ -179,6 +173,13 @@ final class Snapshot implements SourceSnapshot {
             for(int i=0;i<fields.length;i++){types[i]=fields[i].getType();args[i]=remapEvidence(fields[i].getAccessor().invoke(value));}
             return value.getClass().getConstructor(types).newInstance(args);
         }catch(ReflectiveOperationException error){throw new IllegalStateException("Diagnostic evidence projection",error);}
+    }
+    Optional<DiagnosticRange> authoredRange(DiagnosticRange range){
+        var f=fragmentOrigins;
+        if(f!=null&&range.origin()==RangeOrigin.SOURCE&&range.file().equals(f.module())
+            &&range.startScalarOffset()>=f.start()&&range.endScalarOffset()<=f.end())
+            return Optional.of(fragmentPositions.range(f.sourceId(),range.startScalarOffset()-f.start(),range.endScalarOffset()-f.start()));
+        return Optional.empty();
     }
     @Override public List<Reference> references(){return List.copyOf(references);}
     @Override @SuppressWarnings("unchecked") public <N>N node(NodeRef<N> ref){

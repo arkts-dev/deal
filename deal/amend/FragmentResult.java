@@ -12,4 +12,9 @@ public record FragmentResult(SourceSnapshot snapshot, Optional<NodeRef<?>> root)
         Objects.requireNonNull(snapshot, "snapshot");
         Objects.requireNonNull(root, "root");
     }
+
+    /** Projects a range wholly inside the authored fragment; wrapper and context ranges have no projection. */
+    public Optional<DiagnosticRange> authoredRange(DiagnosticRange moduleRange) {
+        return SourceAnalysis.snapshot(snapshot).authoredRange(moduleRange);
+    }
 }
