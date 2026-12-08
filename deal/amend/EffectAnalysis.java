@@ -261,6 +261,11 @@ public final class EffectAnalysis {
             if(!admit(node))return Set.of();
             if(!state.reachable)return Set.of();
             if(source.typeOf(node)==Type.Error.INSTANCE)unknown(node,UnknownKind.UNRESOLVED_TYPE);
+            // Lowering admits narrowed reads at their use site. A captured write
+            // can invalidate the refinement without invalidating the checked AST.
+            if(source.module(node).checks().narrowedReads().contains(node)
+                && (!(node instanceof IdentifierExpr) || capturedValues.containsKey(source.target(node))))
+                mayThrow(state,Set.of());
             Set<AccessPath> value=switch(node) {
                 case IdentifierExpr n -> {BindingRef target=source.target(n);
                     if(target==null){if(source.typeOf(n)==Type.Error.INSTANCE)unknown(n,UnknownKind.UNRESOLVED_TYPE);yield Set.of();}

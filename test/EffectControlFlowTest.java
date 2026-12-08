@@ -26,6 +26,7 @@ public final class EffectControlFlowTest {
         new Case("catch_break","let held: number[] = []; while(flag) { try { held = state.menu; if(flag) { break; } held = []; } catch(e) { held = []; } } "+WRITE,true),
         new Case("catch_continue","let held: number[] = []; let n = 0; while(n < 2) { held[0] = 9; try { held = state.menu; n++; if(flag) { continue; } held = []; } catch(e) { held = []; } } return 0;",true),
         new Case("caught_throw","let held: number[] = []; try { held = state.menu; if(flag) { throw {name: \"X\", message: \"Y\"}; } held = []; } catch(e) {} "+WRITE,true),
+        new Case("caught_refined_read","let held: number[] = []; let n: number | null = 1; let clear=(): void => { n=null; }; if(n !== null) { clear(); try { held=state.menu; let k: number=n; held=[]; } catch(e) {} } "+WRITE,true),
         new Case("caught_index","let held: number[] = []; let empty: number[] = []; try { held = state.menu; let n = empty[0]; held = []; } catch(e) {} "+WRITE,true),
         new Case("caught_write","let held: number[] = []; let empty: number[] = []; try { held = state.menu; empty[9] = 1; held = []; } catch(e) {} "+WRITE,true),
         new Case("caught_compound","let held: number[] = []; let empty: number[] = []; try { held = state.menu; empty[9] += (held = []).length; } catch(e) {} "+WRITE,true),
