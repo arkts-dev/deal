@@ -75,6 +75,25 @@ public final class EffectHeapLifecycleTest {
                 "unrelated valid function remains usable");
         }
     }
+    static void analysisLimits(){
+        StringBuilder text=new StringBuilder("class Link { next?: Link; n: number; }\n");
+        for(int i=0;i<35;i++)text.append("function hop").append(i).append("(x: Link): void { ")
+            .append(i==34?"x.n=9;":"hop"+(i+1)+"(x);").append(" }\n");
+        text.append("function deep(x: Link): void { ");
+        for(int i=0;i<26;i++)text.append("let x").append(i).append(" = (")
+            .append(i==0?"x":"x"+(i-1)).append(".next as Link); ");
+        text.append("x25.n=9; }");
+        var source=CompilerSourceApiTest.check(text.toString());
+        var longRoot=CompilerSourceApiTest.binding(source,"hop0");
+        var shortRoot=CompilerSourceApiTest.binding(source,"hop33");
+        var deep=CompilerSourceApiTest.binding(source,"deep");
+        var effects=EffectAnalysis.summarize(source,Set.of(longRoot,shortRoot,deep));
+        CompilerSourceApiTest.require(effects.get(deep).unknowns().stream().anyMatch(u->u.kind()==UnknownKind.ANALYSIS_LIMIT),"bounded access path reports uncertainty");
+        CompilerSourceApiTest.require(effects.get(longRoot).unknowns().stream().anyMatch(u->u.kind()==UnknownKind.ANALYSIS_LIMIT),
+            "bounded call chain reports uncertainty");
+        CompilerSourceApiTest.require(effects.get(shortRoot).unknowns().isEmpty()&&!effects.get(shortRoot).writes().isEmpty(),
+            "short call chain still proves its write");
+    }
     private static void neverHostCompletion(){
         for(boolean async:List.of(false,true)) {
             var source=CompilerSourceApiTest.check(Map.of("host.d.deal",async
@@ -149,7 +168,7 @@ public final class EffectHeapLifecycleTest {
             "capture observes later binding assignments");
     }
     public static void main(String[] args) throws Exception {
-        run();neverHostCompletion();invalidFactDependencies();
+        run();neverHostCompletion();invalidFactDependencies();analysisLimits();
         var program=new StringBuilder("class Box { n: number; }\n");
         var main=new StringBuilder("export function main(): void {\n");
         var expected=new StringBuilder();

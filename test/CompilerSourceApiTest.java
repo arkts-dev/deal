@@ -1007,6 +1007,7 @@ public final class CompilerSourceApiTest {
     }
     private static void heapLifecycles(){
         EffectHeapLifecycleTest.run();
+        EffectHeapLifecycleTest.analysisLimits();
     }
     private static void effects(){
         var s=check("class State { ns: number[]; } function read(state: State): number { let own = state; return own.ns.slice().length; } "
