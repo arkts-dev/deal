@@ -150,8 +150,12 @@ final class Snapshot implements SourceSnapshot {
         String text=fragmentOrigins!=null&&range.file().equals(fragmentOrigins.sourceId())?fragmentOrigins.text():
             modules.containsKey(range.file())?modules.get(range.file()).source():null;
         if(text==null)return mapped;
+        var revisions=new TreeMap<String,String>();
+        modules.forEach((file,module)->revisions.put(file,DiagnosticOccurrence.sourceRevision(file,module.source())));
+        if(fragmentOrigins!=null)revisions.put(fragmentOrigins.sourceId(),
+            DiagnosticOccurrence.sourceRevision(fragmentOrigins.sourceId(),fragmentOrigins.text()));
         return mapped.withExcerpt(DiagnosticExcerpt.fromSource(range.file(),text,range))
-            .withOccurrence(DiagnosticOccurrence.fromSource(range.file(),text,mapped));
+            .withOccurrence(DiagnosticOccurrence.fromSource(range.file(),text,mapped).withSourceRevisions(revisions));
     }
     private Object remapEvidence(Object value){
         if(value==null||fragmentOrigins==null)return value;

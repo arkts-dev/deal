@@ -109,7 +109,9 @@ public final class SourceTransform {
             }
             Snapshot candidate=(Snapshot)SourceAnalysis.recheck(sources,base);
             if(candidate.diagnostics().stream().anyMatch(d->d.severity().equals("error")))
-                return new TransformResult(false,base,Map.of(),candidate.diagnostics(),origins);
+                return new TransformResult(false,base,Map.of(),candidate.diagnostics().stream()
+                    .map(d->d.occurrence()==null?d:d.withOccurrence(d.occurrence().withSnapshotKind(
+                        DiagnosticOccurrence.SnapshotKind.REJECTED_CANDIDATE))).toList(),origins);
             for(Provenance entry:outputProvenance) entry.link().input().ifPresent(input ->
                 originIndex.computeIfAbsent(entry.owner(),k->new HashMap<>())
                     .computeIfAbsent(input,k->new ArrayList<>()).add(entry.link()));

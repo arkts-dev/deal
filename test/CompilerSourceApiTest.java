@@ -166,7 +166,23 @@ public final class CompilerSourceApiTest {
         require(result.writes().stream().anyMatch(p->p.steps().contains(new PathStep.Field(binding(alias,"n")))),"function alias substitution");
         require(result.unknowns().isEmpty(),"known alias target");
     }
+    private static void diagnosticSnapshots(){
+        var base=check("function f(): number { return 1; }");
+        var donor=check("function g(): string { return \"bad\"; }");
+        var rejected=SourceTransform.apply(base,List.of(new SourceEdit.Expression(node(base,ExpressionNode.class),
+            new Replacement<>(donor,node(donor,ExpressionNode.class),Map.of()))));
+        require(!rejected.accepted()&&rejected.snapshot()==base,"candidate rejection retains base");
+        require(rejected.diagnostics().stream().allMatch(d->d.occurrence()!=null
+            &&d.occurrence().snapshotKind()==deal.diagnostics.DiagnosticOccurrence.SnapshotKind.REJECTED_CANDIDATE),
+            "rejection diagnostics identify rejected candidate");
+        var invalid=SourceAnalysis.check(Map.of("provider.deal","export function h(n: number): void {}",
+            "main.deal","import * as p from \"./provider\"; function f(): void { p.h(\"bad\"); }"),new StubModuleResolver());
+        require(invalid.diagnostics().stream().filter(d->d.code().equals("E5001")).allMatch(d->
+            d.occurrence().sourceRevisions().keySet().containsAll(Set.of("provider.deal","main.deal"))),
+            "cross-module evidence owns source revision inventory");
+    }
     private static void shorthandRenames(){
+        diagnosticSnapshots();
         var record=check("function f(): string { let x=\"value\"; let r: Record<string,string>={x}; return r[\"x\"] as string; }");
         var local=SourceTransform.apply(record,List.of(new SourceEdit.Rename(binding(record,"x"),"y")));
         accepted(local);
