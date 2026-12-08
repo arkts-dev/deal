@@ -75,6 +75,8 @@ public final class NameResolver {
     private final Map<Symbol.ClassSymbol, ClassDeclaration> classDeclarationNodes =
         new IdentityHashMap<>();
 
+    private FunctionDeclaration fragmentScope;
+
     /** Loop nesting depth — used to validate break/continue (F8). */
     private int loopDepth = 0;
 
@@ -185,6 +187,12 @@ public final class NameResolver {
      * Runs name resolution on a program and returns the populated symbol table.
      */
     public SymbolTable resolve(ProgramNode program) {
+        return resolve(program, null);
+    }
+
+    /** A fragment's synthetic function owns a body scope, not a lexical name. */
+    public SymbolTable resolve(ProgramNode program, FunctionDeclaration fragmentScope) {
+        this.fragmentScope = fragmentScope;
         seedIntrinsics();
         processImports(program);
         hoistClassDeclarations(program);
@@ -352,7 +360,7 @@ public final class NameResolver {
     private void hoistFunctionDeclarations(ProgramNode program) {
         for (StatementNode stmt : program.statements()) {
             if (stmt instanceof FunctionDeclaration fd) {
-                hoistFunction(fd);
+                if(fd != fragmentScope) hoistFunction(fd);
             } else if (stmt instanceof ExportDeclaration exp
                     && exp.declaration() instanceof FunctionDeclaration fd) {
                 hoistFunction(fd);
@@ -665,7 +673,7 @@ public final class NameResolver {
                 redeclaration(fd.name(), fd.span(), currentScope);
             }
         }
-        if (!currentScope.containsLocally(fd.name())) {
+        if (fd == fragmentScope || !currentScope.containsLocally(fd.name())) {
             Type funcType = resolveResultTypeNode(fd.returnType());
             List<Type> paramTypes = new ArrayList<>();
             for (Parameter p : fd.params()) {
@@ -673,8 +681,12 @@ public final class NameResolver {
             }
 
             Type.Func ft = new Type.Func(paramTypes, funcType, fd.isAsync());
-            define(currentScope, fd.name(), new Symbol.FunctionSymbol(fd.name(), ft, fd, modulePath), fd.span());
-            selectedDeclarations.put(fd,currentScope.resolveLocal(fd.name()));
+            var symbol = new Symbol.FunctionSymbol(fd.name(), ft, fd, modulePath);
+            if (fd == fragmentScope) selectedDeclarations.put(fd, symbol);
+            else {
+                define(currentScope, fd.name(), symbol, fd.span());
+                selectedDeclarations.put(fd,currentScope.resolveLocal(fd.name()));
+            }
         }
 
         SymbolTable saved = currentScope;

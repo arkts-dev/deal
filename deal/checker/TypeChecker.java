@@ -862,7 +862,8 @@ public final class TypeChecker {
         // Resolve the declaration in its exact enclosing scope, excluding
         // the parameter scope: a legal parameter may shadow its function name.
         Type.Func funcType = null;
-        Symbol sym = currentScope.parent().resolveLocal(fd.name());
+        Symbol sym = nameResolver.selectedDeclarations.get(fd);
+        if (sym == null) sym = currentScope.parent().resolveLocal(fd.name());
         if (sym instanceof Symbol.FunctionSymbol fs) {
             funcType = fs.funcType();
         }

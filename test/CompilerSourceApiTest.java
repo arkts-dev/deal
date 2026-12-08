@@ -87,6 +87,17 @@ public final class CompilerSourceApiTest {
     }
     private static void fragments(){
         var empty=check("");
+        var emptyContext=new FragmentContext(empty,"main.deal",Map.of(),Map.of());
+        for(String expression:List.of("fragment()","fragment_()")) {
+            var invalid=SourceAnalysis.checkFragment(new FragmentInput("untyped.deal",expression,FragmentKind.EXPRESSION,Optional.empty()),emptyContext);
+            require(invalid.snapshot().diagnostics().stream().anyMatch(d->d.code().equals("E2001")),"no invented binding: "+expression);
+        }
+        var named=check("function fragment(): number { return 1; }");
+        var authored=SourceAnalysis.checkFragment(new FragmentInput("authored.deal","fragment()",FragmentKind.EXPRESSION,Optional.of(Type.Number.INSTANCE)),
+            new FragmentContext(named,"main.deal",Map.of(),Map.of()));
+        require(authored.snapshot().diagnostics().isEmpty(),authored.snapshot().diagnostics());
+        require(authored.snapshot().modules().get("main.deal").checks().symbolTable().resolve("fragment") instanceof deal.checker.Symbol.FunctionSymbol fn
+            &&fn.declaration().span().startScalarOffset()==0,"authored name remains visible");
         for(var escape:Map.of(FragmentKind.EXPRESSION,"1; } function injected(): number { return 2",
                 FragmentKind.TYPE,"number { return 1; } function another(): number",
                 FragmentKind.STATEMENTS,"} function injected(): void {").entrySet()) {
@@ -430,6 +441,8 @@ public final class CompilerSourceApiTest {
         for(String module:List.of("a.deal","b.deal","unrelated.deal"))
             require(fragment.modules().get(module)==source.modules().get(module),"immutable checked dependency/index reused: "+module);
         var rebuilt=check(fragment.modules().entrySet().stream().collect(java.util.stream.Collectors.toMap(Map.Entry::getKey,e->e.getValue().source())));
+        require(fragment.modules().get("main.deal").checks().symbolTable().resolve("fragment")==null,
+            "fragment wrapper has no lexical binding");
         require(fragment.references().stream().map(r->r.kind()+":"+r.occurrence().module()+":"+r.occurrence().id()+":"+r.target().map(b->b.module()+":"+b.id())).toList()
             .equals(rebuilt.references().stream().map(r->r.kind()+":"+r.occurrence().module()+":"+r.occurrence().id()+":"+r.target().map(b->b.module()+":"+b.id())).toList()),"rebased cached references equal independent full indexing");
         for(var ref:fragment.nodes().keySet()) {

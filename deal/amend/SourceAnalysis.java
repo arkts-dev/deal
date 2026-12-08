@@ -36,7 +36,7 @@ public final class SourceAnalysis {
         context.variables().keySet().forEach(SourcePrinter::identifier);
         context.imports().keySet().forEach(SourcePrinter::identifier);
         String name = "fragment";
-        while (original.contains(name)) name += "_";
+
         StringBuilder prefix = new StringBuilder();
         new TreeMap<>(context.imports()).forEach((alias,path) -> prefix.append("import * as ")
             .append(alias).append(" from ").append(SourcePrinter.quote(path)).append(";\n"));
@@ -71,15 +71,13 @@ public final class SourceAnalysis {
         int end = start + input.text().length();
         Engine engine=new Engine(sources,base.engine.external,base.engine);
         engine.fragmentOrigins=new FragmentOrigins(module,input.sourceId(),start,end,input.text());
+        if(input.kind()!=FragmentKind.DECLARATIONS) engine.fragmentScopeStart=start-head.length();
         engine.checkAll();
         // A clean combined module does not prove that the payload occupied its
         // requested slot. Check the wrapper's exact producer-owned geometry.
         if(input.kind()!=FragmentKind.DECLARATIONS) {
-            var program=engine.modules.get(module).ast();
-            FunctionDeclaration wrapper=program.statements().stream()
-                .filter(s->s instanceof FunctionDeclaration f&&f.span().startScalarOffset()==start-head.length())
-                .map(s->(FunctionDeclaration)s).findFirst().orElse(null);
-            boolean bounded=wrapper!=null&&wrapper.span().endScalarOffset()==text.length();
+            FunctionDeclaration wrapper=engine.fragmentScope;
+            boolean bounded=wrapper!=null&&wrapper.body()!=null&&wrapper.span().endScalarOffset()==text.length();
             if(bounded&&input.kind()==FragmentKind.TYPE)
                 bounded=wrapper.body().span().startScalarOffset()>=end;
             if(bounded&&input.kind()==FragmentKind.EXPRESSION)
@@ -167,6 +165,8 @@ public final class SourceAnalysis {
         final Map<String,Set<String>> dependencies = new TreeMap<>();
         final java.util.function.Function<String,CanonicalModuleIdentity> identities;
         FragmentOrigins fragmentOrigins;
+        int fragmentScopeStart=-1;
+        FunctionDeclaration fragmentScope;
         Engine(Map<String,String> sources, ModuleResolver external) { this(sources,external,null); }
         Engine(Map<String,String> sources, ModuleResolver external, Engine previous) {
             if(!(external instanceof FrozenResolver))
@@ -236,7 +236,14 @@ public final class SourceAnalysis {
                     envelopes.put((ExpressionNode) copies.get(node), span));
                 diagnostics.addAll(prepared.shape());
                 diagnostics.addAll(deal.module.FrontendPreparation.declarations(ast, module.endsWith(".d.deal")));
-                var resolved = deal.module.FrontendPreparation.resolve(module, ast, this, identities);
+                FunctionDeclaration scope=null;
+                if(fragmentScopeStart>=0 && module.equals(fragmentOrigins.module())) {
+                    scope=ast.statements().stream().filter(s->s instanceof FunctionDeclaration
+                        &&s.span().startScalarOffset()==fragmentScopeStart)
+                        .map(FunctionDeclaration.class::cast).findFirst().orElse(null);
+                    fragmentScope=scope;
+                }
+                var resolved = deal.module.FrontendPreparation.resolve(module, ast, this, identities, scope);
                 var names = resolved.names();
                 var checks = deal.module.FrontendPreparation.check(module, ast, resolved);
                 diagnostics.addAll(prepared.lex().diagnostics()); diagnostics.addAll(prepared.parse().diagnostics());
