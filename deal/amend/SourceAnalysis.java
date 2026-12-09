@@ -40,18 +40,20 @@ public final class SourceAnalysis {
                     throw new IllegalArgumentException("Extension would redirect dependency: "+module+" -> "+spec);
             }
         });
-        engine.fragmentOrigins=base.engine.fragmentOrigins;
-        engine.fragmentKind=base.engine.fragmentKind;
-        engine.fragmentScopeStart=base.engine.fragmentScopeStart;
-        engine.fragmentMode=base.engine.fragmentMode;
-        engine.checkAll();
-        if(engine.fragmentOrigins!=null)fragmentPayload(engine);
-        return new Snapshot(engine,base);
+        return recheck(engine,base,base.fragmentOrigins,base.engine.fragmentScopeStart);
     }
 
-    static SourceSnapshot recheck(Map<String,String> sources, Snapshot base) {
-        var engine=new Engine(sources,base.engine.external,base.engine);
+    static SourceSnapshot recheck(Map<String,String> sources, Snapshot base, FragmentOrigins origins, int scopeStart) {
+        return recheck(new Engine(sources,base.engine.external,base.engine),base,origins,scopeStart);
+    }
+
+    private static SourceSnapshot recheck(Engine engine, Snapshot base, FragmentOrigins origins, int scopeStart) {
+        engine.fragmentOrigins=origins;
+        engine.fragmentKind=base.engine.fragmentKind;
+        engine.fragmentScopeStart=scopeStart;
+        engine.fragmentMode=base.engine.fragmentMode;
         engine.checkAll();
+        if(origins!=null)fragmentPayload(engine);
         return new Snapshot(engine,base);
     }
 

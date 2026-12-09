@@ -63,7 +63,7 @@ public final class SourcePrinter {
             for(Token token:source.tokens(module,SourceSyntax.span(node).startScalarOffset(),SourceSyntax.span(node).endScalarOffset()))
                 if(token.endScalarOffset()<=SourceSyntax.span(node).endScalarOffset()&&token.type()==TokenType.STRING_LITERAL) {
                 int a=SourceSyntax.charOffset(text,token.startScalarOffset()),b=SourceSyntax.charOffset(text,token.endScalarOffset());
-                result.put(a,new Patch(a,b,quote(entry.getValue()),Optional.of(token.range(module))));
+                result.put(a,new Patch(a,b,quote(entry.getValue()),Optional.of(origin(source,module,a,b))));
             }
         }
         return List.copyOf(result.values());

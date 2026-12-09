@@ -990,6 +990,7 @@ public final class CompilerSourceApiTest {
             new FragmentContext(declarationContext,"main.deal",Map.of(),Map.of()));
         require(unclosed.root().isEmpty()&&!unclosed.snapshot().diagnostics().isEmpty(),"declarations may not consume context");
         fragmentExtension();
+        fragmentTransforms();
     }
     private static void fragmentExtension(){
         var context=new FragmentContext(check(""),"main.deal",Map.of(),Map.of());
@@ -1008,6 +1009,57 @@ public final class CompilerSourceApiTest {
         require(inferredExtended.diagnostics().isEmpty()&&inferredExtended.valid(node(inferredExtended,ArrayLiteralExpr.class))
             &&inferredExtended.modules().get("main.deal").checks().symbolTable().resolve("fragment")==null,
             "extension retains fragment checking mode and hidden wrapper");
+    }
+    @SuppressWarnings("unchecked")
+    private static void fragmentTransforms(){
+        var base=check("class X {} function context(): X { return {}; }");
+        var ctx=new FragmentContext(base,"main.deal",Map.of("value",Type.Number.INSTANCE),Map.of());
+        for(String text:List.of("{a:1}","[]","1; } function injected(): number { return 2")) {
+            var bad=SourceAnalysis.checkFragment(new FragmentInput("hole.deal",text,FragmentKind.EXPRESSION,Optional.empty()),ctx);
+            require(!bad.snapshot().diagnostics().isEmpty(),"invalid original fragment");
+            var result=SourceTransform.apply(bad.snapshot(),List.of());
+            require(!result.accepted()&&result.snapshot()==bad.snapshot()&&result.diagnostics().stream().anyMatch(d->d.range().authoredRevision()!=null),"no-op preserves fragment rejection and provenance");
+        }
+        var voidInput=SourceAnalysis.checkFragment(new FragmentInput("void.deal","console.log(\"ok\")",FragmentKind.EXPRESSION,Optional.of(Type.Void.INSTANCE)),ctx);
+        accepted(SourceTransform.apply(voidInput.snapshot(),List.of()));
+        var typeInput=SourceAnalysis.checkFragment(new FragmentInput("type.deal","X[]",FragmentKind.TYPE,Optional.empty()),ctx);
+        accepted(SourceTransform.apply(typeInput.snapshot(),List.of()));
+        var asyncContext=new FragmentContext(check("async function load(): Promise<number> { return 1; }"),"main.deal",Map.of(),Map.of(),true);
+        var asyncInput=SourceAnalysis.checkFragment(new FragmentInput("async.deal","await load()",FragmentKind.EXPRESSION,Optional.empty()),asyncContext);
+        accepted(SourceTransform.apply(asyncInput.snapshot(),List.of(new SourceEdit.Rename(binding(asyncInput.snapshot(),"load"),"fetchValue"))));
+        var escaped=SourceAnalysis.checkFragment(new FragmentInput("hole.deal","1; } function injected(): number { return 2",FragmentKind.EXPRESSION,Optional.empty()),ctx);
+        var injected=(NodeRef<StatementNode>)(NodeRef<?>)escaped.snapshot().binding(binding(escaped.snapshot(),"injected")).declaration();
+        var clone=SourceTransform.apply(base,List.of(new SourceEdit.InsertStatements(node(base,ProgramNode.class),2,List.of(new Replacement<>(escaped.snapshot(),injected,Map.of())))));
+        require(!clone.accepted()&&clone.snapshot()==base,"invalid escaped declaration cannot be cloned");
+        for(String sourceId:List.of("hole.deal","main.deal")) {
+            var input=SourceAnalysis.checkFragment(new FragmentInput(sourceId,"[value]",FragmentKind.EXPRESSION,Optional.empty()),ctx);
+            var s=input.snapshot();
+            var noop=SourceTransform.apply(s,List.of());accepted(noop);
+            require(noop.bindings().keySet().containsAll(List.of(binding(s,"value"),binding(s,"X"))),"no-op maps fragment and context bindings");
+            var renamed=SourceTransform.apply(s,List.of(new SourceEdit.Rename(binding(s,"value"),"longerValue"),new SourceEdit.Rename(binding(s,"X"),"LongerX")));accepted(renamed);
+            var n=renamed.snapshot();
+            require(n.modules().get("main.deal").checks().symbolTable().resolve("fragment")==null,"wrapper remains hidden");
+            var authored=new FragmentResult(n,Optional.of(node(n,ArrayLiteralExpr.class))).authoredRange(n.nodes().get(node(n,ArrayLiteralExpr.class))).orElseThrow();
+            require(authored.startScalarOffset()==0&&authored.endScalarOffset()=="[longerValue]".length(),"rebased authored coordinates");
+            require(SourceAnalysis.extend(n,Map.of("other.deal","")).diagnostics().isEmpty(),"extension retains transformed context");
+        }
+        // Appending into the synthetic statement block must remain before its authored EOF.
+        var statementInput=SourceAnalysis.checkFragment(new FragmentInput("body.deal","let local = value; // tail",FragmentKind.STATEMENTS,Optional.empty()),ctx);
+        var statementDonor=check("function f(): void { let added = 1; }");
+        var statement=(NodeRef<StatementNode>)(NodeRef<?>)node(statementDonor,VariableDeclaration.class);
+        var appended=SourceTransform.apply(statementInput.snapshot(),List.of(new SourceEdit.InsertStatements(statementInput.root().orElseThrow(),1,List.of(new Replacement<>(statementDonor,statement,Map.of())))));accepted(appended);
+        var added=appended.snapshot().binding(binding(appended.snapshot(),"added")).declaration();
+        require(new FragmentResult(appended.snapshot(),Optional.of(added)).authoredRange(appended.snapshot().nodes().get(added)).isPresent(),"appended statement retains authored ownership");
+        var donor=check("function helper(): void {}");
+        var helper=(NodeRef<StatementNode>)(NodeRef<?>)node(donor,FunctionDeclaration.class);
+        for(String text:List.of("", "function f(): X { return {}; } // tail")) {
+            var input=SourceAnalysis.checkFragment(new FragmentInput("decl.deal",text,FragmentKind.DECLARATIONS,Optional.empty()),new FragmentContext(base,"main.deal",Map.of(),Map.of()));
+            var root=input.root().orElseThrow();
+            accepted(SourceTransform.apply(input.snapshot(),List.of()));
+            int size=((ProgramNode)input.snapshot().node(root)).statements().size();
+            var result=SourceTransform.apply(input.snapshot(),List.of(new SourceEdit.InsertStatements(root,size,List.of(new Replacement<>(donor,helper,Map.of())))));accepted(result);
+            require(result.snapshot().nodes().keySet().stream().filter(r->result.snapshot().node(r) instanceof ProgramNode p&&p.statements().size()==size+1).anyMatch(r->new FragmentResult(result.snapshot(),Optional.of(r)).authoredRange(result.snapshot().nodes().get(r)).isPresent()),"append belongs to payload, not context");
+        }
     }
     private static void unicodeOrigins(){
         var s=check("// 😀\\r\\nfunction f(value: number): string { let text: string = \"😀\"; return `${text}:${value}`; }".replace("\\r\\n","\r\n"));

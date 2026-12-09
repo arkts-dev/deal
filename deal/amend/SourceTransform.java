@@ -43,7 +43,10 @@ public final class SourceTransform {
         final List<Provenance> outputProvenance=new ArrayList<>();
         final Map<Integer,Map<DiagnosticRange,List<OriginLink>>> originIndex=new HashMap<>();
         List<OriginLink> outputs(int occurrence,DiagnosticRange origin) {
-            if(occurrence==BASE&&!changes.containsKey(origin.file()))return List.of(new OriginLink(origin,Optional.of(origin)));
+            if(occurrence==BASE){
+                DiagnosticRange combined=combinedRange(base,origin);
+                if(!changes.containsKey(combined.file()))return List.of(new OriginLink(combined,Optional.of(origin)));
+            }
             return originIndex.getOrDefault(occurrence,Map.of()).getOrDefault(origin,List.of());
         }
         PrintedSource owned(PrintedSource printed,int occurrence){
@@ -112,6 +115,8 @@ public final class SourceTransform {
                 }
             }
             var sources=base.sources();var origins=new ArrayList<OriginLink>();
+            var fragment=base.fragmentOrigins;
+            int scopeStart=base.engine.fragmentScopeStart;
             for(var entry:changes.entrySet()) {
                 String module=entry.getKey(),text=base.modules.get(module).source();
                 List<Change> list=entry.getValue();list.sort(Comparator.comparingInt(Change::start));
@@ -122,9 +127,27 @@ public final class SourceTransform {
                 }
                 pieces.add(owned(SourcePrinter.render(base,module,cursor,text.length(),List.of()),BASE));
                 PrintedSource printed=combine(module,pieces);sources.put(module,printed.source());origins.addAll(printed.origins());
+                if(fragment!=null&&module.equals(fragment.module())) {
+                    int start=fragment.start(),end=fragment.end();
+                    for(Change change:list) {
+                        int delta=change.value().source().length()-(change.end()-change.start());
+                        // Coordinates are base-relative. Insertions at either authored
+                        // boundary belong to the payload, not its synthetic surroundings.
+                        if(change.end()<=fragment.start()&&change.start()<fragment.start()) {
+                            start+=delta;end+=delta;
+                        } else if(change.start()>=fragment.start()&&change.end()<=fragment.end()) end+=delta;
+                        else if(change.start()<fragment.end())
+                            throw new IllegalArgumentException("Edit crosses fragment boundary");
+                        if(scopeStart>=0&&change.start()<base.engine.fragmentScopeStart) {
+                            if(change.end()>base.engine.fragmentScopeStart)throw new IllegalArgumentException("Edit crosses fragment scope");
+                            scopeStart+=delta;
+                        }
+                    }
+                    fragment=new SourceAnalysis.FragmentOrigins(module,fragment.sourceId(),start,end,printed.source().substring(start,end));
+                }
                 outputProvenance.addAll(provenance.getOrDefault(printed,List.of()));
             }
-            Snapshot candidate=(Snapshot)SourceAnalysis.recheck(sources,base);
+            Snapshot candidate=(Snapshot)SourceAnalysis.recheck(sources,base,fragment,scopeStart);
             if(candidate.diagnostics().stream().anyMatch(d->d.severity().equals("error")))
                 return new TransformResult(false,base,Map.of(),candidate.diagnostics().stream()
                     .map(d->d.occurrence()==null?d:d.withOccurrence(d.occurrence().withSnapshotKind(
@@ -149,6 +172,7 @@ public final class SourceTransform {
         }
         void select(Replacement<?> replacement) {
             Snapshot source=SourceAnalysis.snapshot(replacement.source());Object root=source.node(replacement.node());
+            if(!source.valid(replacement.node()))throw new IllegalArgumentException("Invalid replacement node");
             var locals=new LinkedHashSet<BindingRef>();
             SourceSyntax.walk(root,node->{BindingRef b=source.declarations.get(node);if(b!=null)locals.add(b);});
             for(BindingRef b:locals) {
@@ -233,7 +257,11 @@ public final class SourceTransform {
                 if(index==0)pieces.add(original);else pieces.addFirst(original);
                 moduleChanges.add(new Change(start,end,braced(module,combine(module,pieces))));
             } else {
-                int position=index<children.size()?SourceSyntax.start(children.get(index),text):parent instanceof ProgramNode?text.length():SourceSyntax.end(parent,text)-1;
+                boolean fragmentContainer=parent==base.engine.declarationFragment
+                    ||base.engine.fragmentKind==FragmentKind.STATEMENTS&&base.engine.fragmentScope!=null
+                        &&parent==base.engine.fragmentScope.body();
+                int position=index<children.size()?SourceSyntax.start(children.get(index),text):fragmentContainer
+                    ?base.fragmentOrigins.end():parent instanceof ProgramNode?text.length():SourceSyntax.end(parent,text)-1;
                 moduleChanges.add(new Change(position,position,combine(module,pieces)));
             }
         }
@@ -247,7 +275,7 @@ public final class SourceTransform {
             var declarations=new HashMap<DeclarationKey,List<BindingRef>>();
             candidate.bindings.forEach((binding,value)->{
                 Object node=candidate.node(value.declaration());
-                var key=new DeclarationKey(bindingOrigin(candidate,node,binding),node instanceof FunctionExpr);
+                var key=new DeclarationKey(combinedRange(candidate,bindingOrigin(candidate,node,binding)),node instanceof FunctionExpr);
                 declarations.computeIfAbsent(key,k->new ArrayList<>()).add(binding);
             });
             return declarations;
@@ -289,7 +317,8 @@ public final class SourceTransform {
             for(Reference next:candidate.references) {
                 if(next.target().isEmpty()||next.kind()==ReferenceKind.CALL)continue;
                 Object target=candidate.node(next.occurrence());if(target instanceof FunctionExpr)continue;
-                var patch=SourcePrinter.bindingPatch(candidate,target,next.target().get(),candidate.bindingName(next.target().get()));
+                var raw=SourcePrinter.bindingPatch(candidate,target,next.target().get(),candidate.bindingName(next.target().get()));
+                var patch=new SourcePrinter.Patch(raw.start(),raw.end(),raw.text(),raw.origin().map(r->combinedRange(candidate,r)));
                 candidatePatches.put(next,patch);
                 patch.origin().ifPresent(range -> candidateReferences.computeIfAbsent(range.file(),k->new TreeMap<>())
                     .computeIfAbsent(range.startScalarOffset(),k->new ArrayList<>()).add(next));
@@ -339,7 +368,8 @@ public final class SourceTransform {
                         // carries the same authored origin and is validated by the next link.
                         boolean qualifiedPrefix=located.stream().anyMatch(r->r.kind()==ReferenceKind.READ&&r.target().isPresent()
                             &&candidate.node(candidate.binding(r.target().get()).declaration()) instanceof ImportDeclaration
-                            &&SourcePrinter.namePatch(candidate,candidate.node(r.occurrence()),candidate.bindingName(r.target().get())).origin().filter(link.output()::equals).isPresent());
+                            &&SourcePrinter.namePatch(candidate,candidate.node(r.occurrence()),candidate.bindingName(r.target().get())).origin()
+                                .map(range->combinedRange(candidate,range)).filter(link.output()::equals).isPresent());
                         String emitted=candidate.modules.get(link.output().file()).source();
                         int tokenStart=SourceSyntax.charOffset(emitted,link.output().startScalarOffset());
                         int tokenEnd=SourceSyntax.charOffset(emitted,link.output().endScalarOffset());
@@ -352,6 +382,12 @@ public final class SourceTransform {
                 }
             }
         }
+    }
+    private static DiagnosticRange combinedRange(Snapshot owner,DiagnosticRange range) {
+        if(range.authoredRevision()==null)return range;
+        var fragment=owner.fragmentOrigins;
+        return owner.positions.get(fragment.module()).range(fragment.module(),fragment.start()+range.startScalarOffset(),
+            fragment.start()+range.endScalarOffset());
     }
     private static PrintedSource concat(String module,List<PrintedSource> pieces) {
         String text=String.join("",pieces.stream().map(PrintedSource::source).toList());
