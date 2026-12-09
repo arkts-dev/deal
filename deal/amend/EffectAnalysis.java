@@ -47,7 +47,8 @@ public final class EffectAnalysis {
         // Heap slots own their mutable origin sets; expression results may be immutable
         // or shared between fields. Never retain either as mutable analysis storage.
         final Map<AccessPath,LinkedHashSet<AccessPath>> heap=new LinkedHashMap<>();
-        void initialize(AccessPath slot,Set<AccessPath> values){heap.put(slot,new LinkedHashSet<>(values));}
+        // Computed keys and repeated runtime allocations can share an abstract slot.
+        void initialize(AccessPath slot,Set<AccessPath> values){heap.computeIfAbsent(slot,k->new LinkedHashSet<>()).addAll(values);}
         boolean reachable=true;
         State copy(){var s=new State();s.replace(this);return s;}
         void replace(State other){
@@ -465,7 +466,7 @@ public final class EffectAnalysis {
                 }
                 if(method.equals("splice")) {
                     Set<AccessPath> fresh=allocation(call,context),items=dereference(elements,state);
-                    for(AccessPath slot:step(fresh,new PathStep.Element(),call)){state.heap.put(slot,new LinkedHashSet<>(items));alias(call,slot,items);}
+                    for(AccessPath slot:step(fresh,new PathStep.Element(),call)){state.initialize(slot,items);alias(call,slot,items);}
                     return fresh;
                 }
                 return method.equals("pop")?dereference(elements,state):Set.of();
@@ -504,7 +505,7 @@ public final class EffectAnalysis {
                     if(method.equals("map")||id.equals("Array.from"))items=mapped;
                     else if(method.equals("filter"))items.addAll(dereference(elements,state));
                 }
-                for(AccessPath slot:step(fresh,new PathStep.Element(),call)){state.heap.put(slot,new LinkedHashSet<>(items));alias(call,slot,items);}return fresh;
+                for(AccessPath slot:step(fresh,new PathStep.Element(),call)){state.initialize(slot,items);alias(call,slot,items);}return fresh;
             }
             if(array&&Set.of("forEach","some","every","find","findIndex").contains(method)&&!arguments.isEmpty()) {
                 callback(call,arguments.get(0),()->List.of(dereference(elements,state),Set.of(),receiver),state,context,active);

@@ -167,6 +167,19 @@ public final class EffectHeapLifecycleTest {
             List.of(new PathStep.Field(CompilerSourceApiTest.binding(source,"n"))))),
             "capture observes later binding assignments");
     }
+    private static void computedKeyAliases(StringBuilder program, StringBuilder main, StringBuilder expected){
+        String probe="function computed(borrowed: number[], a: string, b: string): void { "
+            +"let r: Record<string, unknown> = {[a]: borrowed, [b]: []}; (r[a] as number[])[0]=9; }\n";
+        var source=CompilerSourceApiTest.check(probe);
+        var root=CompilerSourceApiTest.binding(source,"computed");
+        var summary=EffectAnalysis.summarize(source,Set.of(root)).get(root);
+        CompilerSourceApiTest.require(summary.unknowns().isEmpty()&&summary.writes().contains(new AccessPath(
+            new HeapRoot.Binding(CompilerSourceApiTest.binding(source,"borrowed")),List.of(new PathStep.Element()))),
+            "computed keys sharing an abstract slot retain the first borrowed origin: "+summary);
+        program.append(probe);
+        main.append("{ let row: number[]=[0]; computed(row,\"a\",\"b\"); console.log(String(row[0])); }\n");
+        expected.append("9\n");
+    }
     public static void main(String[] args) throws Exception {
         run();neverHostCompletion();invalidFactDependencies();analysisLimits();
         var program=new StringBuilder("class Box { n: number; }\n");
@@ -174,6 +187,7 @@ public final class EffectHeapLifecycleTest {
         var expected=new StringBuilder();
         closureEnvironments(program,main,expected);
         liveCallbackInputs(program,main,expected);
+        computedKeyAliases(program,main,expected);
         Path root=Files.createTempDirectory("effect-capture-traversal-");
         try { CompositionProductionTest.execute(program.append(main).append('}').toString(),expected.toString(),root,null,
             List.of(Backend.JS,Backend.LUAJIT,Backend.JVM,Backend.LLVM)); }
