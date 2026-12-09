@@ -6,6 +6,7 @@ import deal.amend.AmendWorkspace;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Stateless compiler protocol and atomic semantic edit tests. */
 public final class AmendWorkspaceTest {
@@ -31,6 +32,8 @@ public final class AmendWorkspaceTest {
         registeredCommentEditsStayInTrivia();
         candidateSlotDiagnosticsUseCallerModule();
         declarationReplacementIsAtomicAndDoesNotConsumeItsNeighbor();
+        declarationSplicePreservesNeighbors();
+        bodySplicePreservesTemplateUnits();
         semanticQueriesExposeScopedOperations(baseline);
         checkedChangesRequireQueriedTargetFingerprint(baseline);
         inspectChangeBuildsCompilerOwnedDependencyCone(baseline);
@@ -422,7 +425,7 @@ public final class AmendWorkspaceTest {
                 List.of(new AmendWorkspace.ReplaceFunctionBody(operatorBody.id(), "return 1+\"bad\";")));
         var operatorDiagnostic = rejectedOperator.diagnostics().stream().filter(d -> d.code().equals("E3010"))
                 .findFirst().orElseThrow();
-        String assembledOperatorCandidate = operatorBase.replace("return 1+2;", "\n    return 1+\"bad\";\n  ");
+        String assembledOperatorCandidate = operatorBase.replace("return 1+2;", "\nreturn 1+\"bad\";\n");
         check(operatorDiagnostic.occurrence().snapshotKind() == deal.diagnostics.DiagnosticOccurrence.SnapshotKind.REJECTED_CANDIDATE
                 && operatorDiagnostic.occurrence().sourceRevision().equals(deal.diagnostics.DiagnosticOccurrence.sourceRevision(
                     "probe.deal", assembledOperatorCandidate)), "candidate designation owns assembled-source revision, not returned base");
@@ -548,7 +551,7 @@ public final class AmendWorkspaceTest {
                 new CompilerProtocol.ChangeSetPrecondition(base.sourceDigest(), Map.of(body.id().value(), body.fingerprint())),
                 change, List.of(new AmendWorkspace.ReplaceFunctionBody(body.id(), "return {x:7,maybe:42};")));
         var rejected = staged.diagnostics().stream().filter(d -> d.code().equals("E4003")).findFirst().orElseThrow();
-        String candidate = clean.replace("return {x:7};", "\n    return {x:7,maybe:42};\n  ");
+        String candidate = clean.replace("return {x:7};", "\nreturn {x:7,maybe:42};\n");
         check(!staged.accepted() && staged.source().equals(clean)
                         && rejected.range().startScalarOffset() == candidate.indexOf("maybe:42")
                         && Boolean.TRUE.equals(rejected.facts().construction().optional())
@@ -575,7 +578,7 @@ public final class AmendWorkspaceTest {
                 new CompilerProtocol.ChangeSetPrecondition(base.sourceDigest(), Map.of(body.id().value(), body.fingerprint())),
                 change, List.of(new AmendWorkspace.ReplaceFunctionBody(body.id(), "return Object.hasOwn(value,42);")));
         var rejected = staged.diagnostics().stream().filter(d -> d.code().equals("E4005")).findFirst().orElseThrow();
-        String candidate = clean.replace("return Object.hasOwn(value,\"x\");", "\n    return Object.hasOwn(value,42);\n  ");
+        String candidate = clean.replace("return Object.hasOwn(value,\"x\");", "\nreturn Object.hasOwn(value,42);\n");
         check(!staged.accepted() && staged.source().equals(clean) && rejected.facts().reason().equals("presence.key-type")
                         && rejected.range().startScalarOffset() == candidate.indexOf("42")
                         && rejected.facts().equals(AmendWorkspace.inspect(candidate, "presence.deal").diagnostics().getFirst().facts()),
@@ -601,7 +604,7 @@ public final class AmendWorkspaceTest {
                 change, List.of(new AmendWorkspace.ReplaceFunctionBody(body.id(), "return coun(42);")));
         var rejected = staged.diagnostics().stream().filter(d -> d.code().equals("E2001")).findFirst().orElseThrow();
         var candidates = rejected.facts().names().candidates();
-        String candidate = clean.replace("return count(7);", "\n    return coun(42);\n  ");
+        String candidate = clean.replace("return count(7);", "\nreturn coun(42);\n");
         check(!staged.accepted() && staged.source().equals(clean) && candidates.size() == 1
                         && candidates.getFirst().name().equals("count")
                         && candidates.getFirst().declarationRange().startScalarOffset() == clean.indexOf("function count")
@@ -1061,6 +1064,48 @@ public final class AmendWorkspaceTest {
         check(paired.accepted(), "compatible declaration and body replacement must commit: " + paired.diagnostics());
         check(paired.source().contains("export function initialState"),
                 "replacing one declaration must not consume the next export token");
+    }
+
+    private static void declarationSplicePreservesNeighbors() {
+        for (String gap : List.of("", " ", "\r", "\r\n", "\n")) {
+            String neighbor = "export function keep(): number { return 7; }";
+            String source = "function change(): void {}" + gap + neighbor;
+            var base = AmendWorkspace.inspect(source, "scope.deal");
+            var change = base.symbols().stream().filter(s -> s.name().equals("change")).findFirst().orElseThrow();
+            var keep = base.symbols().stream().filter(s -> s.name().equals("keep")).findFirst().orElseThrow();
+            var edit = new AmendWorkspace.ReplaceDeclaration(change.id(), "function change(): void {} // tail");
+            var precondition = new CompilerProtocol.ChangeSetPrecondition(base.sourceDigest(),
+                    Map.of(change.id().value(), change.fingerprint()));
+            var result = AmendWorkspace.applyChecked(source, "scope.deal", precondition, List.of(edit));
+            check(result.accepted() && result.source().endsWith(gap + neighbor), "replacement must preserve exact neighboring source");
+            check(result.inspection().symbols().stream().anyMatch(s -> s.id().equals(keep.id())
+                    && s.fingerprint().equals(keep.fingerprint())), "neighbor remains a checked export");
+            var inspection = AmendWorkspace.inspectChange(source, "scope.deal", base.sourceDigest(),
+                    List.of(change.id()), List.of(AmendWorkspace.REPLACE_DECLARATION));
+            var staged = AmendWorkspace.stageChange(source, "scope.deal", precondition, inspection, List.of(edit));
+            check(staged.accepted() && staged.source().equals(result.source()), "staging must use the same safe splice");
+        }
+        // Body edits are explicitly allowed to shift their owner, not to change adjacent declarations.
+        String source = "function first(): void {} function second(): void {}";
+        var base = AmendWorkspace.inspect(source, "scope.deal");
+        var first = base.symbols().getFirst();
+        var second = base.nodes().getLast();
+        var result = AmendWorkspace.apply(source, "scope.deal", base.sourceDigest(), List.of(
+                new AmendWorkspace.RemoveDeclaration(first.id()), new AmendWorkspace.ReplaceFunctionBody(second.id(), ""),
+                new AmendWorkspace.AddDeclaration(base.moduleId(), "function third(): void {}"),
+                new AmendWorkspace.AddDeclaration(base.moduleId(), "function fourth(): void {}")));
+        check(result.accepted() && result.inspection().symbols().stream().map(s -> s.name()).collect(java.util.stream.Collectors.toSet())
+                .equals(Set.of("second", "third", "fourth")) && result.source().indexOf("third") < result.source().indexOf("fourth"),
+                "explicit remove/body/add edits compose in base order");
+    }
+
+    private static void bodySplicePreservesTemplateUnits() {
+        String source = "function f(): string { return \"old\"; }";
+        var base = AmendWorkspace.inspect(source, "scope.deal");
+        String body = "return `first  \r\n  second\t`; // tail";
+        var result = AmendWorkspace.apply(source, "scope.deal", base.sourceDigest(),
+                List.of(new AmendWorkspace.ReplaceFunctionBody(base.nodes().getFirst().id(), body)));
+        check(result.accepted() && result.source().contains(body + "\n}"), "splice must not reindent or normalize template data");
     }
 
     private static void deterministicInspectionAndRelationships() {

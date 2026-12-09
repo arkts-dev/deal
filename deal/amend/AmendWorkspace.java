@@ -12,6 +12,7 @@ import deal.ast.ForOfStatement;
 import deal.ast.ForStatement;
 import deal.ast.FunctionDeclaration;
 import deal.ast.IfStatement;
+import deal.ast.ProgramNode;
 import deal.ast.Span;
 import deal.ast.StatementNode;
 import deal.ast.TryStatement;
@@ -1127,6 +1128,8 @@ public final class AmendWorkspace {
         List<Replacement> replacements = new ArrayList<>();
         Set<String> commentOperations = new HashSet<>();
         List<ModuleComments.Line> commentLines = null;
+        Set<String> removedDeclarations = new HashSet<>(), replacedDeclarations = new HashSet<>();
+        List<String> addedDeclarations = new ArrayList<>();
         for (int operationIndex = 0; operationIndex < requestedOperations.size(); operationIndex++) {
             Operation operation = requestedOperations.get(operationIndex);
             Target target = base.targets().get(operation.targetId());
@@ -1163,14 +1166,16 @@ public final class AmendWorkspace {
                                 List.of(new RepairScope(ADD_DECLARATION, target.id())),
                                 contextRequest(base, target.id())).withOperationIndex(operationIndex));
                     }
+                    addedDeclarations.add(addedIdentity);
                     String separator = source.isEmpty() || source.endsWith("\n") ? "" : "\n";
                     replacements.add(new Replacement(
-                            target.end(), target.end(), separator + value.declaration().strip() + "\n", false));
+                            target.end(), target.end(), separator + value.declaration() + "\n", false));
                 }
                 case RemoveDeclaration ignored -> {
                     if (!target.kind().equals("declaration")) {
                         return wrongKind(base, operation, target, "declaration");
                     }
+                    removedDeclarations.add(target.id().value());
                     replacements.add(new Replacement(target.start(), target.end(), "", false));
                 }
                 case ReplaceDeclaration value -> {
@@ -1193,8 +1198,12 @@ public final class AmendWorkspace {
                                 List.of(new RepairScope(REPLACE_DECLARATION, target.id())),
                                 contextRequest(base, target.id())).withOperationIndex(operationIndex));
                     }
+                    replacedDeclarations.add(target.id().value());
+                    // A payload ending at its own EOF needs a line boundary at the splice.
+                    String suffix = target.end() < source.length() && source.charAt(target.end()) != '\r'
+                            && source.charAt(target.end()) != '\n' ? "\n" : "";
                     replacements.add(new Replacement(
-                            target.start(), target.end(), value.declaration().strip(), false));
+                            target.start(), target.end(), value.declaration() + suffix, false));
                 }
                 case ReplaceFunctionBody value -> {
                     if (!target.kind().equals("function-body")) {
@@ -1205,7 +1214,7 @@ public final class AmendWorkspace {
                         return rejected(base, bodyStatementsOnly(operation, target));
                     }
                     replacements.add(new Replacement(
-                            target.contentStart(), target.contentEnd(), value.body().trim(), true));
+                            target.contentStart(), target.contentEnd(), value.body(), true));
                 }
                 case ReplaceBlockBody value -> {
                     if (!target.kind().equals("block")) {
@@ -1216,7 +1225,7 @@ public final class AmendWorkspace {
                         return rejected(base, bodyStatementsOnly(operation, target));
                     }
                     replacements.add(new Replacement(
-                            target.contentStart(), target.contentEnd(), value.body().trim(), true));
+                            target.contentStart(), target.contentEnd(), value.body(), true));
                 }
                 case ModuleCommentOperation value -> {
                     if (!target.kind().equals("module")) return wrongKind(base, operation, target, "module");
@@ -1284,6 +1293,12 @@ public final class AmendWorkspace {
                     scoped);
         }
 
+        if (!preservesTopLevel(base, checked, replacements, removedDeclarations, replacedDeclarations, addedDeclarations)) {
+            return rejected(base, diagnostic("CP1012", "Amendment changed a top-level statement outside its declared scope",
+                    base.moduleId(), null, "preserved top-level statements", "different statement ownership",
+                    requestedOperations.stream().map(op -> new RepairScope(operationName(op), op.targetId())).distinct().toList(),
+                    contextRequest(base, base.moduleId())));
+        }
         return new ChangeResult(
                 true,
                 candidate,
@@ -1442,7 +1457,7 @@ public final class AmendWorkspace {
                 nodes,
                 allowedOperations(adapter),
                 diagnostics);
-        return new Analysis(source, inspection, moduleId, targets, symbolsById);
+        return new Analysis(source, inspection, moduleId, targets, symbolsById, parsed.program());
     }
 
     private static void requireSameGeometry(String source, String parserSource) {
@@ -1813,21 +1828,53 @@ public final class AmendWorkspace {
         StringBuilder result = new StringBuilder(source);
         for (int index = replacements.size() - 1; index >= 0; index--) {
             Replacement replacement = replacements.get(index);
-            String value = replacement.blockBody()
-                    ? formatBody(replacement.source(), source, replacement.start())
-                    : replacement.source();
-            result.replace(replacement.start(), replacement.end(), value);
+            result.replace(replacement.start(), replacement.end(), replacement.emitted());
         }
         return result.toString();
     }
 
-    private static String formatBody(String body, String source, int offset) {
-        if (body.isBlank()) return "";
-        int lineStart = source.lastIndexOf('\n', Math.max(0, offset - 1)) + 1;
-        String indentation = source.substring(lineStart, offset).replaceAll("[^ \\t]", "");
-        String child = indentation + "  ";
-        String normalized = body.lines().map(String::stripTrailing).reduce((a, b) -> a + "\n" + b).orElse("");
-        return "\n" + normalized.lines().map(line -> child + line.stripLeading()).reduce((a, b) -> a + "\n" + b).orElse("") + "\n" + indentation;
+    /** Verify the planned statement sequence and exact surviving source intervals. */
+    private static boolean preservesTopLevel(Analysis base, Analysis checked, List<Replacement> edits,
+            Set<String> removed, Set<String> replaced, List<String> added) {
+        var actual = checked.program().statements().iterator();
+        for (StatementNode old : base.program().statements()) {
+            String id = topLevelIdentity(old);
+            if (removed.contains(id)) continue;
+            if (!actual.hasNext()) return false;
+            StatementNode next = actual.next();
+            if (!id.equals(topLevelIdentity(next))) return false;
+            if (replaced.contains(id)) continue;
+            Span before = topLevelSpan(old), after = topLevelSpan(next);
+            if (old.getClass() != next.getClass()
+                    || survivingOffset(before.startScalarOffset(), edits, true) != after.startScalarOffset()
+                    || survivingOffset(before.endScalarOffset(), edits, false) != after.endScalarOffset()) return false;
+        }
+        for (String id : added) if (!actual.hasNext() || !id.equals(topLevelIdentity(actual.next()))) return false;
+        return !actual.hasNext();
+    }
+
+    private static Span topLevelSpan(StatementNode statement) {
+        return declarationSpan(statement, statement instanceof ExportDeclaration exp ? exp.declaration() : statement);
+    }
+
+    private static String topLevelIdentity(StatementNode statement) {
+        var declaration = statement instanceof ExportDeclaration exp ? exp.declaration() : statement;
+        return switch (declaration) {
+            case FunctionDeclaration f -> symbolId(f.span().file(), "function", f.name()).value();
+            case ClassDeclaration c -> symbolId(c.span().file(), "class", c.name()).value();
+            case deal.ast.ImportDeclaration imp -> "import:" + imp.alias();
+            default -> throw new IllegalStateException("Unexpected checked module statement: " + declaration.getClass());
+        };
+    }
+
+    private static int survivingOffset(int offset, List<Replacement> edits, boolean start) {
+        int projected = offset;
+        for (Replacement edit : edits) {
+            if (edit.start() < offset && edit.end() > offset) return -1;
+            if (edit.end() < offset || (edit.end() == offset && (edit.start() < offset || start)))
+                projected += edit.emittedLength() - (edit.end() - edit.start());
+        }
+        return projected;
     }
 
     private static String signature(SourceIndex index, FunctionDeclaration function) {
@@ -2038,14 +2085,19 @@ public final class AmendWorkspace {
             int contentStart,
             int contentEnd) {}
 
-    private record Replacement(int start, int end, String source, boolean blockBody) {}
+    private record Replacement(int start, int end, String source, boolean blockBody) {
+        // Do not reindent the payload: line breaks and spaces may be template data.
+        String emitted() { return blockBody ? "\n" + source + "\n" : source; }
+        int emittedLength() { return source.length() + (blockBody ? 2 : 0); }
+    }
 
     private record Analysis(
             String source,
             Inspection inspection,
             SemanticId moduleId,
             Map<SemanticId, Target> targets,
-            Map<SemanticId, SymbolSnapshot> symbolsById) {}
+            Map<SemanticId, SymbolSnapshot> symbolsById,
+            ProgramNode program) {}
 
     private static final class SourceIndex {
         private final String source;
