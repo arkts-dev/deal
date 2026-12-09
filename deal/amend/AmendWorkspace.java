@@ -1468,12 +1468,15 @@ public final class AmendWorkspace {
             List<NodeSnapshot> nodes,
             boolean functionBody) {
         SemanticId id = nodeId(sourceDigest, owner.id(), path);
-        int start = index.offset(block.span().startLine(), block.span().startColumn()) + 1;
-        int end = index.offsetAfter(block.span().endLine(), block.span().endColumn()) - 1;
-        String kind = functionBody ? "function-body" : "block";
-        Target target = new Target(id, owner.id(), kind, range(block.span()), start - 1, end + 1, start, end);
-        targets.put(id, target);
-        nodes.add(new NodeSnapshot(id, owner.id(), kind, range(block.span()), digest(index.slice(block.span()))));
+        int start = index.offset(block.span().startLine(), block.span().startColumn());
+        int end = index.offsetAfter(block.span().endLine(), block.span().endColumn());
+        // Normalized unbraced control bodies have no delimited interior to replace.
+        if (end - start >= 2 && index.source().charAt(start) == '{' && index.source().charAt(end - 1) == '}') {
+            String kind = functionBody ? "function-body" : "block";
+            Target target = new Target(id, owner.id(), kind, range(block.span()), start, end, start + 1, end - 1);
+            targets.put(id, target);
+            nodes.add(new NodeSnapshot(id, owner.id(), kind, range(block.span()), digest(index.slice(block.span()))));
+        }
         int child = 0;
         for (StatementNode statement : block.statements()) {
             collectNestedBlocks(owner, statement, path + "/" + child++, sourceDigest, index, targets, nodes);

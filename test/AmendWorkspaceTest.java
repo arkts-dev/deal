@@ -19,6 +19,7 @@ public final class AmendWorkspaceTest {
         functionReplacementIsAtomic(baseline);
         completeFunctionCannotMasqueradeAsBody(baseline);
         bodyPayloadCannotEscapeItsScope();
+        unbracedBodiesAreNotAmendmentTargets();
         amendmentFrontendRejectsInvalidModuleShapes();
         blockReplacementUsesRevisionScopedIdentity(baseline);
         schemaChangeRequiresStateReset(baseline);
@@ -1300,6 +1301,20 @@ public final class AmendWorkspaceTest {
             check(accepted.accepted() && accepted.source().endsWith("function g(): void {}"),
                     "balanced nested bodies, braces in strings and trailing comments stay scoped");
         }
+    }
+
+    private static void unbracedBodiesAreNotAmendmentTargets() {
+        String source = "function f(flag: boolean): void { if (flag) console.log(\"unbraced\"); "
+                + "while (flag) if (flag) { console.log(\"braced\"); } }";
+        var inspection = AmendWorkspace.inspect(source, "scope.deal");
+        check(inspection.diagnostics().isEmpty(), "valid unbraced control syntax");
+        var blocks = inspection.nodes().stream().filter(n -> n.kind().equals("block")).toList();
+        check(blocks.size() == 1, "only the real nested block is offered, even inside an unbraced body");
+        var accepted = AmendWorkspace.apply(source, "scope.deal", inspection.sourceDigest(),
+                List.of(new AmendWorkspace.ReplaceBlockBody(blocks.getFirst().id(), "console.log(\"replacement\");")));
+        check(accepted.accepted() && accepted.source().contains("if (flag) console.log(\"unbraced\");")
+                && accepted.source().contains("console.log(\"replacement\");"),
+                "real nested block remains editable without modifying the unbraced sibling");
     }
 
     private static void blockReplacementUsesRevisionScopedIdentity(CompilerProtocol.Inspection baseline) {
