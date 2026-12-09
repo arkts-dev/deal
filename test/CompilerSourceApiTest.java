@@ -197,12 +197,42 @@ public final class CompilerSourceApiTest {
         Object first=ordered.node(ordered.binding(binding(ordered,"first")).declaration());
         Span span=((FunctionDeclaration)first).span();
         require(source.substring(span.startScalarOffset(),span.endScalarOffset()).equals("function first(): number { return 1; }"),"declaration excludes following token");
+        structuralOwnership(donor,statement);
         var escaped=check("function f(): string { return \"\\uD800\\u0000😀\"; }");
         check(SourcePrinter.print(escaped.modules().get("main.deal").ast()).source());
         var optional=check("class S { n: number; } function f(s: S | null): number | undefined { return s?.n; }");
         check(SourcePrinter.print(optional.modules().get("main.deal").ast()).source());
         var presence=check("class S { n?: number; } function f(s: S): boolean { return Object.hasOwn(s, \"n\"); }");
         check(SourcePrinter.print(presence.modules().get("main.deal").ast()).source());
+    }
+    private static void structuralOwnership(SourceSnapshot donor,NodeRef<StatementNode> statement){
+        var exported=check("export /* owner */ function drop(): void {} function keep(): void {} export class Kept {}");
+        var removal=SourceTransform.apply(exported,List.of(new SourceEdit.Remove(exported.binding(binding(exported,"drop")).declaration())));
+        accepted(removal);
+        var remaining=removal.snapshot().modules().get("main.deal").ast().statements();
+        require(remaining.size()==2 && remaining.getFirst() instanceof FunctionDeclaration f && f.name().equals("keep")
+            && remaining.getLast() instanceof ExportDeclaration,"removing an export's declaration cannot export its neighbor");
+        var control=check("function f(flag: boolean): void { if (flag) console.log(\"old\"); else console.log(\"else\"); console.log(\"tail\"); }");
+        var then=((IfStatement)control.node(node(control,IfStatement.class))).thenBlock();
+        var slot=control.nodes().keySet().stream().filter(ref->control.node(ref)==then).findFirst().orElseThrow();
+        for(int index:List.of(0,1)) {
+            var inserted=SourceTransform.apply(control,List.of(new SourceEdit.InsertStatements(slot,index,
+                List.of(new Replacement<>(donor,statement,Map.of())))));
+            accepted(inserted);
+            var snapshot=inserted.snapshot();
+            var body=((FunctionDeclaration)snapshot.node(node(snapshot,FunctionDeclaration.class))).body();
+            var branch=(IfStatement)body.statements().getFirst();
+            require(body.statements().size()==2&&branch.thenBlock().statements().size()==2&&branch.elseBranch().isPresent(),
+                "inserting into an unbraced then slot keeps both statements conditional and retains else");
+            var first=branch.thenBlock().statements().getFirst().span();
+            require(snapshot.modules().get("main.deal").source().substring(first.startScalarOffset(),first.endScalarOffset())
+                .contains(index==0?"new":"old"),"unbraced insertion preserves base-relative order");
+        }
+        var child=control.nodes().keySet().stream().filter(ref->control.node(ref)==then.statements().getFirst()).findFirst().orElseThrow();
+        var removed=SourceTransform.apply(control,List.of(new SourceEdit.Remove(child)));
+        accepted(removed);
+        var branch=(IfStatement)removed.snapshot().node(node(removed.snapshot(),IfStatement.class));
+        require(branch.thenBlock().statements().isEmpty()&&branch.elseBranch().isPresent(),"removal leaves an empty then slot");
     }
     private static void callbacks(){
         var s=check("class Row { n: number; } class State { rows: Row[]; } function f(state: State): number[] { return state.rows.map((row: Row): number => { row.n = 1; return row.n; }); }");

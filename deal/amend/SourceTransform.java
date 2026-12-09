@@ -26,6 +26,16 @@ public final class SourceTransform {
         final Map<BindingRef,String> imports=new LinkedHashMap<>();
         final Map<String,List<Change>> changes=new LinkedHashMap<>();
         final List<Selection> selections=new ArrayList<>();
+        final IdentityHashMap<Object,Object> parents=new IdentityHashMap<>();
+        final Set<String> indexedParents=new HashSet<>();
+        Object parent(NodeRef<?> ref,Object node){
+            // Use the owning module tree, not the synthetic declaration-fragment view.
+            if(indexedParents.add(ref.module())){
+                Object root=base.modules.get(ref.module()).ast();
+                SourceSyntax.walk(root,n->SourceSyntax.children(n).forEach(child->parents.put(child,n)));
+            }
+            return parents.get(node);
+        }
         final Map<BindingRef,Snapshot> bindingSources=new LinkedHashMap<>();
         int rendering;
         final Map<BindingRef,Integer> donorCounts=new HashMap<>();
@@ -74,7 +84,12 @@ public final class SourceTransform {
                     case SourceEdit.Expression e -> {if(!(base.node(e.target()) instanceof ExpressionNode))throw new IllegalArgumentException("Not expression");replace(e.target(),render(e.value(),e.target().module()));}
                     case SourceEdit.Statement e -> {if(!(base.node(e.target()) instanceof StatementNode))throw new IllegalArgumentException("Not statement");replace(e.target(),render(e.value(),e.target().module()));}
                     case SourceEdit.Annotation e -> {if(!(base.node(e.target()) instanceof TypeNode))throw new IllegalArgumentException("Not annotation");replace(e.target(),render(e.value(),e.target().module()));}
-                    case SourceEdit.Remove e -> replace(e.target(),new PrintedSource("",List.of()));
+                    case SourceEdit.Remove e -> {
+                        Object node=base.node(e.target());
+                        Object owner=parent(e.target(),node);
+                        // `export` owns its declaration, and cannot survive its removal.
+                        replace(owner instanceof ExportDeclaration?base.ref(owner):e.target(),new PrintedSource("",List.of()));
+                    }
                     case SourceEdit.InsertStatements e -> {
                         Object container=base.node(e.container());
                         List<StatementNode> statements=container instanceof ProgramNode p?p.statements():container instanceof Block b?b.statements():null;
@@ -189,19 +204,38 @@ public final class SourceTransform {
             }
             throw new IllegalArgumentException("Rebound declaration has no destination import");
         }
+        boolean implicitBlock(Object node,String text){
+            return node instanceof Block && text.charAt(base.start(node))!='{';
+        }
+        PrintedSource braced(String module,PrintedSource value){
+            return combine(module,List.of(new PrintedSource("{\n",List.of()),value,new PrintedSource("\n}",List.of())));
+        }
         void replace(NodeRef<?> target,PrintedSource value) {
-            Object node=base.node(target);String text=base.modules.get(target.module()).source();
-            int start=base.start(node),end=base.end(node);
-            changes.computeIfAbsent(target.module(),k->new ArrayList<>()).add(new Change(start,end,value));
+            Object node=base.node(target);String module=target.module(),text=base.modules.get(module).source();
+            Object owner=node instanceof StatementNode?parent(target,node):null;
+            // Keep mandatory body slots and protect surrounding `else` tokens.
+            if(!value.source().startsWith("{") && (implicitBlock(owner,text)
+                ||node instanceof Block && owner!=null && !(owner instanceof Block)
+                ||node instanceof IfStatement && owner instanceof IfStatement))value=braced(module,value);
+            changes.computeIfAbsent(module,k->new ArrayList<>()).add(new Change(base.start(node),base.end(node),value));
         }
         void insert(NodeRef<?> container,List<?> children,int index,List<PrintedSource> nodes) {
             if(index<0||index>children.size())throw new IllegalArgumentException("Invalid base-relative insertion index");
-            String text=base.modules.get(container.module()).source();Object parent=base.node(container);
-            int position=index<children.size()?SourceSyntax.start(children.get(index),text):parent instanceof ProgramNode?text.length():SourceSyntax.end(parent,text)-1;
+            if(nodes.isEmpty())return;
+            String module=container.module(),text=base.modules.get(module).source();Object parent=base.node(container);
             var pieces=new ArrayList<PrintedSource>();
             pieces.add(new PrintedSource("\n",List.of()));
             nodes.forEach(n->{pieces.add(n);pieces.add(new PrintedSource("\n",List.of()));});
-            changes.computeIfAbsent(container.module(),k->new ArrayList<>()).add(new Change(position,position,combine(container.module(),pieces)));
+            var moduleChanges=changes.computeIfAbsent(module,k->new ArrayList<>());
+            if(implicitBlock(parent,text)) {
+                int start=base.start(parent),end=base.end(parent);
+                var original=owned(SourcePrinter.render(base,module,start,end,List.of()),BASE);
+                if(index==0)pieces.add(original);else pieces.addFirst(original);
+                moduleChanges.add(new Change(start,end,braced(module,combine(module,pieces))));
+            } else {
+                int position=index<children.size()?SourceSyntax.start(children.get(index),text):parent instanceof ProgramNode?text.length():SourceSyntax.end(parent,text)-1;
+                moduleChanges.add(new Change(position,position,combine(module,pieces)));
+            }
         }
         PrintedSource tokenPatch(String module,SourcePrinter.Patch patch) {
             var links=new ArrayList<OriginLink>();
