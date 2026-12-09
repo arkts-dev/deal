@@ -122,7 +122,7 @@ public final class CompilerProtocolJson {
             response.put("sourceDigest", inspection.sourceDigest());
             response.put("moduleId", inspection.moduleId());
             response.put("symbols", inspection.symbols()); response.put("nodes", inspection.nodes());
-            response.put("appInterface", inspection.appInterface()); response.put("allowedOperations", inspection.allowedOperations());
+            response.put("allowedOperations", inspection.allowedOperations());
             return response;
         }
         if (value instanceof CompilerProtocol.ChangeInspection inspection) {
@@ -136,7 +136,7 @@ public final class CompilerProtocolJson {
             if (result.inspection() != null) {
                 response.put("moduleId", result.inspection().moduleId());
                 response.put("symbols", result.inspection().symbols()); response.put("nodes", result.inspection().nodes());
-                response.put("appInterface", result.inspection().appInterface()); response.put("allowedOperations", result.inspection().allowedOperations());
+                response.put("allowedOperations", result.inspection().allowedOperations());
             }
             return response;
         }

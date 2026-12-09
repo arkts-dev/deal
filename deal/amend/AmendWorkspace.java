@@ -4,7 +4,6 @@ import deal.amend.RepairDependencyGraph.SccResult;
 import static deal.amend.RepairDependencyGraph.stronglyConnectedComponents;
 import static deal.amend.RepairDependencyGraph.groupDependsOn;
 
-import deal.ast.ArrayType;
 import deal.ast.Block;
 import deal.ast.ClassDeclaration;
 import deal.ast.Either;
@@ -13,13 +12,9 @@ import deal.ast.ForOfStatement;
 import deal.ast.ForStatement;
 import deal.ast.FunctionDeclaration;
 import deal.ast.IfStatement;
-import deal.ast.NamedType;
-import deal.ast.NullableType;
-import deal.ast.QualifiedType;
 import deal.ast.Span;
 import deal.ast.StatementNode;
 import deal.ast.TryStatement;
-import deal.ast.TypeNode;
 import deal.ast.WhileStatement;
 import deal.checker.CheckResult;
 import deal.checker.ModuleResolver;
@@ -28,12 +23,10 @@ import deal.checker.Symbol;
 import deal.checker.SymbolTable;
 import deal.checker.TypeChecker;
 import deal.diagnostics.CompilerDiagnostic;
-import deal.amend.CompilerProtocol.AppInterfaceSnapshot;
 import deal.amend.CompilerProtocol.ChangeSetPrecondition;
 import deal.amend.CompilerProtocol.DependencyGroup;
 import deal.amend.CompilerProtocol.ChangeResult;
 import deal.amend.CompilerProtocol.ChangeInspection;
-import deal.amend.CompilerProtocol.FieldSnapshot;
 import deal.amend.CompilerProtocol.Inspection;
 import deal.amend.CompilerProtocol.NodeSnapshot;
 import deal.amend.CompilerProtocol.OperationDescriptor;
@@ -50,7 +43,6 @@ import deal.diagnostics.RangeOrigin;
 import deal.amend.CompilerProtocol.StructuredDiagnostic;
 import deal.amend.CompilerProtocol.SlotPatch;
 import deal.amend.CompilerProtocol.SymbolSnapshot;
-import deal.amend.CompilerProtocol.TypeSnapshot;
 import deal.lexer.LexResult;
 import deal.lexer.Lexer;
 import deal.parser.ParseResult;
@@ -69,7 +61,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Stateless semantic inspection and checked source edits for one DEAL module. */
@@ -89,16 +80,12 @@ public final class AmendWorkspace {
     public static final String ADD_DECLARATION = "addDeclaration";
     public static final String REMOVE_DECLARATION = "removeDeclaration";
     public static final String REPLACE_DECLARATION = "replaceDeclaration";
-    public static final String SET_CAPABILITIES = "setCapabilities";
     private static final List<String> ALLOWED_OPERATIONS = List.of(
             ADD_DECLARATION,
             REMOVE_DECLARATION,
             REPLACE_DECLARATION,
             REPLACE_FUNCTION_BODY,
-            REPLACE_BLOCK_BODY,
-            SET_CAPABILITIES);
-    private static final Pattern CAPABILITY = Pattern.compile(
-            "(?m)^\\s*//\\s*generated-capability:\\s*([a-z][a-z0-9.]*)\\s*$");
+            REPLACE_BLOCK_BODY);
     private static final Pattern COMPLETE_FUNCTION_DECLARATION = Pattern.compile(
             "(?s)^\\s*(?:export\\s+)?(?:async\\s+)?function\\s+[A-Za-z_$][A-Za-z0-9_$]*\\s*\\(.*\\}\\s*$");
 
@@ -109,9 +96,11 @@ public final class AmendWorkspace {
         SourceAdapter IDENTITY = source -> source;
 
         String parserSource(String source);
+
+        default Map<String, ModuleComments.Editor> moduleCommentEditors() { return Map.of(); }
     }
 
-    public sealed interface Operation permits AddDeclaration, RemoveDeclaration, ReplaceDeclaration, ReplaceFunctionBody, ReplaceBlockBody, SetCapabilities {
+    public sealed interface Operation permits AddDeclaration, RemoveDeclaration, ReplaceDeclaration, ReplaceFunctionBody, ReplaceBlockBody, ModuleCommentOperation {
         SemanticId targetId();
     }
 
@@ -125,12 +114,14 @@ public final class AmendWorkspace {
 
     public record ReplaceBlockBody(SemanticId targetId, String body) implements Operation {}
 
-    /** Replaces the complete canonical host-capability declaration set for this module. */
-    public record SetCapabilities(SemanticId targetId, List<String> capabilities) implements Operation {
-        public SetCapabilities {
-            capabilities = List.copyOf(capabilities);
-        }
+    /** Consumer operation confined to standalone comment trivia in this module. */
+    public non-sealed interface ModuleCommentOperation extends Operation {
+        String name();
+        Map<String, String> payload();
     }
+
+    private record CommentOperation(SemanticId targetId, String name, Map<String, String> payload)
+            implements ModuleCommentOperation {}
 
     public static ChangeInspection inspectChange(
             String source,
@@ -264,7 +255,7 @@ public final class AmendWorkspace {
                                                 + "Do not reuse stale node identities or treat a read request as edit authorization.")))));
         SemanticSlice slice = switch (request.kind()) {
             case MODULE -> new SemanticSlice(revision(analysis), analysis.moduleId(), "module", "",
-                    analysis.inspection().symbols(), List.of(), moduleDescriptors(analysis, analysis.targets().get(analysis.moduleId())));
+                    analysis.inspection().symbols(), List.of(), moduleDescriptors(analysis));
             case SYMBOL -> {
                 var symbol = analysis.symbolsById().get(request.targetId());
                 var nodes = analysis.inspection().nodes().stream().filter(n -> n.ownerId().equals(symbol.id())).toList();
@@ -297,7 +288,6 @@ public final class AmendWorkspace {
             ModuleResolver resolver,
             SourceAdapter adapter) {
         Analysis analysis = analyze(source, modulePath, resolver, adapter);
-        Target target = analysis.targets().get(analysis.moduleId());
         return new SemanticSlice(
                 revision(analysis),
                 analysis.moduleId(),
@@ -305,7 +295,7 @@ public final class AmendWorkspace {
                 "",
                 analysis.inspection().symbols(),
                 List.of(),
-                moduleDescriptors(analysis, target));
+                moduleDescriptors(analysis));
     }
 
     public static SemanticSlice querySymbol(
@@ -392,11 +382,17 @@ public final class AmendWorkspace {
             List<? extends Operation> operations,
             ModuleResolver resolver,
             SourceAdapter adapter) {
+        return applyChecked(source, modulePath, precondition, operations, resolver, adapter, NO_ADDITIONAL_VALIDATION);
+    }
+
+    public static ChangeResult applyChecked(
+            String source, String modulePath, ChangeSetPrecondition precondition,
+            List<? extends Operation> operations, ModuleResolver resolver, SourceAdapter adapter,
+            CandidateValidator validator) {
         Objects.requireNonNull(precondition, "precondition");
-        Analysis base = analyze(source, modulePath, resolver, adapter);
-        ChangeResult rejection = checkPreconditions(base, precondition, operations);
-        if (rejection != null) return rejection;
-        return apply(source, modulePath, base, operations, resolver, adapter);
+        Objects.requireNonNull(validator, "validator");
+        return applyCheckedAndValidate(analyze(source, modulePath, resolver, adapter),
+                source, modulePath, precondition, operations, resolver, adapter, validator);
     }
 
     /** Rejects a change whose base revision or target fingerprints are stale. Null when all preconditions hold. */
@@ -438,18 +434,19 @@ public final class AmendWorkspace {
             CandidateValidator validator) {
         ChangeResult rejection = checkPreconditions(base, precondition, operations);
         if (rejection != null) return rejection;
+        return applyAndValidate(base, source, modulePath, operations, resolver, adapter, validator);
+    }
+
+    private static ChangeResult applyAndValidate(Analysis base, String source, String modulePath,
+            List<? extends Operation> operations, ModuleResolver resolver, SourceAdapter adapter,
+            CandidateValidator validator) {
         ChangeResult changed = apply(source, modulePath, base, operations, resolver, adapter);
         if (!changed.accepted()) return changed;
         List<StructuredDiagnostic> diagnostics = validator.validate(changed.source(), changed.inspection(), operations).stream()
                 .map(value -> value.withOccurrence(value.occurrence() == null ? null : value.occurrence()
                     .withSnapshotKind(deal.diagnostics.DiagnosticOccurrence.SnapshotKind.REJECTED_CANDIDATE))).toList();
         if (diagnostics.isEmpty()) return changed;
-        return new ChangeResult(
-                false,
-                source,
-                base.inspection().sourceDigest(),
-                base.inspection(),
-                diagnostics);
+        return new ChangeResult(false, source, base.inspection().sourceDigest(), base.inspection(), diagnostics);
     }
 
     public static RepairWorkspaceResult stageChange(
@@ -628,7 +625,11 @@ public final class AmendWorkspace {
                 }
                 payload.putAll(patch.payload());
             }
-            operations.add(operation(slot.operation(), slot.targetId(), payload));
+            try {
+                operations.add(operation(slot.operation(), slot.targetId(), payload, adapter));
+            } catch (IllegalArgumentException failure) {
+                return rejectedWorkspace(source, modulePath, resolver, adapter, workspace, "CP1025", failure.getMessage());
+            }
         }
         if (!bySlot.isEmpty()) {
             return rejectedWorkspace(source, modulePath, resolver, adapter, workspace, "CP1026", "Unknown repair slot " + bySlot.keySet().iterator().next(),
@@ -718,7 +719,7 @@ public final class AmendWorkspace {
         }
         List<StructuredDiagnostic> operationContractDiagnostics = diagnostics.stream()
                 .filter(AmendWorkspace::isOperationContractDiagnostic).toList();
-        Set<Integer> directlyRejected = rejectedSlots(operations, operationContractDiagnostics);
+        Set<Integer> directlyRejected = rejectedSlots(operations, operationContractDiagnostics, modulePath);
         Set<Integer> explicitRejected = diagnostics.stream().map(StructuredDiagnostic::operationIndex)
                 .filter(Objects::nonNull).collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
         if (!explicitRejected.isEmpty()) {
@@ -730,7 +731,7 @@ public final class AmendWorkspace {
                     if (!isolated.get(index).accepted()) directlyRejected.add(index);
                 }
             }
-            if (directlyRejected.isEmpty()) directlyRejected.addAll(rejectedSlots(operations, diagnostics));
+            if (directlyRejected.isEmpty()) directlyRejected.addAll(rejectedSlots(operations, diagnostics, modulePath));
         }
         List<RepairSlot> slots = new ArrayList<>();
         for (int index = 0; index < operations.size(); index++) {
@@ -741,7 +742,7 @@ public final class AmendWorkspace {
             Map<String, String> payload = payload(operation);
             List<StructuredDiagnostic> candidateDiagnostics = diagnostics.stream()
                     .filter(value -> value.operationIndex() != null
-                            ? value.operationIndex() == slotIndex : diagnosticMatches(operation, value)).toList();
+                            ? value.operationIndex() == slotIndex : diagnosticMatches(operation, value, modulePath)).toList();
             List<StructuredDiagnostic> owned = !candidateDiagnostics.isEmpty()
                     ? candidateDiagnostics
                     : isolated.get(index).accepted() ? List.of() : isolated.get(index).diagnostics();
@@ -793,11 +794,11 @@ public final class AmendWorkspace {
     }
 
     private static Set<Integer> rejectedSlots(
-            List<? extends Operation> operations, List<StructuredDiagnostic> diagnostics) {
+            List<? extends Operation> operations, List<StructuredDiagnostic> diagnostics, String modulePath) {
         Set<Integer> result = new LinkedHashSet<>();
         for (int index = 0; index < operations.size(); index++) {
             Operation operation = operations.get(index);
-            if (diagnostics.stream().anyMatch(value -> diagnosticMatches(operation, value))) result.add(index);
+            if (diagnostics.stream().anyMatch(value -> diagnosticMatches(operation, value, modulePath))) result.add(index);
         }
         if (result.isEmpty() && !diagnostics.isEmpty()) result.add(0);
         return result;
@@ -857,16 +858,17 @@ public final class AmendWorkspace {
                                 || previous.status() == RepairSlotStatus.SEALED));
     }
 
-    private static boolean diagnosticMatches(Operation operation, StructuredDiagnostic diagnostic) {
-        if (operation.targetId().equals(diagnostic.ownerId())) return true;
-        if (diagnostic.relatedIds().contains(operation.targetId())) return true;
+    private static boolean diagnosticMatches(Operation operation, StructuredDiagnostic diagnostic, String modulePath) {
+        if (!(operation instanceof AddDeclaration) && operation.targetId().equals(diagnostic.ownerId())) return true;
+        if (!(operation instanceof AddDeclaration) && diagnostic.relatedIds().contains(operation.targetId())) return true;
         if (operation instanceof AddDeclaration value) {
-            SemanticId produced = declarationSemanticId(value.declaration(), "/generated/app.deal");
+            SemanticId produced = declarationSemanticId(value.declaration(), modulePath);
             if (produced != null && (produced.equals(diagnostic.ownerId())
                     || diagnostic.relatedIds().contains(produced))) return true;
             if (produced != null && diagnostic.repairScopes().stream()
                     .anyMatch(scope -> scope.ownerId().equals(produced)
                             && scope.operation().equals(ADD_DECLARATION))) return true;
+            if (!operation.targetId().equals(diagnostic.ownerId())) return false;
         }
         return diagnostic.repairScopes().stream().anyMatch(scope ->
                 scope.ownerId().equals(operation.targetId())
@@ -955,24 +957,23 @@ public final class AmendWorkspace {
             case ReplaceDeclaration value -> Map.of("declaration", value.declaration());
             case ReplaceFunctionBody value -> Map.of("body", value.body());
             case ReplaceBlockBody value -> Map.of("body", value.body());
-            case SetCapabilities value -> Map.of(
-                    "capabilities", String.join("\n", value.capabilities()));
+            case ModuleCommentOperation value -> Map.copyOf(value.payload());
             case RemoveDeclaration ignored -> Map.of();
         };
     }
 
-    private static Operation operation(String name, SemanticId target, Map<String, String> payload) {
+    private static Operation operation(String name, SemanticId target, Map<String, String> payload, SourceAdapter adapter) {
         return switch (name) {
             case ADD_DECLARATION -> new AddDeclaration(target, payload.get("declaration"));
             case REMOVE_DECLARATION -> new RemoveDeclaration(target);
             case REPLACE_DECLARATION -> new ReplaceDeclaration(target, payload.get("declaration"));
             case REPLACE_FUNCTION_BODY -> new ReplaceFunctionBody(target, payload.get("body"));
             case REPLACE_BLOCK_BODY -> new ReplaceBlockBody(target, payload.get("body"));
-            case SET_CAPABILITIES -> new SetCapabilities(
-                    target,
-                    payload.getOrDefault("capabilities", "").lines()
-                            .filter(value -> !value.isBlank()).toList());
-            default -> throw new IllegalArgumentException("Unknown DEAL repair operation " + name);
+            default -> {
+                if (!adapter.moduleCommentEditors().containsKey(name))
+                    throw new IllegalArgumentException("Unknown DEAL repair operation " + name);
+                yield new CommentOperation(target, name, Map.copyOf(payload));
+            }
         };
     }
 
@@ -1074,9 +1075,16 @@ public final class AmendWorkspace {
             List<? extends Operation> operations,
             ModuleResolver resolver,
             SourceAdapter adapter) {
+        return apply(source, modulePath, baseDigest, operations, resolver, adapter, NO_ADDITIONAL_VALIDATION);
+    }
+
+    public static ChangeResult apply(String source, String modulePath, String baseDigest,
+            List<? extends Operation> operations, ModuleResolver resolver, SourceAdapter adapter,
+            CandidateValidator validator) {
         Objects.requireNonNull(source, "source");
         Objects.requireNonNull(modulePath, "modulePath");
         Objects.requireNonNull(baseDigest, "baseDigest");
+        Objects.requireNonNull(validator, "validator");
         Analysis base = analyze(source, modulePath, resolver, adapter);
         if (!base.inspection().sourceDigest().equals(baseDigest)) {
             return rejected(base, diagnostic(
@@ -1089,7 +1097,7 @@ public final class AmendWorkspace {
                     List.of(),
                     contextRequest(base, base.moduleId())));
         }
-        return apply(source, modulePath, base, operations, resolver, adapter);
+        return applyAndValidate(base, source, modulePath, operations, resolver, adapter, validator);
     }
 
     /** Applies operations against an already-analyzed base revision, so callers that validated it do not re-analyze. */
@@ -1117,8 +1125,8 @@ public final class AmendWorkspace {
         }
 
         List<Replacement> replacements = new ArrayList<>();
-        Set<SemanticId> changedSymbols = new LinkedHashSet<>();
-        Set<SemanticId> changedNodes = new LinkedHashSet<>();
+        Set<String> commentOperations = new HashSet<>();
+        List<ModuleComments.Line> commentLines = null;
         for (int operationIndex = 0; operationIndex < requestedOperations.size(); operationIndex++) {
             Operation operation = requestedOperations.get(operationIndex);
             Target target = base.targets().get(operation.targetId());
@@ -1164,7 +1172,6 @@ public final class AmendWorkspace {
                         return wrongKind(base, operation, target, "declaration");
                     }
                     replacements.add(new Replacement(target.start(), target.end(), "", false));
-                    changedSymbols.add(target.ownerId());
                 }
                 case ReplaceDeclaration value -> {
                     if (!target.kind().equals("declaration")) {
@@ -1188,7 +1195,6 @@ public final class AmendWorkspace {
                     }
                     replacements.add(new Replacement(
                             target.start(), target.end(), value.declaration().strip(), false));
-                    changedSymbols.add(target.ownerId());
                 }
                 case ReplaceFunctionBody value -> {
                     if (!target.kind().equals("function-body")) {
@@ -1200,8 +1206,6 @@ public final class AmendWorkspace {
                     }
                     replacements.add(new Replacement(
                             target.contentStart(), target.contentEnd(), value.body().trim(), true));
-                    changedSymbols.add(target.ownerId());
-                    changedNodes.add(target.id());
                 }
                 case ReplaceBlockBody value -> {
                     if (!target.kind().equals("block")) {
@@ -1213,35 +1217,40 @@ public final class AmendWorkspace {
                     }
                     replacements.add(new Replacement(
                             target.contentStart(), target.contentEnd(), value.body().trim(), true));
-                    changedSymbols.add(target.ownerId());
-                    changedNodes.add(target.id());
                 }
-                case SetCapabilities value -> {
-                    if (!target.kind().equals("module")) {
-                        return wrongKind(base, operation, target, "module");
+                case ModuleCommentOperation value -> {
+                    if (!target.kind().equals("module")) return wrongKind(base, operation, target, "module");
+                    String name = value.name();
+                    var editor = adapter.moduleCommentEditors().get(name);
+                    if (editor == null || ALLOWED_OPERATIONS.contains(name))
+                        return rejected(base, diagnostic("CP1005", "Unregistered module comment operation",
+                                target.id(), target.range(), "registered comment operation", name,
+                                List.of(), contextRequest(base, target.id())).withOperationIndex(operationIndex));
+                    if (!commentOperations.add(name))
+                        return rejected(base, diagnostic("CP1006", "Repeated module comment operation",
+                                target.id(), target.range(), "one operation per comment kind", name,
+                                List.of(), contextRequest(base, target.id())).withOperationIndex(operationIndex));
+                    if (commentLines == null) commentLines = ModuleComments.lines(source, modulePath);
+                    switch (editor.plan(commentLines, Map.copyOf(value.payload()))) {
+                        case ModuleComments.Refusal refusal -> {
+                            return rejected(base, diagnostic(refusal.code(), refusal.message(), target.id(), target.range(),
+                                    refusal.facts().expected(), refusal.facts().actual(), List.of(new RepairScope(name, target.id())),
+                                    contextRequest(base, target.id())).withFacts(refusal.facts()).withOperationIndex(operationIndex));
+                        }
+                        case ModuleComments.Edit edit -> {
+                            var issued = new HashSet<>(commentLines);
+                            for (var line : edit.remove()) {
+                                if (!issued.remove(line)) throw new IllegalArgumentException("Expected distinct issued comment lines");
+                                replacements.add(new Replacement(line.start(), line.end(), "", false));
+                            }
+                            for (String line : edit.prepend()) {
+                                if (!line.startsWith("//") || line.indexOf('\r') >= 0 || line.indexOf('\n') >= 0)
+                                    throw new IllegalArgumentException("Expected one standalone line comment");
+                            }
+                            if (!edit.prepend().isEmpty()) replacements.add(new Replacement(0, 0,
+                                    String.join("\n", edit.prepend()) + "\n", false));
+                        }
                     }
-                    List<String> capabilities;
-                    try {
-                        capabilities = canonicalCapabilities(value.capabilities());
-                    } catch (IllegalArgumentException invalid) {
-                        return rejected(base, diagnostic(
-                                "CP1030",
-                                invalid.getMessage(),
-                                target.id(), target.range(),
-                                "unique lowercase dotted capability identifiers",
-                                String.valueOf(value.capabilities()),
-                                List.of(new RepairScope(SET_CAPABILITIES, target.id())),
-                                contextRequest(base, target.id())));
-                    }
-                    Matcher matcher = CAPABILITY.matcher(source);
-                    while (matcher.find()) {
-                        replacements.add(new Replacement(matcher.start(), matcher.end(), "", false));
-                    }
-                    String header = capabilities.stream()
-                            .map(capability -> "// generated-capability: " + capability + "\n")
-                            .collect(java.util.stream.Collectors.joining());
-                    if (!header.isEmpty()) replacements.add(new Replacement(0, 0, header, false));
-                    changedSymbols.add(target.id());
                 }
             }
         }
@@ -1275,7 +1284,6 @@ public final class AmendWorkspace {
                     scoped);
         }
 
-        Set<SemanticId> beforeSymbols = new LinkedHashSet<>(base.symbolsById().keySet());
         return new ChangeResult(
                 true,
                 candidate,
@@ -1413,12 +1421,6 @@ public final class AmendWorkspace {
         Map<SemanticId, SymbolSnapshot> symbolsById = new LinkedHashMap<>();
         symbolSnapshots.forEach(value -> symbolsById.put(value.id(), value));
 
-        AppInterfaceSnapshot appInterface = appInterface(
-                source,
-                modulePath,
-                functionsByName,
-                classesByName,
-                index);
         var sourceRevisions = new LinkedHashMap<String, String>();
         resolver.diagnosticSources().forEach((file, text) -> sourceRevisions.put(file,
                 deal.diagnostics.DiagnosticOccurrence.sourceRevision(file, text)));
@@ -1438,8 +1440,7 @@ public final class AmendWorkspace {
                 moduleId,
                 symbolSnapshots,
                 nodes,
-                appInterface,
-                ALLOWED_OPERATIONS,
+                allowedOperations(adapter),
                 diagnostics);
         return new Analysis(source, inspection, moduleId, targets, symbolsById);
     }
@@ -1543,71 +1544,6 @@ public final class AmendWorkspace {
                 .filter(reference -> reference.kind().equals("function"))
                 .forEach(reference -> names.add(reference.name()));
         return names;
-    }
-
-    private static AppInterfaceSnapshot appInterface(
-            String source,
-            String modulePath,
-            Map<String, FunctionInfo> functions,
-            Map<String, ClassInfo> classes,
-            SourceIndex index) {
-        FunctionInfo initial = functions.get("initialState");
-        if (initial == null || initial.function().isExternal()) return null;
-        String root = typeName(initial.function().returnType());
-        ClassInfo rootClass = classes.get(root);
-        if (rootClass == null) return null;
-        Set<String> actionNames = new LinkedHashSet<>();
-        for (FunctionInfo info : functions.values()) {
-            FunctionDeclaration function = info.function();
-            if (function.params().size() != 2) continue;
-            if (!typeName(function.params().get(0).type()).equals(root)) continue;
-            if (!typeName(function.returnType()).equals(root)) continue;
-            actionNames.add(typeName(function.params().get(1).type()));
-        }
-        List<TypeSnapshot> types = classes.values().stream()
-                .filter(info -> !actionNames.contains(info.value().name()))
-                .map(info -> typeSnapshot(modulePath, info, index))
-                .toList();
-        List<TypeSnapshot> actions = actionNames.stream()
-                .map(classes::get)
-                .filter(Objects::nonNull)
-                .map(info -> typeSnapshot(modulePath, info, index))
-                .toList();
-        List<String> capabilities = new ArrayList<>();
-        Matcher matcher = CAPABILITY.matcher(source);
-        while (matcher.find()) capabilities.add(matcher.group(1));
-        String schema = classes.get(root).value().fields().stream()
-                .map(field -> field.name() + ":" + typeName(field.type()) + ":" + field.optional())
-                .reduce("", (left, right) -> left + "|" + right);
-        String interfaceFingerprint = digest(root + "|" + types + "|" + actions + "|" + capabilities);
-        return new AppInterfaceSnapshot(
-                "app-interface-v1",
-                interfaceFingerprint,
-                root,
-                types,
-                actions,
-                capabilities);
-    }
-
-    private static TypeSnapshot typeSnapshot(String modulePath, ClassInfo info, SourceIndex index) {
-        List<FieldSnapshot> fields = info.value().fields().stream()
-                .map(field -> new FieldSnapshot(
-                        field.name(),
-                        typeName(field.type()),
-                        field.optional(),
-                        field.type() instanceof ArrayType))
-                .toList();
-        return new TypeSnapshot(info.id(), info.value().name(), fields);
-    }
-
-    private static String typeName(TypeNode type) {
-        return switch (type) {
-            case NamedType value -> value.name();
-            case QualifiedType value -> value.moduleName() + "." + value.typeName();
-            case ArrayType value -> typeName(value.elementType()) + "[]";
-            case NullableType value -> typeName(value.innerType()) + "?";
-            default -> type.toString();
-        };
     }
 
     private static StructuredDiagnostic diagnostic(
@@ -1743,7 +1679,6 @@ public final class AmendWorkspace {
             case "CP1012" -> "amend.declaration-identity";
             case "CP1013" -> "amend.declaration-count";
             case "CP1020" -> "amend.unknown-anchor";
-            case "CP1030" -> "amend.capability-set";
             default -> code;
         };
         String guidance = switch (code) {
@@ -1765,8 +1700,6 @@ public final class AmendWorkspace {
                 "Supply exactly one complete declaration preserving the queried identity. A rename or additional declaration requires separately advertised operations.";
             case "CP1013" ->
                 "Submit exactly one complete class or function declaration per addDeclaration operation, then recheck the assembled candidate.";
-            case "CP1030" ->
-                "Choose a unique set of lowercase dotted capability identifiers and recheck the transaction; no capability is inferred or granted by this diagnostic.";
             default -> "";
         };
         return new deal.diagnostics.DiagnosticFacts(reason, "amend.change", expected, actual,
@@ -1908,10 +1841,6 @@ public final class AmendWorkspace {
         return (newline < 0 ? text : text.substring(0, newline)).trim();
     }
 
-    private static String fingerprint(AppInterfaceSnapshot value) {
-        return value == null ? "" : value.fingerprint();
-    }
-
     private static boolean contains(Span span, int line, int column) {
         boolean afterStart = line > span.startLine()
                 || line == span.startLine() && column >= span.startColumn();
@@ -1940,9 +1869,7 @@ public final class AmendWorkspace {
     }
 
     private static String singleDeclarationIdentity(String source, String modulePath) {
-        String identitySource = source.replaceAll(
-                "(?m)^\\s*//\\s*@[^\\r\\n]*(?:\\R|$)", "");
-        LexResult lexed = new Lexer(identitySource, modulePath).tokenize();
+        LexResult lexed = new Lexer(source, modulePath).tokenize();
         ParseResult parsed = new Parser(lexed.tokens(), modulePath).parse();
         if (lexed.diagnostics().stream().anyMatch(value -> value.severity().equals("error"))
                 || parsed.diagnostics().stream().anyMatch(value -> value.severity().equals("error"))
@@ -1963,10 +1890,7 @@ public final class AmendWorkspace {
 
     private static List<StructuredDiagnostic> declarationSyntaxDiagnostics(
             String source, String modulePath, Operation operation, int operationIndex) {
-        // Keep line coordinates while hiding framework annotations from the core parser.
-        String parserSource = java.util.regex.Pattern.compile("(?m)^[ \\t]*//[ \\t]*@[^\\r\\n]*")
-                .matcher(source).replaceAll(match -> " ".repeat(match.group().length()));
-        LexResult lexed = new Lexer(parserSource, modulePath).tokenize();
+        LexResult lexed = new Lexer(source, modulePath).tokenize();
         ParseResult parsed = new Parser(lexed.tokens(), modulePath).parse();
         List<CompilerDiagnostic> errors = new ArrayList<>(lexed.diagnostics());
         errors.addAll(parsed.diagnostics());
@@ -1999,7 +1923,7 @@ public final class AmendWorkspace {
             case ReplaceDeclaration ignored -> REPLACE_DECLARATION;
             case ReplaceFunctionBody ignored -> REPLACE_FUNCTION_BODY;
             case ReplaceBlockBody ignored -> REPLACE_BLOCK_BODY;
-            case SetCapabilities ignored -> SET_CAPABILITIES;
+            case ModuleCommentOperation value -> value.name();
         };
     }
 
@@ -2045,23 +1969,20 @@ public final class AmendWorkspace {
         };
     }
 
-    private static List<OperationDescriptor> moduleDescriptors(Analysis analysis, Target target) {
-        return List.of(
-                descriptor(analysis, target),
-                new OperationDescriptor(
-                        SET_CAPABILITIES, target.id(), targetFingerprint(analysis, target.id())));
+    private static List<String> allowedOperations(SourceAdapter adapter) {
+        List<String> result = new ArrayList<>(ALLOWED_OPERATIONS);
+        var names = adapter.moduleCommentEditors().keySet().stream().sorted().toList();
+        if (names.stream().anyMatch(name -> ALLOWED_OPERATIONS.contains(name) || name.isBlank()))
+            throw new IllegalArgumentException("Invalid module comment operation name");
+        result.addAll(names);
+        return List.copyOf(result);
     }
 
-    private static List<String> canonicalCapabilities(List<String> capabilities) {
-        Objects.requireNonNull(capabilities, "capabilities");
-        LinkedHashSet<String> unique = new LinkedHashSet<>();
-        for (String capability : capabilities) {
-            if (capability == null || !capability.matches("[a-z][a-z0-9]*(?:\\.[a-z0-9]+)*")) {
-                throw new IllegalArgumentException("Invalid host capability identifier: " + capability);
-            }
-            unique.add(capability);
-        }
-        return unique.stream().sorted().toList();
+    private static List<OperationDescriptor> moduleDescriptors(Analysis analysis) {
+        return analysis.inspection().allowedOperations().stream()
+                .filter(name -> name.equals(ADD_DECLARATION) || !ALLOWED_OPERATIONS.contains(name))
+                .map(name -> new OperationDescriptor(name, analysis.moduleId(), analysis.inspection().sourceDigest()))
+                .toList();
     }
 
     private static String targetFingerprint(Analysis analysis, SemanticId targetId) {

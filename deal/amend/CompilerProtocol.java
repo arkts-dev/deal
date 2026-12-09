@@ -276,28 +276,6 @@ public final class CompilerProtocol {
 
     }
 
-    public record FieldSnapshot(String name, String type, boolean optional, boolean array) {}
-
-    public record TypeSnapshot(SemanticId id, String name, List<FieldSnapshot> fields) {
-        public TypeSnapshot {
-            fields = List.copyOf(fields);
-        }
-    }
-
-    public record AppInterfaceSnapshot(
-            String version,
-            String fingerprint,
-            String rootState,
-            List<TypeSnapshot> types,
-            List<TypeSnapshot> actions,
-            List<String> capabilities) {
-        public AppInterfaceSnapshot {
-            types = List.copyOf(types);
-            actions = List.copyOf(actions);
-            capabilities = List.copyOf(capabilities);
-        }
-    }
-
     public record SymbolSnapshot(
             SemanticId id,
             String kind,
@@ -353,7 +331,6 @@ public final class CompilerProtocol {
             SemanticId moduleId,
             List<SymbolSnapshot> symbols,
             List<NodeSnapshot> nodes,
-            AppInterfaceSnapshot appInterface,
             List<String> allowedOperations,
             List<StructuredDiagnostic> diagnostics) {
         public Inspection {

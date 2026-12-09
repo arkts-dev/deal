@@ -168,6 +168,6 @@ CompilationOutcome outcome();
 List<CompilerDiagnostic> diagnostics();
 ```
 
-Amendments: atomic, revision/fingerprint-checked, module-local; repairs: grant-limited. Transactional caller validation; local acceptance ≠ build proof. Compilation resolves/checks/lowers/emits.
+Amendments: atomic, revision/fingerprint-checked, module-local; repairs: grant-limited. `SourceAdapter.moduleCommentEditors()`: trivia-only extensions. Transactional caller validation; local acceptance ≠ build proof.
 
 Edit handles are snapshot-scoped, unlike nominal identities. Callers own layout/ports/preservation/recovery. No view-specific APIs. Diagnostics retain [v3 evidence](diagnostics-protocol-v3.md).

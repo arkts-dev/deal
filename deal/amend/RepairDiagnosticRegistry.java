@@ -1,40 +1,42 @@
 package deal.amend;
 
 import deal.diagnostics.DiagnosticCode;
-import java.util.*;
+import deal.diagnostics.DiagnosticClassification;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.Set;
 
-/** Versioned diagnostic inventory. Registration is not a promise that a particular scope can repair it. */
+/** Registered diagnostics still require an exact repair scope or obligation. */
 public final class RepairDiagnosticRegistry {
-    public enum Category { LANGUAGE, PROTOCOL, CONSTRUCTOR, UI_SYNTAX, UI_CONTRACT, RUNTIME }
-    private final Map<String, Category> codes;
-    private RepairDiagnosticRegistry(Map<String, Category> codes) { this.codes = Map.copyOf(codes); }
-    public static RepairDiagnosticRegistry core() {
-        var codes = new TreeMap<String, Category>();
-        for (DiagnosticCode code : DiagnosticCode.values()) codes.put(code.code(), Category.LANGUAGE);
-        for (String code : List.of("CP1001", "CP1002", "CP1003", "CP1004", "CP1005", "CP1006", "CP1007",
-                "CP1010", "CP1011", "CP1012", "CP1013", "CP1020", "CP1021", "CP1022", "CP1023",
-                "CP1024", "CP1025", "CP1026", "CP1027", "CP1028", "CP1029", "CP1030")) codes.put(code, Category.PROTOCOL);
-        for (String code : List.of("CC1001", "CC1002", "CC1003", "CC1004", "CC1005")) codes.put(code, Category.CONSTRUCTOR);
+    private static final Set<String> PROTOCOL = Set.of("CP1001", "CP1002", "CP1003", "CP1004", "CP1005", "CP1006", "CP1007",
+            "CP1010", "CP1011", "CP1012", "CP1013", "CP1020", "CP1021", "CP1022", "CP1023",
+            "CP1024", "CP1025", "CP1026", "CP1027", "CP1028", "CP1029", "CP1030");
+    private static final RepairDiagnosticRegistry CORE = coreRegistry();
+    private final Set<String> codes;
+
+    private RepairDiagnosticRegistry(Set<String> codes) { this.codes = Set.copyOf(codes); }
+
+    private static RepairDiagnosticRegistry coreRegistry() {
+        var codes = new HashSet<>(PROTOCOL);
+        for (DiagnosticCode code : DiagnosticCode.values()) codes.add(code.code());
         return new RepairDiagnosticRegistry(codes);
     }
-    public RepairDiagnosticRegistry extend(Category category, List<String> additional) {
-        var result = new TreeMap<>(codes);
-        for (String code : additional) {
-            var previous = result.putIfAbsent(code, category);
-            if (previous != null && previous != category) throw new IllegalArgumentException("Conflicting diagnostic category: " + code);
-        }
+
+    public static RepairDiagnosticRegistry core() { return CORE; }
+
+    public RepairDiagnosticRegistry extend(Collection<String> additional) {
+        var result = new HashSet<>(codes);
+        result.addAll(additional);
         return new RepairDiagnosticRegistry(result);
     }
-    /** Only explicit core protocol registrations classify; extensions gain no classification by prefix. */
-    public static deal.diagnostics.DiagnosticClassification coreClassification(String code) {
-        var language = deal.diagnostics.DiagnosticClassification.forCode(code);
+
+    /** Extension registration does not classify diagnostics. */
+    public static DiagnosticClassification coreClassification(String code) {
+        var language = DiagnosticClassification.forCode(code);
         if (language != null) return language;
-        if (core().codes.get(code) != Category.PROTOCOL) return null;
-        return new deal.diagnostics.DiagnosticClassification(DiagnosticCode.Phase.AMENDMENT_PROTOCOL,
-            deal.diagnostics.DiagnosticClassification.Category.PROTOCOL,
-            deal.diagnostics.DiagnosticClassification.Responsibility.PROTOCOL_CONTRACT);
+        return PROTOCOL.contains(code) ? new DiagnosticClassification(DiagnosticCode.Phase.AMENDMENT_PROTOCOL,
+                DiagnosticClassification.Category.PROTOCOL, DiagnosticClassification.Responsibility.PROTOCOL_CONTRACT) : null;
     }
 
-    public Map<String, Category> codes() { return codes; }
-    public boolean contains(String code) { return codes.containsKey(code); }
+    public boolean contains(String code) { return codes.contains(code); }
 }

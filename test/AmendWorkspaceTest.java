@@ -22,16 +22,14 @@ public final class AmendWorkspaceTest {
         unbracedBodiesAreNotAmendmentTargets();
         amendmentFrontendRejectsInvalidModuleShapes();
         blockReplacementUsesRevisionScopedIdentity(baseline);
-        schemaChangeRequiresStateReset(baseline);
-        capabilitiesChangeAtomicallyWithProgramState(baseline);
-        invalidCapabilitiesRemainRepairable(baseline);
         declarationRepairUsesExactOperation();
-        duplicateClassDoesNotRejectCapabilities();
         protocolJsonIsDeterministicAndUnicodeSafe(baseline);
         protocolJsonSupportsDesugaredRecordShape();
         declarationsCanBeAddedAndRemovedAtomically(baseline);
         addingMultipleDeclarationsIsRejectedAtomically(baseline);
-        annotatedHandlerCountsAsOneDeclaration(baseline);
+        commentedDeclarationCountsAsOneDeclaration(baseline);
+        registeredCommentEditsStayInTrivia();
+        candidateSlotDiagnosticsUseCallerModule();
         declarationReplacementIsAtomicAndDoesNotConsumeItsNeighbor();
         semanticQueriesExposeScopedOperations(baseline);
         checkedChangesRequireQueriedTargetFingerprint(baseline);
@@ -93,7 +91,7 @@ public final class AmendWorkspaceTest {
                 List.of(new AmendWorkspace.AddDeclaration(inspection.moduleId(), payload)));
         var diagnostic = rejected.diagnostics().stream().filter(d -> d.code().equals("E1008")).findFirst().orElseThrow();
         check(diagnostic.excerpt() != null && diagnostic.excerpt().text().equals(payload),
-                "syntax excerpt owns original payload, not committed source or masked directive");
+                "syntax excerpt owns original payload, not committed source");
         check(diagnostic.occurrence() != null && diagnostic.occurrence().rootCauseId() == null
                 && diagnostic.occurrence().snapshotKind() == deal.diagnostics.DiagnosticOccurrence.SnapshotKind.REJECTED_PAYLOAD,
                 "payload syntax occurrence owns its exact snapshot without guessed causal links");
@@ -101,7 +99,7 @@ public final class AmendWorkspaceTest {
                 "malformed annotated declaration remains operation-local and leaves source unchanged");
         check(diagnostic.range().startScalarOffset() == payload.indexOf("number")
                         && diagnostic.range().startLine() == 2 && diagnostic.range().startColumn() == 30,
-                "hiding supplementary directive text preserves exact payload UTF-16 offsets and CRLF");
+                "supplementary comment text preserves exact payload UTF-16 offsets and CRLF");
         var repeated = AmendWorkspace.apply(base, "geometry.deal", inspection.sourceDigest(),
                 List.of(new AmendWorkspace.AddDeclaration(inspection.moduleId(), payload)));
         check(repeated.diagnostics().stream().filter(d -> d.code().equals("E1008")).findFirst().orElseThrow()
@@ -147,9 +145,7 @@ public final class AmendWorkspaceTest {
                     List.of(new AmendWorkspace.ReplaceDeclaration(symbol.id(), "export function renamed():number{return 2;}")))),
             new Rejection("CP1013", "amend.declaration-count", AmendWorkspace.apply(source, module, inspection.sourceDigest(),
                     List.of(new AmendWorkspace.AddDeclaration(inspection.moduleId(),
-                            "function a():void{} function b():void{}")))),
-            new Rejection("CP1030", "amend.capability-set", AmendWorkspace.apply(source, module, inspection.sourceDigest(),
-                    List.of(new AmendWorkspace.SetCapabilities(inspection.moduleId(), List.of("Invalid")))))
+                            "function a():void{} function b():void{}"))))
         );
         for (var rejection : rejections) {
             var result = rejection.result();
@@ -669,55 +665,6 @@ public final class AmendWorkspaceTest {
                 "numeric/string '+' must publish a machine-readable repair constraint: " + diagnostic);
     }
 
-    private static void capabilitiesChangeAtomicallyWithProgramState(CompilerProtocol.Inspection baseline) {
-        String source = source();
-        var inspection = baseline;
-        var moduleSlice = AmendWorkspace.queryModule(source, "app.deal");
-        var descriptor = moduleSlice.allowedOperations().stream()
-                .filter(value -> value.operation().equals(AmendWorkspace.SET_CAPABILITIES))
-                .findFirst().orElseThrow();
-        var changed = AmendWorkspace.applyChecked(
-                source,
-                "app.deal",
-                new CompilerProtocol.ChangeSetPrecondition(
-                        inspection.sourceDigest(),
-                        Map.of(inspection.moduleId().value(), descriptor.targetFingerprint())),
-                List.of(new AmendWorkspace.SetCapabilities(
-                        inspection.moduleId(), List.of("pointer", "clock.frame", "clock.frame"))));
-        check(changed.accepted(), "capability replacement must be a checked compiler operation");
-        check(changed.inspection().appInterface().capabilities().equals(List.of("clock.frame", "pointer")),
-                "capabilities must be unique and canonical: " + changed.inspection().appInterface().capabilities());
-        check(changed.source().startsWith("// generated-capability: clock.frame\n"
-                        + "// generated-capability: pointer\n"),
-                "compiler must own the source projection of capabilities");
-
-        var invalid = AmendWorkspace.apply(
-                changed.source(), "app.deal", changed.sourceDigest(),
-                List.of(new AmendWorkspace.SetCapabilities(
-                        changed.inspection().moduleId(), List.of("Clock Frame"))));
-        check(!invalid.accepted() && invalid.source().equals(changed.source())
-                        && invalid.diagnostics().get(0).code().equals("CP1030"),
-                "invalid capability replacement must roll back atomically");
-    }
-
-    private static void duplicateClassDoesNotRejectCapabilities() {
-        String source = "export class Value { count: number; }\n";
-        var inspection = AmendWorkspace.inspect(source, "app.deal");
-        var change = AmendWorkspace.inspectChange(source, "app.deal", inspection.sourceDigest(),
-                List.of(inspection.moduleId()),
-                List.of(AmendWorkspace.ADD_DECLARATION, AmendWorkspace.SET_CAPABILITIES));
-        var precondition = new CompilerProtocol.ChangeSetPrecondition(inspection.sourceDigest(),
-                Map.of(inspection.moduleId().value(), inspection.sourceDigest()));
-        var staged = AmendWorkspace.stageChange(source, "app.deal", precondition, change,
-                List.of(new AmendWorkspace.AddDeclaration(inspection.moduleId(),
-                                "export class Value { count: number; }"),
-                        new AmendWorkspace.SetCapabilities(inspection.moduleId(), List.of("clock.frame"))));
-        var rejected = staged.workspace().slots().stream()
-                .filter(slot -> slot.status() == CompilerProtocol.RepairSlotStatus.REJECTED).toList();
-        check(rejected.size() == 1 && rejected.get(0).operation().equals(AmendWorkspace.ADD_DECLARATION),
-                "class diagnostic must target its declaration, not unrelated module capabilities: " + rejected);
-    }
-
     private static void declarationRepairUsesExactOperation() {
         String source = "export class State { paused: boolean; }\n";
         var base = AmendWorkspace.inspect(source, "app.deal");
@@ -757,26 +704,6 @@ public final class AmendWorkspaceTest {
                 check(staged.source().equals(source), "a rejected batch must preserve the committed source");
             }
         }
-    }
-
-    private static void invalidCapabilitiesRemainRepairable(CompilerProtocol.Inspection baseline) {
-        String source = source();
-        var inspection = baseline;
-        var change = AmendWorkspace.inspectChange(source, "app.deal", inspection.sourceDigest(),
-                List.of(inspection.moduleId()), List.of(AmendWorkspace.SET_CAPABILITIES));
-        var precondition = new CompilerProtocol.ChangeSetPrecondition(inspection.sourceDigest(),
-                Map.of(inspection.moduleId().value(), inspection.sourceDigest()));
-        var staged = AmendWorkspace.stageChange(source, "app.deal", precondition, change,
-                List.of(new AmendWorkspace.SetCapabilities(inspection.moduleId(), List.of("invalid value"))));
-        check(!staged.accepted() && staged.source().equals(source), "invalid capabilities must stay staged without a throw");
-        var rejected = AmendWorkspace.patchRepairWorkspace(source, "app.deal", staged.workspace(),
-                List.of(new CompilerProtocol.SlotPatch("R1", Map.of("capabilities", "clock.frame, invalid"))));
-        check(!rejected.accepted() && rejected.source().equals(source)
-                        && rejected.diagnostics().stream().anyMatch(value -> value.code().equals("CP1030")),
-                "invalid capability repair must return diagnostics and preserve committed source");
-        var repaired = AmendWorkspace.patchRepairWorkspace(source, "app.deal", rejected.workspace(),
-                List.of(new CompilerProtocol.SlotPatch("R1", Map.of("capabilities", "clock.frame"))));
-        check(repaired.accepted(), "a valid capability patch must recover the same workspace");
     }
 
     private static void repairWorkspaceCanDropAnIndependentRejectedDeclaration() {
@@ -1146,7 +1073,6 @@ public final class AmendWorkspaceTest {
         var update = first.symbols().stream().filter(value -> value.name().equals("update")).findFirst().orElseThrow();
         check(update.callees().contains(increment.id()), "update must call increment");
         check(increment.callers().contains(update.id()), "increment must report update caller");
-        check(first.appInterface() != null, "generated app interface must be extracted upstream");
     }
 
     private static void sourceRevisionsRetainEveryUtf16Unit() {
@@ -1336,15 +1262,6 @@ public final class AmendWorkspaceTest {
         check(staleNode.diagnostics().get(0).code().equals("CP1003"), "stale node has stable diagnostic");
     }
 
-    private static void schemaChangeRequiresStateReset(CompilerProtocol.Inspection baseline) {
-        String before = source();
-        String after = before.replace("count: number;", "count: number;\n  label?: string;");
-        var beforeInspection = baseline;
-        var afterInspection = AmendWorkspace.inspect(after, "app.deal");
-        check(!beforeInspection.appInterface().fingerprint()
-                .equals(afterInspection.appInterface().fingerprint()), "interface fingerprint must change");
-    }
-
     private static void protocolJsonIsDeterministicAndUnicodeSafe(CompilerProtocol.Inspection baseline) {
         var inspection = baseline;
         String first = CompilerProtocolJson.encode(inspection);
@@ -1424,7 +1341,7 @@ public final class AmendWorkspaceTest {
                 "multi-declaration add must expose stable CP1013");
     }
 
-    private static void annotatedHandlerCountsAsOneDeclaration(CompilerProtocol.Inspection baseline) {
+    private static void commentedDeclarationCountsAsOneDeclaration(CompilerProtocol.Inspection baseline) {
         String source = source();
         var inspection = baseline;
         var result = AmendWorkspace.apply(
@@ -1433,9 +1350,65 @@ public final class AmendWorkspaceTest {
                 inspection.sourceDigest(),
                 List.of(new AmendWorkspace.AddDeclaration(
                         inspection.moduleId(),
-                        "// @ui-update\nexport function secondUpdate(state: AppState, action: IncrementAction): AppState { return state; }")));
+                        "// @ordinary-comment\nexport function secondUpdate(state: AppState, action: IncrementAction): AppState { return state; }")));
         check(result.diagnostics().stream().noneMatch(value -> value.code().equals("CP1013")),
-                "a framework directive plus its declaration must pass declaration cardinality");
+                "an ordinary comment plus its declaration must pass declaration cardinality");
+    }
+
+    private static void registeredCommentEditsStayInTrivia() {
+        String path = "src/other.deal";
+        String source = "// note: old\r\n/*\n// note: block\n*/\n"
+                + "export function read():string { return `first\n// note: template\nlast`; } // note: trailing\n";
+        var adapter = new AmendWorkspace.SourceAdapter() {
+            public String parserSource(String text) { return text; }
+            public Map<String, deal.amend.ModuleComments.Editor> moduleCommentEditors() {
+                return Map.of("replaceNote", (lines, payload) -> new deal.amend.ModuleComments.Edit(
+                        lines.stream().filter(line -> line.text().startsWith("// note:")).toList(),
+                        List.of(payload.get("line"))));
+            }
+        };
+        record Note(CompilerProtocol.SemanticId targetId, Map<String, String> payload)
+                implements AmendWorkspace.ModuleCommentOperation {
+            public String name() { return "replaceNote"; }
+        }
+        var base = AmendWorkspace.inspect(source, path, adapter);
+        var note = new Note(base.moduleId(), Map.of("line", "// note: new"));
+        var committed = AmendWorkspace.apply(source, path, base.sourceDigest(), List.of(note), adapter);
+        check(committed.accepted() && committed.source().equals("// note: new\n" + source.substring("// note: old\r\n".length())),
+                "only genuine standalone line comments are editable: " + committed.diagnostics());
+        var unregistered = AmendWorkspace.apply(source, path, base.sourceDigest(), List.of(note));
+        check(!unregistered.accepted() && unregistered.diagnostics().getFirst().code().equals("CP1005"),
+                "core does not accept unregistered operations");
+        try {
+            AmendWorkspace.apply(source, path, base.sourceDigest(),
+                    List.of(new Note(base.moduleId(), Map.of("line", "// note\nexport class Extra {}"))), adapter);
+            throw new AssertionError("comment planner cannot insert executable text");
+        } catch (IllegalArgumentException expected) {
+            check(expected.getMessage().contains("standalone line comment"), "planner rejected at trivia boundary");
+        }
+    }
+
+    private static void candidateSlotDiagnosticsUseCallerModule() {
+        String path = "/library/geometry.deal";
+        String source = "export class Value { count: number; }\n";
+        var base = AmendWorkspace.inspect(source, path);
+        var inspected = AmendWorkspace.inspectChange(source, path, base.sourceDigest(), List.of(base.moduleId()),
+                List.of(AmendWorkspace.ADD_DECLARATION));
+        var precondition = new CompilerProtocol.ChangeSetPrecondition(base.sourceDigest(),
+                Map.of(base.moduleId().value(), base.sourceDigest()));
+        var staged = AmendWorkspace.stageChange(source, path, precondition, inspected,
+                List.of(new AmendWorkspace.AddDeclaration(base.moduleId(), "export class Kept {}"),
+                        new AmendWorkspace.AddDeclaration(base.moduleId(), "export class Value { count: number; }")));
+        check(!staged.accepted() && staged.source().equals(source), "duplicate rejects the whole transaction");
+        var good = staged.workspace().slots().get(0);
+        var bad = staged.workspace().slots().get(1);
+        check(good.status() == CompilerProtocol.RepairSlotStatus.STAGED && good.diagnostics().isEmpty(),
+                "unrelated declaration stays staged without diagnostics");
+        check(bad.status() == CompilerProtocol.RepairSlotStatus.REJECTED
+                        && bad.diagnostics().stream().anyMatch(d -> staged.diagnostics().contains(d)
+                                && d.occurrence() != null && d.occurrence().sourceRevision().equals(
+                                        staged.diagnostics().getFirst().occurrence().sourceRevision())),
+                "non-app module slot carries the full candidate diagnostic, not an isolated replay: " + bad);
     }
 
     private static void semanticQueriesExposeScopedOperations(CompilerProtocol.Inspection baseline) {
@@ -1459,10 +1432,8 @@ public final class AmendWorkspaceTest {
         check(moduleSlice.source().isEmpty(), "module query must not disclose the complete source");
         check(moduleSlice.allowedOperations().stream().map(CompilerProtocol.OperationDescriptor::operation)
                         .collect(java.util.stream.Collectors.toSet())
-                        .equals(java.util.Set.of(
-                                AmendWorkspace.ADD_DECLARATION,
-                                AmendWorkspace.SET_CAPABILITIES)),
-                "module query must authorize declaration insertion and capability replacement");
+                        .equals(java.util.Set.of(AmendWorkspace.ADD_DECLARATION)),
+                "core module query offers declaration insertion only");
     }
 
     private static void checkedChangesRequireQueriedTargetFingerprint(CompilerProtocol.Inspection baseline) {
