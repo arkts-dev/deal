@@ -48,8 +48,8 @@ public final class SourcePrinter {
                 &&property.name().equals(value.name())
                 &&source.start(property)==source.start(value)&&source.end(property)==source.end(value)) {
             BindingRef field=source.target(property),binding=source.target(value);
-            String key=names.getOrDefault(field,property.name());
-            String expression=names.getOrDefault(binding,value.name());
+            String key=field==null?property.name():names.getOrDefault(field,property.name());
+            String expression=binding==null?value.name():names.getOrDefault(binding,value.name());
             if(!key.equals(property.name())||!expression.equals(value.name())) {
                 int start=source.start(property),end=source.end(property);
                 result.put(start,new Patch(start,end,key.equals(expression)?key:key+": "+expression,

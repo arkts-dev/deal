@@ -288,7 +288,13 @@ public final class CompilerSourceApiTest {
     }
     private static void shorthandRenames(){
         diagnosticSnapshots();
-        var record=check("function f(): string { let x=\"value\"; let r: Record<string,string>={x}; return r[\"x\"] as string; }");
+        String recordText="function f(): string { let x=\"value\"; let r: Record<string,string>={x}; return r[\"x\"] as string; }";
+        var record=check(recordText);
+        var root=node(record,ProgramNode.class);
+        require(SourcePrinter.print(record,root,new PrintContext(Map.of(),Map.of())).source().equals(recordText),"checked printer preserves Record shorthand without a field binding");
+        var printed=SourcePrinter.print(record,root,new PrintContext(Map.of(binding(record,"x"),"y"),Map.of()));
+        require(printed.source().equals(recordText.replace("let x=","let y=").replace("{x}","{x: y}")),"checked printer renames only the value of Record shorthand");
+        check(printed.source());
         var local=SourceTransform.apply(record,List.of(new SourceEdit.Rename(binding(record,"x"),"y")));
         accepted(local);
         require(local.snapshot().modules().get("main.deal").source().contains("{x: y}"),"local rename preserves Record key");
