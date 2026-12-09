@@ -180,6 +180,49 @@ public final class EffectHeapLifecycleTest {
         main.append("{ let row: number[]=[0]; computed(row,\"a\",\"b\"); console.log(String(row[0])); }\n");
         expected.append("9\n");
     }
+    private static void transitiveEscapes(StringBuilder program, StringBuilder main, StringBuilder expected){
+        String cases="""
+            class Published { get?: () => number; data?: number[][]; }
+            function nestedHeap(borrowed: number[]): () => number {
+                let rows: number[][] = [borrowed]; return (): number => rows[0][0];
+            }
+            function nestedClosure(borrowed: number[]): () => number {
+                let inner = (): number => borrowed[0]; return (): number => inner();
+            }
+            function lateCapture(out: Published, borrowed: number[]): void {
+                let held: number[] = [0]; out.get = (): number => held[0]; held = borrowed;
+            }
+            function lateStore(out: Published, borrowed: number[], flag: boolean): void {
+                let rows: number[][] = [[0]]; if (flag) { out.data = rows; } rows[0] = borrowed;
+            }
+            function latePush(out: Published, borrowed: number[]): void {
+                let rows: number[][] = []; out.data = rows; rows.push(borrowed);
+            }
+            function staysLocal(borrowed: number[]): () => number {
+                let local: number[][] = [borrowed]; return (): number => 0;
+            }
+            """;
+        var source=CompilerSourceApiTest.check(cases);
+        for(String name:List.of("nestedHeap","nestedClosure","lateCapture","lateStore","latePush","staysLocal")){
+            var root=CompilerSourceApiTest.binding(source,name);
+            var fn=(deal.ast.FunctionDeclaration)source.node(source.binding(root).declaration());
+            var parameter=fn.params().stream().filter(p->p.name().equals("borrowed")).findFirst().orElseThrow();
+            var borrowed=source.references().stream().filter(r->r.kind()==ReferenceKind.DECLARATION
+                &&source.node(r.occurrence())==parameter).findFirst().orElseThrow().target().orElseThrow();
+            var summary=EffectAnalysis.summarize(source,Set.of(root)).get(root);
+            CompilerSourceApiTest.require(summary.unknowns().isEmpty()&&summary.escapes().contains(
+                new AccessPath(new HeapRoot.Binding(borrowed),List.of()))!=name.equals("staysLocal"),
+                name+": borrowed escape via a heap slot or captured cell: "+summary);
+        }
+        program.append(cases);
+        main.append("""
+            { let row: number[] = [7]; console.log(String(nestedHeap(row)()) + ":" + String(nestedClosure(row)())); }
+            { let out: Published = {}; let row: number[] = [8]; lateCapture(out,row); console.log(String((out.get as () => number)())); }
+            { let out: Published = {}; let row: number[] = [9]; lateStore(out,row,true); console.log(String((out.data as number[][])[0][0])); }
+            { let out: Published = {}; let row: number[] = [10]; latePush(out,row); row[0]=11; console.log(String((out.data as number[][])[0][0])); }
+            """);
+        expected.append("7:7\n8\n9\n11\n");
+    }
     public static void main(String[] args) throws Exception {
         run();neverHostCompletion();invalidFactDependencies();analysisLimits();
         var program=new StringBuilder("class Box { n: number; }\n");
@@ -188,6 +231,7 @@ public final class EffectHeapLifecycleTest {
         closureEnvironments(program,main,expected);
         liveCallbackInputs(program,main,expected);
         computedKeyAliases(program,main,expected);
+        transitiveEscapes(program,main,expected);
         Path root=Files.createTempDirectory("effect-capture-traversal-");
         try { CompositionProductionTest.execute(program.append(main).append('}').toString(),expected.toString(),root,null,
             List.of(Backend.JS,Backend.LUAJIT,Backend.JVM,Backend.LLVM)); }

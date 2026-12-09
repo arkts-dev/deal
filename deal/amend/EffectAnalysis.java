@@ -49,18 +49,22 @@ public final class EffectAnalysis {
         final Map<AccessPath,LinkedHashSet<AccessPath>> heap=new LinkedHashMap<>();
         // Computed keys and repeated runtime allocations can share an abstract slot.
         void initialize(AccessPath slot,Set<AccessPath> values){heap.computeIfAbsent(slot,k->new LinkedHashSet<>()).addAll(values);}
+        final Set<AccessPath> escaped=new LinkedHashSet<>();
+        final Set<BindingRef> escapedCells=new LinkedHashSet<>();
         boolean reachable=true;
         State copy(){var s=new State();s.replace(this);return s;}
         void replace(State other){
             if(other==this)return;
-            reachable=other.reachable;variables.clear();heap.clear();
+            reachable=other.reachable;variables.clear();heap.clear();escaped.clear();escapedCells.clear();
             other.variables.forEach((k,v)->variables.put(k,new LinkedHashSet<>(v)));
             other.heap.forEach((k,v)->heap.put(k,new LinkedHashSet<>(v)));
+            escaped.addAll(other.escaped);escapedCells.addAll(other.escapedCells);
         }
         static State unreachable(){var state=new State();state.reachable=false;return state;}
         void join(State other){
             if(!other.reachable)return;
             if(!reachable){replace(other);return;}
+            escaped.addAll(other.escaped);escapedCells.addAll(other.escapedCells);
             var bindings=new LinkedHashSet<>(variables.keySet());bindings.addAll(other.variables.keySet());
             for(BindingRef key:bindings){
                 AccessPath original=new AccessPath(new HeapRoot.Binding(key),List.of());
@@ -76,8 +80,9 @@ public final class EffectAnalysis {
                 var joined=new LinkedHashSet<>(left);joined.addAll(right);heap.put(key,joined);
             }
         }
-        @Override public boolean equals(Object other){return other instanceof State s&&reachable==s.reachable&&variables.equals(s.variables)&&heap.equals(s.heap);}
-        @Override public int hashCode(){return Objects.hash(reachable,variables,heap);}
+        @Override public boolean equals(Object other){return other instanceof State s&&reachable==s.reachable&&variables.equals(s.variables)&&heap.equals(s.heap)
+            &&escaped.equals(s.escaped)&&escapedCells.equals(s.escapedCells);}
+        @Override public int hashCode(){return Objects.hash(reachable,variables,heap,escaped,escapedCells);}
     }
     /** Abrupt states never execute the remainder of their lexical block. Loops consume only their own exits. */
     private static final class Exits {
@@ -94,13 +99,22 @@ public final class EffectAnalysis {
         final Set<CallTarget> calls=new LinkedHashSet<>();
         final Set<Alias> aliases=new LinkedHashSet<>();final Set<Unknown> unknowns=new LinkedHashSet<>();
         final Map<NodeRef<?>,Set<AccessPath>> results=new LinkedHashMap<>();
-        final Map<BindingRef,Set<AccessPath>> captures=new LinkedHashMap<>();
+        final Map<BindingRef,Set<BindingRef>> captures=new LinkedHashMap<>();
         // A declaration can stand for several runtime cells. Once captured, retain
         // every environment represented by that binding, including later writes.
         final Map<BindingRef,Set<AccessPath>> capturedValues=new LinkedHashMap<>();
         void assign(State state,BindingRef binding,Set<AccessPath> values){
             state.variables.put(binding,new LinkedHashSet<>(values));
             if(capturedValues.containsKey(binding))capturedValues.get(binding).addAll(values);
+            if(state.escapedCells.contains(binding))escape(values,state);
+        }
+        void initialize(State state,AccessPath slot,Set<AccessPath> values){
+            state.initialize(slot,values);
+            escapeStore(state,slot,values);
+        }
+        void escapeStore(State state,AccessPath slot,Set<AccessPath> values){
+            if(!values.isEmpty()&&(slot.root() instanceof HeapRoot.Binding
+                ||state.escaped.stream().anyMatch(path->contains(path,slot))))escape(values,state);
         }
         final Deque<Handler> handlers=new ArrayDeque<>();
         final Set<HeapRoot> decoded=new LinkedHashSet<>();
@@ -136,9 +150,12 @@ public final class EffectAnalysis {
             }return out;
         }
         boolean overlaps(AccessPath left,AccessPath right){
-            if(!left.root().equals(right.root())||left.steps().size()!=right.steps().size())return false;
-            for(int i=0;i<left.steps().size();i++)if(!(left.steps().get(i) instanceof PathStep.Element)
-                &&!(right.steps().get(i) instanceof PathStep.Element)&&!left.steps().get(i).equals(right.steps().get(i)))return false;
+            return left.steps().size()==right.steps().size()&&contains(left,right);
+        }
+        boolean contains(AccessPath prefix,AccessPath slot){
+            if(!prefix.root().equals(slot.root())||prefix.steps().size()>slot.steps().size())return false;
+            for(int i=0;i<prefix.steps().size();i++)if(!(prefix.steps().get(i) instanceof PathStep.Element)
+                &&!(slot.steps().get(i) instanceof PathStep.Element)&&!prefix.steps().get(i).equals(slot.steps().get(i)))return false;
             return true;
         }
         void alias(Object at,AccessPath slot,Set<AccessPath> targets){if(!targets.isEmpty())aliases.add(new Alias(source.ref(at),slot,targets));}
@@ -151,12 +168,12 @@ public final class EffectAnalysis {
             if(invalid(declaration))unknown(declaration,UnknownKind.UNRESOLVED_TYPE);
             Block body=body(declaration);
             if(declaration instanceof FunctionDeclaration function && function.isExternal())body=null;
-            if(body==null){mayThrow(state,Set.of());unknown(declaration,UnknownKind.UNRESOLVED_CALL);arguments.forEach(this::escape);return Set.of();}
+            if(body==null){mayThrow(state,Set.of());unknown(declaration,UnknownKind.UNRESOLVED_CALL);arguments.forEach(a->escape(a,state));return Set.of();}
             if(active.contains(source.ref(declaration)) && readOnlyScalar(declaration)) {
                 // Whole-root reads cover every recursively reached descendant.
                 arguments.forEach(values->reads.addAll(reachable(values,state)));mayThrow(state,Set.of());return Set.of();
             }
-            if(context.size()>=CALL_LIMIT||!active.add(source.ref(declaration))){unknown(declaration,UnknownKind.ANALYSIS_LIMIT);arguments.forEach(this::escape);return Set.of();}
+            if(context.size()>=CALL_LIMIT||!active.add(source.ref(declaration))){unknown(declaration,UnknownKind.ANALYSIS_LIMIT);arguments.forEach(a->escape(a,state));return Set.of();}
             List<Parameter> params=parameters(declaration);
             for(int i=0;i<params.size();i++) {
                 BindingRef b=source.declarations.get(params.get(i));
@@ -180,7 +197,7 @@ public final class EffectAnalysis {
                     Set<AccessPath> value=n.initializer()==null?Set.of():expression(n.initializer(),state,context,active);BindingRef target=source.declarations.get(n);
                     if(target!=null){assign(state,target,value);alias(n,binding(target),value);}
                 }
-                case FunctionDeclaration n -> {BindingRef b=source.declarations.get(n);if(b!=null){state.variables.put(b,Set.of(binding(b)));capture(n,b,state);}}
+                case FunctionDeclaration n -> {BindingRef b=source.declarations.get(n);if(b!=null){assign(state,b,Set.of(binding(b)));capture(n,b,state);}}
                 case ClassDeclaration ignored -> { }
                 case ExpressionStatement n -> expression(n.expr(),state,context,active);
                 case ReturnStatement n -> {
@@ -214,7 +231,7 @@ public final class EffectAnalysis {
                     if(handler.state.reachable){
                         BindingRef b=source.declarations.get(n);
                         if(b!=null){
-                            handler.values.add(binding(b));handler.state.variables.put(b,handler.values);alias(n,binding(b),handler.values);
+                            handler.values.add(binding(b));assign(handler.state,b,handler.values);alias(n,binding(b),handler.values);
                         }
                         exits.join(statement(n.catchBlock(),handler.state,context,active,returned));state.join(handler.state);
                     }
@@ -297,14 +314,14 @@ public final class EffectAnalysis {
                     else for(AccessPath slot:slots) {
                         if(!state.heap.containsKey(slot))state.heap.put(slot,new LinkedHashSet<>(Set.of(slot)));
                         state.heap.get(slot).addAll(result);
-                        if(slot.root() instanceof HeapRoot.Binding)escape(result,state);
+                        escapeStore(state,slot,result);
                     }
                     for(AccessPath slot:slots)alias(n,slot,result);yield result;
                 }
                 case ArrayLiteralExpr n -> {
                     Set<AccessPath> roots=allocation(n,context),items=new LinkedHashSet<>();
                     for(ExpressionNode e:n.elements())items.addAll(expression(e,state,context,active));
-                    for(AccessPath slot:step(roots,new PathStep.Element(),n)){state.initialize(slot,items);alias(n,slot,items);}yield roots;
+                    for(AccessPath slot:step(roots,new PathStep.Element(),n)){initialize(state,slot,items);alias(n,slot,items);}yield roots;
                 }
                 case ObjectLiteralExpr n -> {
                     Set<AccessPath> roots=allocation(n,context);
@@ -312,7 +329,7 @@ public final class EffectAnalysis {
                         if(p.key()!=null)expression(p.key(),state,context,active);Set<AccessPath> v=expression(p.value(),state,context,active);
                         if(n.properties().size()>1&&n.properties().stream().anyMatch(property->property.staticName()==null))mayThrow(state,Set.of());
                         BindingRef field=source.target(p);PathStep key=field!=null?new PathStep.Field(field):p.staticName()!=null?new PathStep.Key(p.staticName()):new PathStep.Element();
-                        for(AccessPath slot:step(roots,key,p)){state.initialize(slot,v);alias(p,slot,v);}
+                        for(AccessPath slot:step(roots,key,p)){initialize(state,slot,v);alias(p,slot,v);}
                     }yield roots;
                 }
                 case FunctionExpr n -> {
@@ -462,11 +479,11 @@ public final class EffectAnalysis {
                 if(method.equals("push")&&!arguments.isEmpty())for(AccessPath slot:elements){
                     if(!state.heap.containsKey(slot))state.heap.put(slot,new LinkedHashSet<>(Set.of(slot)));
                     state.heap.get(slot).addAll(arguments.get(0));alias(call,slot,state.heap.get(slot));
-                    if(slot.root() instanceof HeapRoot.Binding)escape(arguments.get(0),state);
+                    escapeStore(state,slot,arguments.get(0));
                 }
                 if(method.equals("splice")) {
                     Set<AccessPath> fresh=allocation(call,context),items=dereference(elements,state);
-                    for(AccessPath slot:step(fresh,new PathStep.Element(),call)){state.initialize(slot,items);alias(call,slot,items);}
+                    for(AccessPath slot:step(fresh,new PathStep.Element(),call)){initialize(state,slot,items);alias(call,slot,items);}
                     return fresh;
                 }
                 return method.equals("pop")?dereference(elements,state):Set.of();
@@ -505,7 +522,7 @@ public final class EffectAnalysis {
                     if(method.equals("map")||id.equals("Array.from"))items=mapped;
                     else if(method.equals("filter"))items.addAll(dereference(elements,state));
                 }
-                for(AccessPath slot:step(fresh,new PathStep.Element(),call)){state.initialize(slot,items);alias(call,slot,items);}return fresh;
+                for(AccessPath slot:step(fresh,new PathStep.Element(),call)){initialize(state,slot,items);alias(call,slot,items);}return fresh;
             }
             if(array&&Set.of("forEach","some","every","find","findIndex").contains(method)&&!arguments.isEmpty()) {
                 callback(call,arguments.get(0),()->List.of(dereference(elements,state),Set.of(),receiver),state,context,active);
@@ -537,33 +554,38 @@ public final class EffectAnalysis {
         }
         void capture(Object node,BindingRef binding,State state){
             var locals=new HashSet<BindingRef>();SourceSyntax.walk(node,child->{BindingRef local=source.declarations.get(child);if(local!=null)locals.add(local);});
+            var cells=captures.computeIfAbsent(binding,k->new LinkedHashSet<>());
             var captured=new LinkedHashSet<AccessPath>();SourceSyntax.walk(node,child->{BindingRef target=source.target(child);
                 if(target!=null&&!locals.contains(target)){
-                    captured.add(binding(target));
+                    cells.add(target);captured.add(binding(target));
                     Set<AccessPath> values=state.variables.getOrDefault(target,Set.of(binding(target)));
                     capturedValues.computeIfAbsent(target,k->new LinkedHashSet<>()).addAll(values);
+                    if(state.escapedCells.contains(target))escape(values,state);
                     captured.addAll(capturedValues.get(target));
                 }});
-            captures.computeIfAbsent(binding,k->new LinkedHashSet<>()).addAll(captured);alias(node,binding(binding),captured);
+            AccessPath callable=binding(binding);
+            alias(node,callable,captured);
+            if(state.escaped.contains(callable))escape(Set.of(callable),state);
         }
-        void escapeCaptures(Set<AccessPath> paths){
-            for(AccessPath path:paths)if(path.root() instanceof HeapRoot.Binding b) {
-                Set<AccessPath> values=captures.getOrDefault(b.binding(),Set.of());
-                escapes.addAll(values);
-                for(AccessPath value:values)if(value.root() instanceof HeapRoot.Binding captured)
-                    escapes.addAll(capturedValues.getOrDefault(captured.binding(),Set.of()));
-            }
-        }
-        void escape(Set<AccessPath> paths){escapes.addAll(paths);escapeCaptures(paths);}
         void escape(Set<AccessPath> paths,State state){
-            var reachable=new LinkedHashSet<>(paths);boolean changed;
-            do{
-                changed=false;
-                for(var entry:state.heap.entrySet())if(reachable.stream().anyMatch(p->p.root().equals(entry.getKey().root())
-                    &&entry.getKey().steps().size()>=p.steps().size()&&entry.getKey().steps().subList(0,p.steps().size()).equals(p.steps())))
-                    changed|=reachable.addAll(entry.getValue());
-            }while(changed);
-            escape(reachable);
+            // Traverse closures and heap slots in one worklist: either can lead to the other.
+            var visited=new LinkedHashSet<>(paths);
+            var pending=new ArrayDeque<>(paths);
+            while(!pending.isEmpty()) {
+                AccessPath path=pending.removeFirst();
+                for(var entry:state.heap.entrySet())if(contains(path,entry.getKey()))
+                    for(AccessPath value:entry.getValue())if(visited.add(value))pending.addLast(value);
+                if(path.steps().isEmpty()&&path.root() instanceof HeapRoot.Binding b)
+                    for(BindingRef cell:captures.getOrDefault(b.binding(),Set.of())) {
+                        state.escapedCells.add(cell);
+                        AccessPath storage=binding(cell);
+                        if(visited.add(storage))pending.addLast(storage);
+                        for(AccessPath value:capturedValues.getOrDefault(cell,Set.of()))
+                            if(visited.add(value))pending.addLast(value);
+                    }
+            }
+            state.escaped.addAll(visited);
+            escapes.addAll(visited);
         }
         Set<AccessPath> callback(Object at,Set<AccessPath> paths,java.util.function.Supplier<List<Set<AccessPath>>> inputs,State state,List<NodeRef<CallExpr>> context,Set<NodeRef<?>> active){
             var out=new LinkedHashSet<AccessPath>();boolean complete=!paths.isEmpty();
@@ -582,7 +604,7 @@ public final class EffectAnalysis {
                     }
                 }complete=false;
             }
-            if(!complete){mayThrow(state,Set.of());unknown(at,UnknownKind.UNRESOLVED_CALL);inputs.get().forEach(a->escape(a,state));}return out;
+            if(!complete){mayThrow(state,Set.of());unknown(at,UnknownKind.UNRESOLVED_CALL);inputs.get().forEach(a->escape(a,state));escape(paths,state);}return out;
         }
     }
 }
