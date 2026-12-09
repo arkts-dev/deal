@@ -972,6 +972,25 @@ public final class CompilerSourceApiTest {
         var unclosed=SourceAnalysis.checkFragment(new FragmentInput("helpers.deal","/*",FragmentKind.DECLARATIONS,Optional.empty()),
             new FragmentContext(declarationContext,"main.deal",Map.of(),Map.of()));
         require(unclosed.root().isEmpty()&&!unclosed.snapshot().diagnostics().isEmpty(),"declarations may not consume context");
+        fragmentExtension();
+    }
+    private static void fragmentExtension(){
+        var context=new FragmentContext(check(""),"main.deal",Map.of(),Map.of());
+        var escaped=SourceAnalysis.checkFragment(new FragmentInput("hole.deal",
+            "1; } function injected(): number { return 2",FragmentKind.EXPRESSION,Optional.empty()),context);
+        require(escaped.root().isEmpty(),"escaped wrapper has no root");
+        var extended=SourceAnalysis.extend(escaped.snapshot(),Map.of("unrelated.deal","function clean(): void {}"));
+        for(var snapshot:List.of(escaped.snapshot(),extended)) {
+            var diagnostic=snapshot.diagnostics().stream().filter(d->d.code().toString().equals("E6005")).findFirst().orElseThrow();
+            require(diagnostic.file().equals("hole.deal")&&diagnostic.range().authoredRevision()!=null,"boundary error retains authored coordinates");
+            require(!snapshot.valid(snapshot.binding(binding(snapshot,"injected")).declaration()),"escaped wrapper cannot supply valid declarations");
+        }
+        require(extended.valid(extended.binding(binding(extended,"clean")).declaration()),"independent module remains valid");
+        var inferred=SourceAnalysis.checkFragment(new FragmentInput("hole.deal","[1]",FragmentKind.EXPRESSION,Optional.empty()),context);
+        var inferredExtended=SourceAnalysis.extend(inferred.snapshot(),Map.of("unrelated.deal",""));
+        require(inferredExtended.diagnostics().isEmpty()&&inferredExtended.valid(node(inferredExtended,ArrayLiteralExpr.class))
+            &&inferredExtended.modules().get("main.deal").checks().symbolTable().resolve("fragment")==null,
+            "extension retains fragment checking mode and hidden wrapper");
     }
     private static void unicodeOrigins(){
         var s=check("// 😀\\r\\nfunction f(value: number): string { let text: string = \"😀\"; return `${text}:${value}`; }".replace("\\r\\n","\r\n"));

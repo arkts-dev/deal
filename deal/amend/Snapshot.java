@@ -65,7 +65,7 @@ final class Snapshot implements SourceSnapshot {
         engine.sources.forEach((path,text)->fingerprint.append(path.length()).append(':').append(path)
             .append(text.length()).append(':').append(text));
         fingerprint.append(engine.external.fingerprint());
-        if(fragmentOrigins!=null)fingerprint.append(fragmentOrigins).append(';').append(engine.fragmentMode);
+        if(fragmentOrigins!=null)fingerprint.append(fragmentOrigins).append(';').append(engine.fragmentKind).append(';').append(engine.fragmentMode);
         revision=new Revision(SourceAnalysis.digest(fingerprint.toString()));
         diagnostics=engine.diagnostics.stream().map(this::diagnostic).toList();
         var reused=new HashSet<String>();
@@ -151,6 +151,7 @@ final class Snapshot implements SourceSnapshot {
             var checked=modules.get(ref.module()).checks();
             var parsed=engine.parsed.get(ref.module());
             if(checked.selections().invalid().contains(node)||engine.invalidShape.contains(node)
+                ||engine.invalidFragment&&ref.module().equals(fragmentOrigins.module())
                 ||!parsed.lex().diagnostics().isEmpty()||!parsed.parse().diagnostics().isEmpty()) invalid.add(ref);
             for(Object child:SourceSyntax.children(node))dependency(dependents,ref,ref(child));
             if(node instanceof ExpressionNode e)typeValidity(checked.typeMap().get(e),ref,nominal,dependents);

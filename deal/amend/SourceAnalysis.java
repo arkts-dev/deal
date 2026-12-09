@@ -40,7 +40,12 @@ public final class SourceAnalysis {
                     throw new IllegalArgumentException("Extension would redirect dependency: "+module+" -> "+spec);
             }
         });
+        engine.fragmentOrigins=base.engine.fragmentOrigins;
+        engine.fragmentKind=base.engine.fragmentKind;
+        engine.fragmentScopeStart=base.engine.fragmentScopeStart;
+        engine.fragmentMode=base.engine.fragmentMode;
         engine.checkAll();
+        if(engine.fragmentOrigins!=null)fragmentPayload(engine);
         return new Snapshot(engine,base);
     }
 
@@ -104,15 +109,25 @@ public final class SourceAnalysis {
         int end = start + input.text().length();
         Engine engine=new Engine(sources,base.engine.external,base.engine);
         engine.fragmentOrigins=new FragmentOrigins(module,input.sourceId(),start,end,input.text());
+        engine.fragmentKind=input.kind();
         if(input.kind()!=FragmentKind.DECLARATIONS) engine.fragmentScopeStart=start-head.length();
         if(input.kind()==FragmentKind.EXPRESSION) engine.fragmentMode=input.expected().isEmpty()
             ?NameResolver.FragmentMode.INFER_EXPRESSION:NameResolver.FragmentMode.CONTEXTUAL_EXPRESSION;
         engine.checkAll();
+        Object payload=fragmentPayload(engine);
+        Snapshot checked=new Snapshot(engine,base);
+        return new FragmentResult(checked,payload==null?Optional.empty():Optional.of(checked.ref(payload)));
+    }
+
+    private static Object fragmentPayload(Engine engine) {
+        var origins=engine.fragmentOrigins;
+        String module=origins.module(),text=engine.sources.get(module);
+        int start=origins.start(),end=origins.end();
         // A clean combined module does not prove that the payload occupied its
         // requested slot. Check the wrapper's exact producer-owned geometry.
         Object payload=null;
         var range=new SourcePrinter.Positions(text).range(module,start,end);
-        if(declarations) {
+        if(engine.fragmentKind==FragmentKind.DECLARATIONS) {
             var authored=new ArrayList<StatementNode>();
             boolean bounded=true;
             for(var statement:engine.modules.get(module).ast().statements()) {
@@ -126,8 +141,8 @@ public final class SourceAnalysis {
                 authored.add(statement);
             }
             // Require the same statement boundaries at payload EOF as in context.
-            var lexed=new deal.lexer.Lexer(input.text(),input.sourceId()).tokenize();
-            var parsed=new deal.parser.Parser(lexed.tokens(),input.sourceId()).parse();
+            var lexed=new deal.lexer.Lexer(origins.text(),origins.sourceId()).tokenize();
+            var parsed=new deal.parser.Parser(lexed.tokens(),origins.sourceId()).parse();
             var standalone=parsed.program().statements();
             bounded&=lexed.diagnostics().isEmpty()&&parsed.diagnostics().isEmpty()&&standalone.size()==authored.size();
             for(int i=0;bounded&&i<authored.size();i++) {
@@ -148,7 +163,7 @@ public final class SourceAnalysis {
         } else {
             FunctionDeclaration wrapper=engine.fragmentScope;
             if(wrapper!=null&&wrapper.body()!=null&&wrapper.span().endScalarOffset()==text.length()) {
-                payload=switch(input.kind()) {
+                payload=switch(engine.fragmentKind) {
                     case STATEMENTS -> wrapper.body();
                     case TYPE -> wrapper.body().span().startScalarOffset()>=end?wrapper.returnType():null;
                     case EXPRESSION -> wrapper.body().statements().size()==1
@@ -158,11 +173,13 @@ public final class SourceAnalysis {
                 };
             }
         }
-        if(payload==null)engine.diagnostics.add(CompilerDiagnostic.error(DiagnosticCode.E6005,
-            "Fragment must occupy exactly the requested syntax slot",range));
-        Snapshot checked=new Snapshot(engine,base);
-        Optional<NodeRef<?>> root=payload==null?Optional.empty():Optional.of(checked.ref(payload));
-        return new FragmentResult(checked, root);
+        if(payload==null){
+            engine.diagnostics.add(CompilerDiagnostic.error(DiagnosticCode.E6005,
+                "Fragment must occupy exactly the requested syntax slot",range));
+            // An escaped wrapper can insert or reshape declarations anywhere in this module.
+            engine.invalidFragment=true;
+        }
+        return payload;
     }
 
     static String typeText(Type type, Snapshot source, String module) {
@@ -228,6 +245,8 @@ public final class SourceAnalysis {
         final Map<String,Set<String>> dependencies = new TreeMap<>();
         final java.util.function.Function<String,CanonicalModuleIdentity> identities;
         FragmentOrigins fragmentOrigins;
+        FragmentKind fragmentKind;
+        boolean invalidFragment;
         int fragmentScopeStart=-1;
         FunctionDeclaration fragmentScope;
         ProgramNode declarationFragment;
