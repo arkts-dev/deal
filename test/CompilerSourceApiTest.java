@@ -27,6 +27,7 @@ public final class CompilerSourceApiTest {
         System.out.println("CompilerSourceApiTest: "+checks+" checks passed");
     }
     private static void suppliedDirectoryImports(){
+        relativeSuppliedImports();
         for(String suffix:List.of("/index.deal","/index.d.deal")) {
             var sources=new LinkedHashMap<String,String>();
             sources.put("src/main.deal","import * as p from \"./provider\"; class State { value: p.Value; } function get(s: State): number { return s.value.n; }");
@@ -38,6 +39,22 @@ public final class CompilerSourceApiTest {
             sources.put("src/provider.deal","export class Value { n: string; }");
             require(SourceAnalysis.check(sources,NONE).diagnostics().stream().anyMatch(d->d.severity().equals("error")),"file candidate precedes directory candidate");
         }
+    }
+    private static void relativeSuppliedImports(){
+        for(String spec:List.of("./provider","../provider")) {
+            String importer=spec.startsWith("../")?"src/sub/main.deal":"src/main.deal";
+            var snapshot=check(Map.of(importer,"import * as p from \""+spec+"\"; function probe(): number { return p.value(); }",
+                spec,"export function value(): number { return 9; }",
+                "src/provider.deal","export function value(): number { return 1; }"));
+            var call=node(snapshot,CallExpr.class);
+            require(snapshot.resolvedCall(call).candidates().stream().map(BindingRef::module).toList().equals(List.of("src/provider.deal")),
+                "importer-relative candidate precedes a raw supplied key: "+spec);
+        }
+        var bare=check(Map.of("src/main.deal","import * as p from \"provider\"; function probe(): number { return p.value(); }",
+            "provider","export function value(): number { return 9; }",
+            "src/provider.deal","export function value(): number { return 1; }"));
+        require(bare.resolvedCall(node(bare,CallExpr.class)).candidates().stream().map(BindingRef::module).toList().equals(List.of("provider")),
+            "bare specifiers still honor an exact supplied key");
     }
     private static void cStyleLoops(){
         for(String header:List.of("let i = 0; i < 2; i++", "; ;", "i = 0; i < 2; i++")){

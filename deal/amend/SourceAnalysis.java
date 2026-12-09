@@ -340,9 +340,14 @@ public final class SourceAnalysis {
             } finally { active.remove(module); }
         }
         String target(String spec, String importer) {
-            if (sources.containsKey(spec)) return spec;
+            boolean relative=spec.startsWith("./")||spec.startsWith("../");
+            if (!relative && sources.containsKey(spec)) return spec;
             String resolved = Path.of(importer).resolveSibling(spec).normalize().toString().replace('\\','/');
-            for (String candidate : List.of(resolved,resolved+".deal",resolved+"/index.deal",resolved+".d.deal",resolved+"/index.d.deal",spec+".deal",spec+"/index.deal",spec+".d.deal",spec+"/index.d.deal"))
+            String target=suppliedCandidate(resolved);
+            return target!=null?target:suppliedCandidate(spec);
+        }
+        private String suppliedCandidate(String base) {
+            for (String candidate : List.of(base,base+".deal",base+"/index.deal",base+".d.deal",base+"/index.d.deal"))
                 if (sources.containsKey(candidate)) return candidate;
             return null;
         }
