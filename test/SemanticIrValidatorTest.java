@@ -1676,7 +1676,13 @@ public class SemanticIrValidatorTest {
     private static void testCompleteTransport(LoweredModuleUnit unit) {
         RawUnit outside = RawUnit.fromTyped(unit);
         try (var scope = RawUnit.retainConversions()) {
+            var payload = unit.ops().getFirst().payload();
+            var projection = ContractSnapshotCanonicalizer.payloadJson(payload);
             RawUnit retained = RawUnit.fromTyped(unit);
+            var rawOp = retained.ops().getFirst();
+            check(rawOp.payload() == projection, "raw op reuses producer payload projection");
+            check(ContractSnapshotCanonicalizer.payloadValue(rawOp.snapshot(), "payload") == projection,
+                "raw contract shares the same immutable payload projection");
             check(retained == RawUnit.fromTyped(unit), "one projection per typed identity in scope");
             try (var nested = RawUnit.retainConversions()) {
                 check(retained != RawUnit.fromTyped(unit), "nested scope has its own projections");

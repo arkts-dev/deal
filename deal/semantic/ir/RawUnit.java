@@ -162,6 +162,7 @@ public record RawUnit(
         private final ConversionScope previous;
         private final java.util.IdentityHashMap<LoweredModuleUnit, RawUnit> units = new java.util.IdentityHashMap<>();
         private final java.util.IdentityHashMap<SemanticOp, RawOp> projections = new java.util.IdentityHashMap<>();
+        private final java.util.IdentityHashMap<KindPayload, CanonicalJson.Value> payloads = new java.util.IdentityHashMap<>();
         private final java.util.IdentityHashMap<RawOp, Boolean> projected = new java.util.IdentityHashMap<>();
         private final java.util.IdentityHashMap<RawOp, SemanticOp> materializations = new java.util.IdentityHashMap<>();
         private final java.util.IdentityHashMap<RawOp, CanonicalJson.Value> json = new java.util.IdentityHashMap<>();
@@ -172,7 +173,7 @@ public record RawUnit(
             CONVERSIONS.set(this);
         }
         @Override public void close() {
-            units.clear(); projections.clear(); projected.clear(); materializations.clear(); json.clear(); companions.clear();
+            units.clear(); projections.clear(); payloads.clear(); projected.clear(); materializations.clear(); json.clear(); companions.clear();
             serialization.close();
             if (previous == null) CONVERSIONS.remove();
             else CONVERSIONS.set(previous);
@@ -194,6 +195,11 @@ public record RawUnit(
         if (cache.size() >= limit) cache.clear();
         cache.put(key, value);
         return value;
+    }
+
+    static CanonicalJson.Value payloadJson(KindPayload payload, java.util.function.Function<KindPayload, CanonicalJson.Value> convert) {
+        var scope = CONVERSIONS.get();
+        return scope == null ? convert.apply(payload) : reuse(scope.payloads, payload, convert, 8192);
     }
 
     static SemanticOp materializeOperation(RawOp op, java.util.function.Function<RawOp, SemanticOp> convert) {

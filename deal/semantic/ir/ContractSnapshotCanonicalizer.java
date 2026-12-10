@@ -662,6 +662,10 @@ public final class ContractSnapshotCanonicalizer {
      */
     public static CanonicalJson.Value payloadJson(KindPayload payload) {
         Objects.requireNonNull(payload, "payload must not be null");
+        return RawUnit.payloadJson(payload, ContractSnapshotCanonicalizer::projectPayload);
+    }
+
+    private static CanonicalJson.Value projectPayload(KindPayload payload) {
         return switch (payload) {
             case KindPayload.ConstPayload p -> CanonicalJson.obj(
                 CanonicalJson.e("value", scalarJson(p.value())));
