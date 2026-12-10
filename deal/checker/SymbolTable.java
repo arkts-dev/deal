@@ -27,7 +27,7 @@ public final class SymbolTable {
 
     /** Detached read-only scope graph for published frontend snapshots. */
     public static SymbolTable immutableCopy(SymbolTable source, Map<SymbolTable,SymbolTable> copies) {
-        if (source == null) return null;
+        if (source == null || source.frozen) return source;
         SymbolTable existing = copies.get(source);
         if (existing != null) return existing;
         SymbolTable copy = new SymbolTable(immutableCopy(source.parent, copies));
@@ -36,6 +36,8 @@ public final class SymbolTable {
         copy.frozen = true;
         return copy;
     }
+
+    boolean frozenModuleScope() { return frozen && parent == null; }
 
     private void requireMutable() {
         if (frozen) throw new UnsupportedOperationException("Immutable source scope");

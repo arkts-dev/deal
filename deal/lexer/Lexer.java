@@ -102,6 +102,12 @@ public final class Lexer {
         this.pos = 0;
     }
 
+    /** Lexes an appended suffix from a previously verified token boundary. */
+    public Lexer(String source, String file, ScalarSourceCursor.Mark boundary) {
+        this(source, file);
+        resetCursor(boundary);
+    }
+
     // =========================================================================
     // Public API
     // =========================================================================

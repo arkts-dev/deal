@@ -23,7 +23,7 @@ public final class CompilerSourceApiTest {
     @SuppressWarnings("unchecked") static <N>NodeRef<N> node(SourceSnapshot s,Class<N> cls){return (NodeRef<N>)s.nodes().keySet().stream().filter(r->cls.isInstance(s.node(r))).findFirst().orElseThrow();}
     static void accepted(TransformResult r){require(r.accepted(),r.diagnostics());}
     public static void main(String[] args) throws Exception {
-        EffectStateMapTest.run();suppliedDirectoryImports();basic();revisionEncoding();rename();fragments();assembly();printer();modules();importedNominals();selectedOperations();geometry();closureReuse();closureScaling();productionFrontendParity();invalidClosures();effects();heapLifecycles();clockEffects();scalarHostEffects();boundaryEffects();splicing();callbacks();rebindings();visibility();replacementForms();dependencySnapshots();unicodeOrigins();qualifiersAndEffects();adversarialEdits();effectOperations();uninitializedEffects();parenthesizedPrinter();cStyleLoops();printerCorpus();runtime();
+        EffectStateMapTest.run();suppliedDirectoryImports();basic();revisionEncoding();rename();fragments();preparedFragments();assembly();printer();modules();importedNominals();selectedOperations();geometry();closureReuse();closureScaling();productionFrontendParity();invalidClosures();effects();heapLifecycles();clockEffects();scalarHostEffects();boundaryEffects();splicing();callbacks();rebindings();visibility();replacementForms();dependencySnapshots();unicodeOrigins();qualifiersAndEffects();adversarialEdits();effectOperations();uninitializedEffects();parenthesizedPrinter();cStyleLoops();printerCorpus();runtime();
         System.out.println("CompilerSourceApiTest: "+checks+" checks passed");
     }
     private static void revisionEncoding() throws Exception {
@@ -122,6 +122,50 @@ public final class CompilerSourceApiTest {
         var changed=SourceTransform.apply(literal,List.of(new SourceEdit.Rename(binding(literal,"field"),"other")));accepted(changed);
         require(changed.snapshot().modules().get("main.deal").source().contains("other: \"field\""),"contextual keys, not string values");
     }
+    private static void preparedFragments() {
+        var base=check(Map.of("a.deal","export class Item { n: number; }",
+            "main.deal","import * as A from './a';\r\nclass State { rows: readonly A.Item[]; } // 😀"));
+        var prepared=SourceAnalysis.prepareFragments(base,"main.deal");
+        Type state=base.binding(binding(base,"State")).type();
+        var variables=Map.of("state",state);
+        var context=new FragmentContext(base,"main.deal",variables,Map.of());
+        var inputs=List.of(
+            new FragmentInput("expr.deal","(state.rows[0].n)",FragmentKind.EXPRESSION,Optional.empty()),
+            new FragmentInput("expr.deal","{rows: [{n: 1}]}",FragmentKind.EXPRESSION,Optional.of(state)),
+            new FragmentInput("type.deal","readonly A.Item[]",FragmentKind.TYPE,Optional.empty()),
+            new FragmentInput("body.deal","let row: A.Item = state.rows[0]; return row.n;",FragmentKind.STATEMENTS,Optional.of(Type.Number.INSTANCE)),
+            new FragmentInput("bad.deal","state.missing",FragmentKind.EXPRESSION,Optional.empty()),
+            new FragmentInput("bad.deal","1; } function another(): void {",FragmentKind.EXPRESSION,Optional.empty()),
+            new FragmentInput("bad.deal","row",FragmentKind.EXPRESSION,Optional.empty()));
+        for(var input:inputs) {
+            var actual=prepared.check(input,variables,false);
+            var legacy=SourceAnalysis.checkFragment(input,context);
+            require(actual.snapshot().revision().equals(legacy.snapshot().revision()),input);
+            require(actual.snapshot().diagnostics().equals(legacy.snapshot().diagnostics()),input);
+            require(actual.root().equals(legacy.root()),input);
+            require(actual.snapshot().references().equals(legacy.snapshot().references()),input);
+            require(actual.snapshot().nodes().equals(legacy.snapshot().nodes()),input);
+            if(actual.snapshot().diagnostics().isEmpty()) {
+                var unit=actual.snapshot().modules().get("main.deal");
+                require(unit.ast().statements().get(1)==base.modules().get("main.deal").ast().statements().get(1),
+                    "prepared probes must not reparse or recheck declarations: "+input);
+                require(unit.checks().symbolTable()==base.modules().get("main.deal").checks().symbolTable(),input);
+                var expected=legacy.snapshot().modules().get("main.deal").checks();
+                require(unit.checks().typeMap().equals(expected.typeMap()),input);
+                require(new HashMap<>(unit.checks().selections().annotations()).equals(new HashMap<>(expected.selections().annotations())),input);
+            }
+        }
+        var changed=check(Map.of("a.deal","export class Item { n: string; }", "main.deal",base.modules().get("main.deal").source()));
+        require(changed.diagnostics().isEmpty(),changed.diagnostics());
+        var oldResult=prepared.check(inputs.getFirst(),variables,false);
+        var newResult=SourceAnalysis.prepareFragments(changed,"main.deal").check(inputs.getFirst(),variables,false);
+        var expr=(ExpressionNode)oldResult.snapshot().node(oldResult.root().orElseThrow());
+        var newExpr=(ExpressionNode)newResult.snapshot().node(newResult.root().orElseThrow());
+        require(oldResult.snapshot().modules().get("main.deal").checks().typeMap().get(expr)==Type.Number.INSTANCE
+            &&newResult.snapshot().modules().get("main.deal").checks().typeMap().get(newExpr)==Type.String.INSTANCE,
+            "prepared probe remains bound to its checked dependency revision");
+    }
+
     private static void fragments(){
         var empty=check("");
         var emptyContext=new FragmentContext(empty,"main.deal",Map.of(),Map.of());

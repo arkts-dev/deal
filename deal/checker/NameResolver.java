@@ -114,11 +114,17 @@ public final class NameResolver {
     public NameResolver(String modulePath, ModuleResolver moduleResolver,
                  Set<String> modulesInProgress,
                  Function<String, CanonicalModuleIdentity> moduleClassification) {
+        this(modulePath, moduleResolver, modulesInProgress, moduleClassification, new SymbolTable());
+    }
+
+    private NameResolver(String modulePath, ModuleResolver moduleResolver,
+                 Set<String> modulesInProgress,
+                 Function<String, CanonicalModuleIdentity> moduleClassification, SymbolTable root) {
         this.modulePath = modulePath;
         this.moduleResolver = moduleResolver;
         this.moduleClassification = Objects.requireNonNull(
             moduleClassification, "moduleClassification must not be null");
-        this.root = new SymbolTable();
+        this.root = root;
         this.currentScope = root;
         this.modulesInProgress = modulesInProgress;
     }
@@ -211,6 +217,22 @@ public final class NameResolver {
         hoistFunctionDeclarations(program);
         walkStatements(program.statements());
         return root;
+    }
+
+    /** Resolve only the synthetic function against a previously checked module scope. */
+    public static NameResolver resolveFragment(String module, ModuleResolver resolver,
+            Function<String,CanonicalModuleIdentity> identities, CheckResult base,
+            FunctionDeclaration wrapper, FragmentMode mode) {
+        if (!base.symbolTable().frozenModuleScope()) throw new IllegalArgumentException("Expected frozen module scope");
+        var names = new NameResolver(module, resolver, new HashSet<>(), identities, base.symbolTable());
+        names.fragmentScope = wrapper;
+        names.fragmentMode = mode;
+        base.selections().declarations().forEach((node,symbol) -> {
+            if (node instanceof ClassDeclaration cls && symbol instanceof Symbol.ClassSymbol cs)
+                names.classDeclarationNodes.put(cs, cls);
+        });
+        names.walkStatement(wrapper);
+        return names;
     }
 
     /**

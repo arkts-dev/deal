@@ -57,6 +57,36 @@ public final class SourceAnalysis {
     }
 
     public static FragmentResult checkFragment(FragmentInput input, FragmentContext context) {
+        return checkFragment(input,context,null);
+    }
+
+    /** Reusable checked declaration environment for independent fragment probes. */
+    public static PreparedFragments prepareFragments(SourceSnapshot source, String module) {
+        return new PreparedFragments(checkedSnapshot(source),module);
+    }
+
+    public static final class PreparedFragments {
+        private final Snapshot base;
+        private final String module;
+        private final deal.source.ScalarSourceCursor.Mark boundary;
+        private PreparedFragments(Snapshot base,String module) {
+            this.base=base;this.module=module;
+            var unit=Objects.requireNonNull(base.modules.get(module),"Unknown context module");
+            // An appended wrapper cannot change checked importers or executable declarations.
+            boolean reusable=base.diagnostics.isEmpty() && base.fragmentOrigins==null && !module.endsWith(".d.deal")
+                && unit.ast().statements().stream().allMatch(s->s instanceof ImportDeclaration || s instanceof ClassDeclaration
+                    || s instanceof ExportDeclaration e && e.declaration() instanceof ClassDeclaration)
+                && base.engine.dependencies.values().stream().noneMatch(d->d.contains(module));
+            var eof=base.engine.parsed.get(module).lex().tokens().getLast();
+            int offset=eof.startScalarOffset();
+            boundary=reusable?new deal.source.ScalarSourceCursor.Mark(eof.line(),eof.column(),offset,offset):null;
+        }
+        public FragmentResult check(FragmentInput input,Map<String,Type> variables,boolean async) {
+            return checkFragment(input,new FragmentContext(base,module,variables,Map.of(),async),this);
+        }
+    }
+
+    private static FragmentResult checkFragment(FragmentInput input, FragmentContext context, PreparedFragments prepared) {
         var base = checkedSnapshot(context.declarations());
         if (!base.modules.containsKey(context.module())) throw new IllegalArgumentException("Unknown context module");
         String module = context.module();
@@ -104,20 +134,76 @@ public final class SourceAnalysis {
         }
         String before=prefix+original.substring(0,split)+"\n"+head;
         String text=before+input.text()+tail+(declarations?"\n"+original.substring(split):"");
-        var sources = base.sources();
-        sources.put(module, text);
         int start = before.length();
         int end = start + input.text().length();
-        Engine engine=new Engine(sources,base.engine.external,base.engine);
+        Engine engine=null;
+        var mode=input.kind()!=FragmentKind.EXPRESSION?NameResolver.FragmentMode.BODY:input.expected().isEmpty()
+            ?NameResolver.FragmentMode.INFER_EXPRESSION:NameResolver.FragmentMode.CONTEXTUAL_EXPRESSION;
+        if(prepared!=null && prepared.boundary!=null && !declarations) {
+            engine=preparedEngine(prepared,text,start-head.length(),mode);
+        }
+        boolean reused=engine!=null;
+        if(!reused) {
+            var sources=base.sources();
+            sources.put(module,text);
+            engine=new Engine(sources,base.engine.external,base.engine);
+        }
         engine.fragmentOrigins=new FragmentOrigins(module,input.sourceId(),start,end,input.text());
         engine.fragmentKind=input.kind();
         if(input.kind()!=FragmentKind.DECLARATIONS) engine.fragmentScopeStart=start-head.length();
-        if(input.kind()==FragmentKind.EXPRESSION) engine.fragmentMode=input.expected().isEmpty()
-            ?NameResolver.FragmentMode.INFER_EXPRESSION:NameResolver.FragmentMode.CONTEXTUAL_EXPRESSION;
-        engine.checkAll();
+        engine.fragmentMode=mode;
+        if(!reused)engine.checkAll();
         Object payload=fragmentPayload(engine);
+        if(reused && payload==null)return checkFragment(input,context,null);
         Snapshot checked=new Snapshot(engine,base,payload);
         return new FragmentResult(checked,Optional.ofNullable(checked.fragmentRoot));
+    }
+
+    private static Engine preparedEngine(PreparedFragments prepared,String text,int scopeStart,NameResolver.FragmentMode mode) {
+        var base=prepared.base;
+        String module=prepared.module;
+        var old=base.engine.parsed.get(module);
+        var lex=new deal.lexer.Lexer(text,module,prepared.boundary).tokenize();
+        if(!lex.diagnostics().isEmpty())return null;
+        var suffix=new deal.parser.Parser(lex.tokens(),module).parse();
+        if(!suffix.diagnostics().isEmpty() || suffix.program().statements().size()!=1
+                || !(suffix.program().statements().getFirst() instanceof FunctionDeclaration wrapper)
+                || wrapper.span().startScalarOffset()!=scopeStart || wrapper.span().endScalarOffset()!=text.length()
+                || wrapper.isExternal())return null;
+        if(!deal.module.ModuleShapeValidator.validate(suffix.program(),module,false).isEmpty())return null;
+        var engine=new Engine(base.engine,module,text);
+        var unit=base.modules.get(module);
+        var names=NameResolver.resolveFragment(module,engine,engine.identities,unit.checks(),wrapper,mode);
+        var checks=TypeChecker.check(module,unit.checks().symbolTable(),names,suffix.program());
+        if(!names.diagnostics().isEmpty()||!checks.diagnostics().isEmpty())return null;
+        engine.active.remove(module);
+        var statements=new ArrayList<>(unit.ast().statements());statements.add(wrapper);
+        var first=statements.getFirst().span();var last=wrapper.span();
+        var ast=new ProgramNode(new Span(module,first.startLine(),first.startColumn(),last.endLine(),last.endColumn(),
+            first.startScalarOffset(),last.endScalarOffset()),statements);
+        var envelopes=new IdentityHashMap<>(old.parse().expressionEnvelopes());envelopes.putAll(suffix.expressionEnvelopes());
+        var tokens=new ArrayList<>(old.lex().tokens());tokens.removeLast();tokens.addAll(lex.tokens());
+        engine.parsed.put(module,new deal.module.FrontendPreparation.Parsed(new deal.lexer.LexResult(List.copyOf(tokens),List.of()),
+            new deal.parser.ParseResult(ast,List.of(),envelopes),List.of(),Set.of()));
+        engine.modules.put(module,new SourceModule(text,ast,mergeChecks(unit.checks(),checks)));
+        engine.fragmentScope=wrapper;
+        return engine;
+    }
+
+    private static <K,V> Map<K,V> merged(Map<K,V> base,Map<K,V> delta) {
+        var result=new IdentityHashMap<K,V>(base);result.putAll(delta);return result;
+    }
+    private static CheckResult mergeChecks(CheckResult base,CheckResult delta) {
+        var a=base.selections();var b=delta.selections();
+        var narrowed=new HashSet<>(base.narrowedReads());narrowed.addAll(delta.narrowedReads());
+        var invalid=Collections.newSetFromMap(new IdentityHashMap<Object,Boolean>());invalid.addAll(a.invalid());invalid.addAll(b.invalid());
+        return new CheckResult(merged(base.typeMap(),delta.typeMap()),base.symbolTable(),merged(base.scopeMap(),delta.scopeMap()),List.of(),
+            merged(base.classScopes(),delta.classScopes()),merged(base.constructedClassDecls(),delta.constructedClassDecls()),
+            merged(base.exactClassDeclarations(),delta.exactClassDeclarations()),narrowed,merged(base.instanceofTargets(),delta.instanceofTargets()),
+            merged(base.assignmentReads(),delta.assignmentReads()),merged(base.declaredReadTypes(),delta.declaredReadTypes()),
+            merged(base.resolvedBindings(),delta.resolvedBindings()),new CheckedSelections(merged(a.intrinsics(),b.intrinsics()),merged(a.members(),b.members()),
+                merged(a.types(),b.types()),merged(a.namespaces(),b.namespaces()),merged(a.annotations(),b.annotations()),merged(a.callees(),b.callees()),
+                merged(a.declarations(),b.declarations()),invalid));
     }
 
     private static Object fragmentPayload(Engine engine) {
@@ -127,7 +213,6 @@ public final class SourceAnalysis {
         // A clean combined module does not prove that the payload occupied its
         // requested slot. Check the wrapper's exact producer-owned geometry.
         Object payload=null;
-        var range=new SourcePrinter.Positions(text).range(module,start,end);
         if(engine.fragmentKind==FragmentKind.DECLARATIONS) {
             var authored=new ArrayList<StatementNode>();
             boolean bounded=true;
@@ -154,6 +239,7 @@ public final class SourceAnalysis {
             if(bounded) {
                 var first=authored.isEmpty()?null:authored.getFirst().span();
                 var last=authored.isEmpty()?null:authored.getLast().span();
+                var range=first==null?SourcePrinter.range(module,text,start,start):null;
                 var span=first==null?new Span(module,range.startLine(),range.startColumn(),
                     range.startLine(),range.startColumn(),start,start):new Span(module,
                     first.startLine(),first.startColumn(),last.endLine(),last.endColumn(),
@@ -176,7 +262,7 @@ public final class SourceAnalysis {
         }
         if(payload==null){
             engine.diagnostics.add(CompilerDiagnostic.error(DiagnosticCode.E6005,
-                "Fragment must occupy exactly the requested syntax slot",range));
+                "Fragment must occupy exactly the requested syntax slot",SourcePrinter.range(module,text,start,end)));
             // An escaped wrapper can insert or reshape declarations anywhere in this module.
             engine.invalidFragment=true;
         }
@@ -292,6 +378,14 @@ public final class SourceAnalysis {
         ProgramNode declarationFragment;
         NameResolver.FragmentMode fragmentMode=NameResolver.FragmentMode.BODY;
         Engine(Map<String,String> sources, ModuleResolver external) { this(sources,external,null); }
+        Engine(Engine base,String module,String text) {
+            sources.putAll(base.sources);sources.put(module,text);
+            modules.putAll(base.modules);
+            // Mirror the legacy resolver while this module is still being checked.
+            modules.remove(module);active.add(module);
+            parsed.putAll(base.parsed);dependencies.putAll(base.dependencies);
+            external=base.external.copy();identities=base.identities;
+        }
         Engine(Map<String,String> sources, ModuleResolver external, Engine previous) {
             if(!(external instanceof FrozenResolver))
                 external.diagnosticSources().forEach((k,v)->this.sources.put(Objects.requireNonNull(k),Objects.requireNonNull(v)));

@@ -21,6 +21,9 @@ static String render(TypeNode node, CanonicalTypeText.Context context);
 static SourceSnapshot check(Map<String,String> sources, ModuleResolver resolver);
 static SourceSnapshot extend(SourceSnapshot base, Map<String,String> additions);
 static FragmentResult checkFragment(FragmentInput input, FragmentContext context);
+static PreparedFragments prepareFragments(SourceSnapshot source, String module);
+// PreparedFragments: equivalent independent checks against the same frozen revision.
+FragmentResult check(FragmentInput input, Map<String,Type> variables, boolean async);
 enum FragmentKind { EXPRESSION, STATEMENTS, DECLARATIONS, TYPE }
 record FragmentInput(String sourceId, String text, FragmentKind kind,
                      Optional<Type> expected) {}
