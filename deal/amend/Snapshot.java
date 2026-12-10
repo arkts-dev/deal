@@ -69,12 +69,13 @@ final class Snapshot implements SourceSnapshot {
             moduleCopies.put(path,new SourceModule(m.source(),m.ast(),copy));
         });
         modules=Collections.unmodifiableMap(moduleCopies);
-        var fingerprint=new StringBuilder("source-api-v1;frontend-v1.6;");
-        engine.sources.forEach((path,text)->fingerprint.append(path.length()).append(':').append(path)
-            .append(text.length()).append(':').append(text));
+        var fingerprint=new SourceAnalysis.RevisionDigest().append("source-api-v1;frontend-v1.6;");
+        engine.sources.forEach((path,text)->fingerprint.append(Integer.toString(path.length())).append(':').append(path)
+            .append(Integer.toString(text.length())).append(':').append(text));
         fingerprint.append(engine.external.fingerprint());
-        if(fragmentOrigins!=null)fingerprint.append(fragmentOrigins).append(';').append(engine.fragmentKind).append(';').append(engine.fragmentMode);
-        revision=new Revision(SourceAnalysis.digest(fingerprint.toString()));
+        if(fragmentOrigins!=null)fingerprint.append(fragmentOrigins.toString()).append(';')
+            .append(String.valueOf(engine.fragmentKind)).append(';').append(String.valueOf(engine.fragmentMode));
+        revision=new Revision(fingerprint.finish());
         diagnostics=engine.diagnostics.stream().map(this::diagnostic).toList();
         engine.external.sealed=true;
         indexBase=previous!=null&&previous.indexed?previous:null;

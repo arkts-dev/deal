@@ -23,8 +23,24 @@ public final class CompilerSourceApiTest {
     @SuppressWarnings("unchecked") static <N>NodeRef<N> node(SourceSnapshot s,Class<N> cls){return (NodeRef<N>)s.nodes().keySet().stream().filter(r->cls.isInstance(s.node(r))).findFirst().orElseThrow();}
     static void accepted(TransformResult r){require(r.accepted(),r.diagnostics());}
     public static void main(String[] args) throws Exception {
-        EffectStateMapTest.run();suppliedDirectoryImports();basic();rename();fragments();assembly();printer();modules();importedNominals();selectedOperations();geometry();closureReuse();closureScaling();productionFrontendParity();invalidClosures();effects();heapLifecycles();clockEffects();scalarHostEffects();boundaryEffects();splicing();callbacks();rebindings();visibility();replacementForms();dependencySnapshots();unicodeOrigins();qualifiersAndEffects();adversarialEdits();effectOperations();uninitializedEffects();parenthesizedPrinter();cStyleLoops();printerCorpus();runtime();
+        EffectStateMapTest.run();suppliedDirectoryImports();basic();revisionEncoding();rename();fragments();assembly();printer();modules();importedNominals();selectedOperations();geometry();closureReuse();closureScaling();productionFrontendParity();invalidClosures();effects();heapLifecycles();clockEffects();scalarHostEffects();boundaryEffects();splicing();callbacks();rebindings();visibility();replacementForms();dependencySnapshots();unicodeOrigins();qualifiersAndEffects();adversarialEdits();effectOperations();uninitializedEffects();parenthesizedPrinter();cStyleLoops();printerCorpus();runtime();
         System.out.println("CompilerSourceApiTest: "+checks+" checks passed");
+    }
+    private static void revisionEncoding() throws Exception {
+        var sources=Map.of("z.deal","//"+"a".repeat(16_384)+"\uD800\n",
+            "a.deal","// 😀 \uDC00\n");
+        var snapshot=check(sources);
+        var oldStream=new StringBuilder("source-api-v1;frontend-v1.6;");
+        new TreeMap<>(sources).forEach((path,text)->oldStream.append(path.length()).append(':').append(path)
+            .append(text.length()).append(':').append(text));
+        oldStream.append("{}[]"); // No external facts or missing imports.
+        var sha=java.security.MessageDigest.getInstance("SHA-256");
+        for(int i=0;i<oldStream.length();i++) {
+            char unit=oldStream.charAt(i);
+            sha.update((byte)(unit>>>8));sha.update((byte)unit);
+        }
+        require(snapshot.revision().digest().equals(HexFormat.of().formatHex(sha.digest())),
+            "batched hashing preserves ordered UTF-16 revision framing, including lone surrogates");
     }
     private static void suppliedDirectoryImports(){
         relativeSuppliedImports();

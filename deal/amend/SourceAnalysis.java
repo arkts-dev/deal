@@ -228,13 +228,48 @@ public final class SourceAnalysis {
         if(type instanceof Type.Func function)return "function:"+function.isAsync()+":"+function.paramTypes().stream().map(SourceAnalysis::typeFingerprint).toList()+":"+typeFingerprint(function.returnType());
         return type.getClass().getName()+":"+CanonicalTypeText.render(type);
     }
-    static String digest(String text) {
-        try {
-            // Hash code units, not replacement-encoded UTF-8: lone surrogates are legal values.
-            var digest = MessageDigest.getInstance("SHA-256");
-            for (int i=0;i<text.length();i++) { char c=text.charAt(i); digest.update((byte)(c>>>8));digest.update((byte)c); }
+    static final class RevisionDigest {
+        private final MessageDigest digest;
+        private final byte[] buffer = new byte[8192];
+        private int size;
+
+        RevisionDigest() {
+            try {
+                digest = MessageDigest.getInstance("SHA-256");
+            } catch (NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+        }
+
+        RevisionDigest append(String text) {
+            // Preserve the v1 stream exactly: big-endian UTF-16 code units,
+            // including lone surrogates. No whole-project string or byte copy.
+            for (int start=0; start<text.length();) {
+                int count=Math.min((buffer.length-size)/2,text.length()-start);
+                for (int end=start+count;start<end;start++) {
+                    char c=text.charAt(start);
+                    buffer[size++]=(byte)(c>>>8);
+                    buffer[size++]=(byte)c;
+                }
+                if (size==buffer.length) flush();
+            }
+            return this;
+        }
+
+        RevisionDigest append(char c) {
+            buffer[size++]=(byte)(c>>>8);
+            buffer[size++]=(byte)c;
+            if (size==buffer.length) flush();
+            return this;
+        }
+
+        private void flush() {
+            digest.update(buffer,0,size);
+            size=0;
+        }
+
+        String finish() {
+            flush();
             return HexFormat.of().formatHex(digest.digest());
-        } catch (NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+        }
     }
 
     record FragmentOrigins(String module, String sourceId, int start, int end, String text) {}
