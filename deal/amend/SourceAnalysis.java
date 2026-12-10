@@ -53,8 +53,7 @@ public final class SourceAnalysis {
         engine.fragmentScopeStart=scopeStart;
         engine.fragmentMode=base.engine.fragmentMode;
         engine.checkAll();
-        if(origins!=null)fragmentPayload(engine);
-        return new Snapshot(engine,base);
+        return new Snapshot(engine,base,origins==null?null:fragmentPayload(engine));
     }
 
     public static FragmentResult checkFragment(FragmentInput input, FragmentContext context) {
@@ -117,7 +116,7 @@ public final class SourceAnalysis {
             ?NameResolver.FragmentMode.INFER_EXPRESSION:NameResolver.FragmentMode.CONTEXTUAL_EXPRESSION;
         engine.checkAll();
         Object payload=fragmentPayload(engine);
-        Snapshot checked=new Snapshot(engine,base,payload,true);
+        Snapshot checked=new Snapshot(engine,base,payload);
         return new FragmentResult(checked,Optional.ofNullable(checked.fragmentRoot));
     }
 

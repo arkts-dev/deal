@@ -34,7 +34,7 @@ final class Snapshot implements SourceSnapshot {
 
     private final Map<String,List<Object>> moduleNodes=new LinkedHashMap<>();
     private final Map<String,List<Reference>> moduleReferences=new LinkedHashMap<>();
-    // Type-only consumers need the checked root, not the entire occurrence graph.
+    // Scope and type consumers need checked facts, not the entire occurrence graph.
     // Materialize that graph once, before any occurrence/validity query or edit.
     final NodeRef<?> fragmentRoot;
     private final Object fragmentPayload;
@@ -43,9 +43,9 @@ final class Snapshot implements SourceSnapshot {
 
     Snapshot(SourceAnalysis.Engine engine) { this(engine,null); }
     Snapshot(SourceAnalysis.Engine engine, Snapshot previous) {
-        this(engine,previous,null,false);
+        this(engine,previous,null);
     }
-    Snapshot(SourceAnalysis.Engine engine, Snapshot previous, Object payload, boolean deferIndex) {
+    Snapshot(SourceAnalysis.Engine engine, Snapshot previous, Object payload) {
         this.engine=engine;
         this.fragmentPayload=payload;
         this.fragmentOrigins=engine.fragmentOrigins;
@@ -79,7 +79,6 @@ final class Snapshot implements SourceSnapshot {
         engine.external.sealed=true;
         indexBase=previous!=null&&previous.indexed?previous:null;
         fragmentRoot=payload==null?null:rootHandle(indexBase,payload);
-        if(!deferIndex)ensureIndexed();
     }
 
     private NodeRef<?> rootHandle(Snapshot previous,Object payload) {

@@ -155,6 +155,7 @@ public final class SourceTransform {
             for(Provenance entry:outputProvenance) entry.link().input().ifPresent(input ->
                 originIndex.computeIfAbsent(entry.occurrence(),k->new HashMap<>())
                     .computeIfAbsent(input,k->new ArrayList<>()).add(entry.link()));
+            candidate.ensureIndexed();
             var declarations=indexDeclarations(candidate);
             var mapping=new LinkedHashMap<>(mapBindings(base,BASE,base.bindings.keySet(),declarations));
             var clones=new ArrayList<Map<BindingRef,BindingRef>>();
