@@ -34,10 +34,20 @@ final class Snapshot implements SourceSnapshot {
 
     private final Map<String,List<Object>> moduleNodes=new LinkedHashMap<>();
     private final Map<String,List<Reference>> moduleReferences=new LinkedHashMap<>();
+    // Type-only consumers need the checked root, not the entire occurrence graph.
+    // Materialize that graph once, before any occurrence/validity query or edit.
+    final NodeRef<?> fragmentRoot;
+    private final Object fragmentPayload;
+    private Snapshot indexBase;
+    private volatile boolean indexed;
 
     Snapshot(SourceAnalysis.Engine engine) { this(engine,null); }
     Snapshot(SourceAnalysis.Engine engine, Snapshot previous) {
+        this(engine,previous,null,false);
+    }
+    Snapshot(SourceAnalysis.Engine engine, Snapshot previous, Object payload, boolean deferIndex) {
         this.engine=engine;
+        this.fragmentPayload=payload;
         this.fragmentOrigins=engine.fragmentOrigins;
         this.fragmentPositions=fragmentOrigins==null?null:new SourcePrinter.Positions(fragmentOrigins.text());
         this.fragmentRevision=fragmentOrigins==null?null:DiagnosticOccurrence.sourceRevision(fragmentOrigins.sourceId(),fragmentOrigins.text());
@@ -59,8 +69,6 @@ final class Snapshot implements SourceSnapshot {
             moduleCopies.put(path,new SourceModule(m.source(),m.ast(),copy));
         });
         modules=Collections.unmodifiableMap(moduleCopies);
-        modules.forEach((path,m)->positions.put(path,previous!=null && previous.modules.get(path)==m
-            ? previous.positions.get(path) : new SourcePrinter.Positions(m.source())));
         var fingerprint=new StringBuilder("source-api-v1;frontend-v1.6;");
         engine.sources.forEach((path,text)->fingerprint.append(path.length()).append(':').append(path)
             .append(text.length()).append(':').append(text));
@@ -68,6 +76,58 @@ final class Snapshot implements SourceSnapshot {
         if(fragmentOrigins!=null)fingerprint.append(fragmentOrigins).append(';').append(engine.fragmentKind).append(';').append(engine.fragmentMode);
         revision=new Revision(SourceAnalysis.digest(fingerprint.toString()));
         diagnostics=engine.diagnostics.stream().map(this::diagnostic).toList();
+        engine.external.sealed=true;
+        indexBase=previous!=null&&previous.indexed?previous:null;
+        fragmentRoot=payload==null?null:rootHandle(indexBase,payload);
+        if(!deferIndex)ensureIndexed();
+    }
+
+    private NodeRef<?> rootHandle(Snapshot previous,Object payload) {
+        String module=fragmentOrigins.module();
+        long id=0;
+        for(var entry:modules.entrySet()) {
+            String path=entry.getKey();
+            if(path.equals(module)) {
+                long local=ordinal(entry.getValue().ast(),payload,new long[1]);
+                // The declaration-fragment ProgramNode follows its module's ordinary syntax.
+                if(local<0&&payload==engine.declarationFragment)local=countNodes(entry.getValue().ast());
+                if(local<0)throw new IllegalStateException("Fragment root is not in the checked module");
+                return new NodeRef<>(revision,module,id+local);
+            }
+            id+=previous!=null&&previous.modules.get(path)==entry.getValue()
+                ? previous.moduleNodes.get(path).size() : countNodes(entry.getValue().ast());
+        }
+        throw new IllegalStateException("Missing fragment module");
+    }
+
+    private static long ordinal(Object node,Object target,long[] next) {
+        long id=next[0]++;
+        if(node==target)return id;
+        for(Object child:SourceSyntax.children(node)) {
+            long found=ordinal(child,target,next);
+            if(found>=0)return found;
+        }
+        return -1;
+    }
+    private static long countNodes(Object node) {
+        long[] count={0};
+        SourceSyntax.walk(node,ignored->count[0]++);
+        return count[0];
+    }
+
+    void ensureIndexed() {
+        if(indexed)return;
+        synchronized(this) {
+            if(indexed)return;
+            buildIndex(indexBase);
+            indexBase=null;
+            indexed=true;
+        }
+    }
+
+    private void buildIndex(Snapshot previous) {
+        modules.forEach((path,m)->positions.put(path,previous!=null && previous.modules.get(path)==m
+            ? previous.positions.get(path) : new SourcePrinter.Positions(m.source())));
         var reused=new HashSet<String>();
         modules.forEach((module,m)->{
             if(previous!=null && previous.modules.get(module)==m) {
@@ -140,12 +200,13 @@ final class Snapshot implements SourceSnapshot {
             tokens(module).forEach(token->byOffset.put(token.startScalarOffset(),token));
             tokenPositions.put(module,Collections.unmodifiableNavigableMap(byOffset));
         }
-        engine.external.sealed=true;
+        if(fragmentRoot!=null&&!fragmentRoot.equals(ref(fragmentPayload)))
+            throw new IllegalStateException("Fragment root ordinal disagrees with indexing");
     }
     private void propagateValidity() {
         var dependents=new HashMap<NodeRef<?>,Set<NodeRef<?>>>();
         var nominal=new HashMap<deal.identity.CanonicalClassIdentity,NodeRef<?>>();
-        bindings.values().forEach(b->{if(b.type() instanceof Type.Class c && node(b.declaration()) instanceof ClassDeclaration)
+        bindings.values().forEach(b->{if(b.type() instanceof Type.Class c && syntax.get(b.declaration()) instanceof ClassDeclaration)
             nominal.put(c.identity(),b.declaration());});
         syntax.forEach((ref,node)->{
             var checked=modules.get(ref.module()).checks();
@@ -157,7 +218,7 @@ final class Snapshot implements SourceSnapshot {
             if(node instanceof ExpressionNode e)typeValidity(checked.typeMap().get(e),ref,nominal,dependents);
             if(node instanceof TypeNode t)typeValidity(checked.selections().annotations().get(t),ref,nominal,dependents);
         });
-        bindings.values().forEach(b->{if(!(node(b.declaration()) instanceof ImportDeclaration))typeValidity(b.type(),b.declaration(),nominal,dependents);});
+        bindings.values().forEach(b->{if(!(syntax.get(b.declaration()) instanceof ImportDeclaration))typeValidity(b.type(),b.declaration(),nominal,dependents);});
         references.forEach(r->r.target().ifPresent(b->dependency(dependents,r.occurrence(),bindings.get(b).declaration())));
         calls.forEach((call,target)->target.candidates().forEach(b->dependency(dependents,call,bindings.get(b).declaration())));
         var pending=new ArrayDeque<>(invalid);
@@ -175,7 +236,7 @@ final class Snapshot implements SourceSnapshot {
         else if(type instanceof Type.Nullable n)typeValidity(n.inner(),owner,nominal,dependents);
         else if(type instanceof Type.Func f){f.paramTypes().forEach(t->typeValidity(t,owner,nominal,dependents));typeValidity(f.returnType(),owner,nominal,dependents);}
     }
-    @Override public boolean valid(NodeRef<?> ref){validate(ref);return !invalid.contains(ref);}
+    @Override public boolean valid(NodeRef<?> ref){ensureIndexed();validate(ref);return !invalid.contains(ref);}
     private BindingRef rebase(Snapshot previous,BindingRef old) {
         Object declaration=previous.syntax.get(previous.bindings.get(old).declaration());
         BindingRef result=declarations.get(declaration);
@@ -184,7 +245,7 @@ final class Snapshot implements SourceSnapshot {
     }
     @Override public Revision revision(){return revision;}
     @Override public Map<String,SourceModule> modules(){return modules;}
-    @Override public Map<NodeRef<?>,DiagnosticRange> nodes(){return Collections.unmodifiableMap(nodes);}
+    @Override public Map<NodeRef<?>,DiagnosticRange> nodes(){ensureIndexed();return Collections.unmodifiableMap(nodes);}
     @Override public List<CompilerDiagnostic> diagnostics(){return diagnostics;}
     private CompilerDiagnostic diagnostic(CompilerDiagnostic original){
         DiagnosticRange range=(DiagnosticRange)remapEvidence(original.range());
@@ -219,11 +280,13 @@ final class Snapshot implements SourceSnapshot {
                 .inAuthoredFragment(fragmentRevision));
         return Optional.empty();
     }
-    @Override public List<Reference> references(){return List.copyOf(references);}
+    @Override public List<Reference> references(){ensureIndexed();return List.copyOf(references);}
     @Override @SuppressWarnings("unchecked") public <N>N node(NodeRef<N> ref){
-        validate(ref);return (N)syntax.get(ref);
+        if(ref.equals(fragmentRoot))return (N)fragmentPayload;
+        ensureIndexed();validate(ref);return (N)syntax.get(ref);
     }
     @Override public Binding binding(BindingRef ref){
+        ensureIndexed();
         if(!revision.equals(ref.revision())||!bindings.containsKey(ref))throw new IllegalArgumentException("Foreign/stale binding");
         return bindings.get(ref);
     }
@@ -231,7 +294,7 @@ final class Snapshot implements SourceSnapshot {
         ExpressionNode expr=node(ref);
         return modules.get(ref.module()).checks().typeMap().getOrDefault(expr,Type.Error.INSTANCE);
     }
-    @Override public CallTarget resolvedCall(NodeRef<CallExpr> ref){node(ref);return calls.getOrDefault(ref,unresolved());}
+    @Override public CallTarget resolvedCall(NodeRef<CallExpr> ref){ensureIndexed();validate(ref);return calls.getOrDefault(ref,unresolved());}
     void validate(NodeRef<?> ref){
         if(!revision.equals(ref.revision())||!syntax.containsKey(ref))throw new IllegalArgumentException("Foreign/stale node");
     }
@@ -244,7 +307,7 @@ final class Snapshot implements SourceSnapshot {
     }
     Map<String,String> sources(){var out=new LinkedHashMap<String,String>();modules.forEach((p,m)->out.put(p,m.source()));return out;}
     BindingRef target(Object node){return targets.get(handles.get(node));}
-    Type typeOf(ExpressionNode n){return type(ref(n));}
+    Type typeOf(ExpressionNode n){return module(n).checks().typeMap().getOrDefault(n,Type.Error.INSTANCE);}
     Span envelope(Object node){return node instanceof ExpressionNode e?engine.envelopes.getOrDefault(e,e.span()):SourceSyntax.span(node);}
     int start(Object node){return envelope(node).startScalarOffset();}
     int end(Object node){return envelope(node).endScalarOffset();}
@@ -367,7 +430,7 @@ final class Snapshot implements SourceSnapshot {
         Object selection=module(call).checks().selections().callees().get(call);
         BindingRef callee=selection instanceof Symbol symbol?symbolBinding(symbol):declarations.get(selection);
         if(callee!=null){
-            Object declaration=node(binding(callee).declaration());
+            Object declaration=syntax.get(bindings.get(callee).declaration());
             if(declaration instanceof FunctionDeclaration ||declaration instanceof FunctionExpr)
                 return new CallTarget(Dispatch.STATIC,Set.of(callee),Optional.empty(),true);
             return new CallTarget(Dispatch.DYNAMIC,Set.of(callee),Optional.empty(),false);

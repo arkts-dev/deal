@@ -58,7 +58,7 @@ public final class SourceAnalysis {
     }
 
     public static FragmentResult checkFragment(FragmentInput input, FragmentContext context) {
-        var base = snapshot(context.declarations());
+        var base = checkedSnapshot(context.declarations());
         if (!base.modules.containsKey(context.module())) throw new IllegalArgumentException("Unknown context module");
         String module = context.module();
         String original = base.modules.get(module).source();
@@ -117,8 +117,8 @@ public final class SourceAnalysis {
             ?NameResolver.FragmentMode.INFER_EXPRESSION:NameResolver.FragmentMode.CONTEXTUAL_EXPRESSION;
         engine.checkAll();
         Object payload=fragmentPayload(engine);
-        Snapshot checked=new Snapshot(engine,base);
-        return new FragmentResult(checked,payload==null?Optional.empty():Optional.of(checked.ref(payload)));
+        Snapshot checked=new Snapshot(engine,base,payload,true);
+        return new FragmentResult(checked,Optional.ofNullable(checked.fragmentRoot));
     }
 
     private static Object fragmentPayload(Engine engine) {
@@ -209,6 +209,11 @@ public final class SourceAnalysis {
     }
 
     static Snapshot snapshot(SourceSnapshot source) {
+        var snapshot=checkedSnapshot(source);
+        snapshot.ensureIndexed();
+        return snapshot;
+    }
+    static Snapshot checkedSnapshot(SourceSnapshot source) {
         if (!(source instanceof Snapshot snapshot)) throw new IllegalArgumentException("Foreign snapshot implementation");
         return snapshot;
     }

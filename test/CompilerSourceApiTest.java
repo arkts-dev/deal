@@ -578,6 +578,14 @@ public final class CompilerSourceApiTest {
         var rebuilt=check(fragment.modules().entrySet().stream().collect(java.util.stream.Collectors.toMap(Map.Entry::getKey,e->e.getValue().source())));
         require(fragment.modules().get("main.deal").checks().symbolTable().resolve("fragment")==null,
             "fragment wrapper has no lexical binding");
+        var probe=SourceAnalysis.checkFragment(new FragmentInput("reuse-expression","B.result()",FragmentKind.EXPRESSION,Optional.empty()),
+            new FragmentContext(source,"main.deal",Map.of(),Map.of()));
+        var probeRoot=(NodeRef<ExpressionNode>)(NodeRef<?>)probe.root().orElseThrow();
+        Object rootBeforeIndex=probe.snapshot().node(probeRoot);
+        require(probe.snapshot().type(probeRoot)==Type.Number.INSTANCE,"fragment root type available before occurrence indexing");
+        require(probe.snapshot().nodes().containsKey(probeRoot)&&probe.snapshot().node(probeRoot)==rootBeforeIndex,
+            "root handle and syntax survive occurrence indexing");
+        require(probe.snapshot().references().equals(fragment.references()),"first-query order preserves checked references");
         require(fragment.references().stream().map(r->r.kind()+":"+r.occurrence().module()+":"+r.occurrence().id()+":"+r.target().map(b->b.module()+":"+b.id())).toList()
             .equals(rebuilt.references().stream().map(r->r.kind()+":"+r.occurrence().module()+":"+r.occurrence().id()+":"+r.target().map(b->b.module()+":"+b.id())).toList()),"rebased cached references equal independent full indexing");
         for(var ref:fragment.nodes().keySet()) {
