@@ -4720,13 +4720,7 @@ public final class SemanticIrValidator {
                     origin(R_EXTERNAL_ENTRY, "externalEntryRef " + ref + " names a module "
                         + "outside the implementation closure"));
             }
-            RawOp resolved = null;
-            for (RawOp candidate : target.ops()) {
-                if (candidate.opId().equals(ref)) {
-                    resolved = candidate;
-                    break;
-                }
-            }
+            RawOp resolved = target.operation(ref);
             if (resolved == null
                     || enumByName(SemanticOpKind.class, resolved.kind()) != SemanticOpKind.EXTERNAL_ENTRY
                     || !exportName.equals(optionalString(resolved.payload(), "exportName"))) {
