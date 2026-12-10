@@ -23,7 +23,7 @@ public final class CompilerSourceApiTest {
     @SuppressWarnings("unchecked") static <N>NodeRef<N> node(SourceSnapshot s,Class<N> cls){return (NodeRef<N>)s.nodes().keySet().stream().filter(r->cls.isInstance(s.node(r))).findFirst().orElseThrow();}
     static void accepted(TransformResult r){require(r.accepted(),r.diagnostics());}
     public static void main(String[] args) throws Exception {
-        suppliedDirectoryImports();basic();rename();fragments();assembly();printer();modules();importedNominals();selectedOperations();geometry();closureReuse();closureScaling();productionFrontendParity();invalidClosures();effects();heapLifecycles();clockEffects();scalarHostEffects();boundaryEffects();splicing();callbacks();rebindings();visibility();replacementForms();dependencySnapshots();unicodeOrigins();qualifiersAndEffects();adversarialEdits();effectOperations();uninitializedEffects();parenthesizedPrinter();cStyleLoops();printerCorpus();runtime();
+        EffectStateMapTest.run();suppliedDirectoryImports();basic();rename();fragments();assembly();printer();modules();importedNominals();selectedOperations();geometry();closureReuse();closureScaling();productionFrontendParity();invalidClosures();effects();heapLifecycles();clockEffects();scalarHostEffects();boundaryEffects();splicing();callbacks();rebindings();visibility();replacementForms();dependencySnapshots();unicodeOrigins();qualifiersAndEffects();adversarialEdits();effectOperations();uninitializedEffects();parenthesizedPrinter();cStyleLoops();printerCorpus();runtime();
         System.out.println("CompilerSourceApiTest: "+checks+" checks passed");
     }
     private static void suppliedDirectoryImports(){
