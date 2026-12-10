@@ -17,4 +17,6 @@ public record FunctionDeclaration(
     Block body,
     boolean isAsync,
     boolean isExternal
-) implements StatementNode {}
+) implements StatementNode {
+    public FunctionDeclaration { params = List.copyOf(params); }
+}

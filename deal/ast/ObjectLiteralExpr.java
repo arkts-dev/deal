@@ -6,4 +6,6 @@ import java.util.List;
 public record ObjectLiteralExpr(
     Span span,
     List<Property> properties
-) implements ExpressionNode {}
+) implements ExpressionNode {
+    public ObjectLiteralExpr { properties = List.copyOf(properties); }
+}

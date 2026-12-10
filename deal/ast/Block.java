@@ -6,4 +6,6 @@ import java.util.List;
 public record Block(
     Span span,
     List<StatementNode> statements
-) implements StatementNode {}
+) implements StatementNode {
+    public Block { statements = List.copyOf(statements); }
+}

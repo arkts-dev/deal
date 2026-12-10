@@ -13,4 +13,6 @@ public record FunctionType(
     List<FunctionTypeParam> params,
     TypeNode returnType,
     boolean isAsync
-) implements TypeNode {}
+) implements TypeNode {
+    public FunctionType { params = List.copyOf(params); }
+}

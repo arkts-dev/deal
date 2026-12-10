@@ -3,7 +3,6 @@ package deal.amend;
 import deal.ast.*;
 import deal.lexer.Lexer;
 import deal.lexer.Token;
-import java.lang.reflect.InvocationTargetException;
 import java.util.*;
 import java.util.function.Consumer;
 
@@ -58,31 +57,6 @@ final class SourceSyntax {
     static void walk(Object node, Consumer<Object> visit) {
         visit.accept(node);
         children(node).forEach(child -> walk(child, visit));
-    }
-
-    /** Freeze all collection-bearing AST records without changing node identities within this copy. */
-    static Object freeze(Object value) { return freeze(value, new IdentityHashMap<>()); }
-
-    static Object freeze(Object value, IdentityHashMap<Object,Object> copies) {
-        if (value == null) return null;
-        if (value instanceof List<?> list) return list.stream().map(v -> freeze(v, copies)).toList();
-        if (value instanceof Optional<?> option) return option.map(v -> freeze(v, copies));
-        if (value instanceof Either.Left<?,?> left) return new Either.Left<>(freeze(left.value(), copies));
-        if (value instanceof Either.Right<?,?> right) return new Either.Right<>(freeze(right.value(), copies));
-        if (!isNode(value)) return value;
-        try {
-            var parts = value.getClass().getRecordComponents();
-            var args = new Object[parts.length];
-            var types = new Class<?>[parts.length];
-            for (int i = 0; i < parts.length; i++) {
-                types[i] = parts[i].getType();
-                args[i] = freeze(parts[i].getAccessor().invoke(value), copies);
-            }
-            Object copy = value.getClass().getConstructor(types).newInstance(args);
-            copies.put(value, copy);
-            return copy;
-        } catch (InvocationTargetException e) { throw new IllegalStateException(e.getCause()); }
-        catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
     }
 
     static int start(Object node, String text) { return charOffset(text, span(node).startScalarOffset()); }

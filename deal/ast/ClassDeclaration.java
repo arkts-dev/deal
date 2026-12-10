@@ -15,5 +15,6 @@ public record ClassDeclaration(
         if (fields == null) {
             throw new IllegalArgumentException("fields must not be null");
         }
+        fields = List.copyOf(fields);
     }
 }

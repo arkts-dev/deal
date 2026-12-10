@@ -11,5 +11,6 @@ public record ProgramNode(Span span, List<StatementNode> statements) {
         if (statements == null) {
             throw new IllegalArgumentException("statements must not be null");
         }
+        statements = List.copyOf(statements);
     }
 }

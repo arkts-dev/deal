@@ -308,7 +308,7 @@ final class Snapshot implements SourceSnapshot {
     Map<String,String> sources(){var out=new LinkedHashMap<String,String>();modules.forEach((p,m)->out.put(p,m.source()));return out;}
     BindingRef target(Object node){return targets.get(handles.get(node));}
     Type typeOf(ExpressionNode n){return module(n).checks().typeMap().getOrDefault(n,Type.Error.INSTANCE);}
-    Span envelope(Object node){return node instanceof ExpressionNode e?engine.envelopes.getOrDefault(e,e.span()):SourceSyntax.span(node);}
+    Span envelope(Object node){return node instanceof ExpressionNode e?engine.envelope(e):SourceSyntax.span(node);}
     int start(Object node){return envelope(node).startScalarOffset();}
     int end(Object node){return envelope(node).endScalarOffset();}
     SourceModule module(Object n){return modules.get(ref(n).module());}

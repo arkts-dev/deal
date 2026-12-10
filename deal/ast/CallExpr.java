@@ -7,4 +7,6 @@ public record CallExpr(
     Span span,
     ExpressionNode callee,
     List<ExpressionNode> args
-) implements ExpressionNode {}
+) implements ExpressionNode {
+    public CallExpr { args = List.copyOf(args); }
+}

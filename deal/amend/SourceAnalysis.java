@@ -243,7 +243,6 @@ public final class SourceAnalysis {
     static final class Engine implements ModuleResolver {
         final Map<String,String> sources = new TreeMap<>();
         final Map<String,SourceModule> modules = new LinkedHashMap<>();
-        final IdentityHashMap<ExpressionNode,Span> envelopes = new IdentityHashMap<>();
         final List<CompilerDiagnostic> diagnostics = new ArrayList<>();
         final Set<String> active = new HashSet<>();
         final Set<Object> invalidShape = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -292,13 +291,13 @@ public final class SourceAnalysis {
                 } while(changed);
                 for(String module:this.sources.keySet()) if(!invalid.contains(module)) {
                     SourceModule cached=previous.modules.get(module);
-                    if(cached!=null) {
-                        modules.put(module,cached);
-                        SourceSyntax.walk(cached.ast(),node->{if(node instanceof ExpressionNode e
-                            && previous.envelopes.containsKey(e)) envelopes.put(e,previous.envelopes.get(e));});
-                    }
+                    if(cached!=null) modules.put(module,cached);
                 }
             }
+        }
+        Span envelope(ExpressionNode expression) {
+            var module=parsed.get(expression.span().file());
+            return module==null?expression.span():module.parse().expressionEnvelopes().getOrDefault(expression,expression.span());
         }
         void checkAll() {
             var edges = new LinkedHashMap<String,Map<String,Span>>();
@@ -322,12 +321,9 @@ public final class SourceAnalysis {
             try {
                 String text = sources.get(module);
                 var prepared = parsed.get(module);
-                var copies = new IdentityHashMap<Object,Object>();
-                var ast = (ProgramNode) SourceSyntax.freeze(prepared.parse().program(), copies);
-                prepared.parse().expressionEnvelopes().forEach((node,span) ->
-                    envelopes.put((ExpressionNode) copies.get(node), span));
+                var ast = prepared.parse().program();
                 diagnostics.addAll(prepared.shape());
-                prepared.invalidShape().forEach(node->invalidShape.add(copies.get(node)));
+                invalidShape.addAll(prepared.invalidShape());
                 diagnostics.addAll(deal.module.FrontendPreparation.declarations(ast, module.endsWith(".d.deal"),invalidShape));
                 FunctionDeclaration scope=null;
                 if(fragmentScopeStart>=0 && module.equals(fragmentOrigins.module())) {
@@ -481,12 +477,12 @@ public final class SourceAnalysis {
         }
         private static Symbol.ClassSymbol freeze(Symbol.ClassSymbol symbol){
             if(symbol==null)return null;
-            return new Symbol.ClassSymbol(symbol.name(),symbol.fields().stream().map(f->(ClassField)SourceSyntax.freeze(f)).toList(),
+            return new Symbol.ClassSymbol(symbol.name(),symbol.fields(),
                 symbol.modulePath(),symbol.identity(),symbol.declarationRange());
         }
         private static Symbol.FunctionSymbol freeze(Symbol.FunctionSymbol symbol){
             return new Symbol.FunctionSymbol(symbol.name(),symbol.funcType(),
-                (FunctionDeclaration)SourceSyntax.freeze(symbol.declaration()),symbol.declaringModulePath());
+                symbol.declaration(),symbol.declaringModulePath());
         }
         String fingerprint(){
             var result=new StringBuilder();

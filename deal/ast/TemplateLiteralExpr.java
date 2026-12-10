@@ -11,4 +11,6 @@ import java.util.List;
 public record TemplateLiteralExpr(
     Span span,
     List<ExpressionNode> parts
-) implements ExpressionNode {}
+) implements ExpressionNode {
+    public TemplateLiteralExpr { parts = List.copyOf(parts); }
+}

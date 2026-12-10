@@ -14,6 +14,8 @@ public record FunctionExpr(
     boolean isAsync,
     boolean expressionBody
 ) implements ExpressionNode {
+    public FunctionExpr { params = List.copyOf(params); }
+
     public FunctionExpr(Span span, List<Parameter> params, TypeNode returnType,
                         Block body, boolean isAsync) {
         this(span, params, returnType, body, isAsync, false);

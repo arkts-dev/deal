@@ -568,7 +568,8 @@ public final class CompilerSourceApiTest {
         for(String module:List.of("a.deal","b.deal","unrelated.deal"))
             require(source.modules().get(module).ast()==changed.snapshot().modules().get(module).ast(),"unchanged checked dependency reused: "+module);
         var upstream=SourceTransform.apply(source,List.of(new SourceEdit.Rename(binding(source,"value"),"renamed")));accepted(upstream);
-        require(source.modules().get("main.deal").ast()!=upstream.snapshot().modules().get("main.deal").ast(),"transitive importer invalidated");
+        require(source.modules().get("main.deal").checks()!=upstream.snapshot().modules().get("main.deal").checks(),"transitive importer rechecked");
+        require(source.modules().get("main.deal").ast()==upstream.snapshot().modules().get("main.deal").ast(),"unchanged immutable syntax shared across rechecks");
         require(source.modules().get("unrelated.deal").ast()==upstream.snapshot().modules().get("unrelated.deal").ast(),"unrelated closure retained");
         require(changed.bindings().containsKey(binding(source,"untouched")),"unchanged module bindings map to new revision");
         var fragment=SourceAnalysis.checkFragment(new FragmentInput("reuse-expression","B.result()",FragmentKind.EXPRESSION,Optional.empty()),

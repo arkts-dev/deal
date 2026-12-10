@@ -1,7 +1,8 @@
 # AST
 
 Model target-neutral syntax and exact spans, not execution policy or backend APIs.
-Update parser, visitors, checker and lowering together.
+Update parser, visitors, checker and lowering together. Own immutable child lists
+at construction so checked snapshots can share syntax and its identity metadata.
 
 - Preserve let/const binding kind and absent let initializers; absence is not a default value.
   Const does not imply deep immutability.

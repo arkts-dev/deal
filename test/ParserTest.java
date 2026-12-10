@@ -525,6 +525,38 @@ public class ParserTest {
         return null;
     }
 
+    private static <T> void immutableChildren(T child, java.util.function.Function<List<T>,List<T>> construct) {
+        var input = new java.util.ArrayList<>(List.of(child));
+        var children = construct.apply(input);
+        input.clear();
+        check(children.size() == 1 && children.getFirst() == child, "syntax owns its child list");
+        try { children.clear(); fail("mutable syntax children"); }
+        catch (UnsupportedOperationException expected) { passed++; }
+    }
+
+    private static void testImmutableSyntax() {
+        var span = Span.synthetic("immutable.deal");
+        var statement = new Block(span, List.of());
+        var type = new NamedType(span, "number");
+        var expression = new IdentifierExpr(span, "x");
+        var parameter = new Parameter(span, "x", type);
+        immutableChildren((StatementNode)statement, xs -> new ProgramNode(span, xs).statements());
+        immutableChildren((StatementNode)statement, xs -> new Block(span, xs).statements());
+        immutableChildren(parameter, xs -> new FunctionDeclaration(span, "f", xs, type, statement, false, false).params());
+        immutableChildren(parameter, xs -> new FunctionExpr(span, xs, type, statement, false).params());
+        immutableChildren((ExpressionNode)expression, xs -> new CallExpr(span, expression, xs).args());
+        immutableChildren((ExpressionNode)expression, xs -> new ArrayLiteralExpr(span, xs).elements());
+        immutableChildren((ExpressionNode)expression, xs -> new TemplateLiteralExpr(span, xs).parts());
+        var cls = (ClassDeclaration) parse("class C { x: number; }").program().statements().getFirst();
+        immutableChildren(cls.fields().getFirst(), xs -> new ClassDeclaration(span, "C", xs).fields());
+        var fn = (FunctionDeclaration) parse("function f(x: (p: number) => number): void {}").program().statements().getFirst();
+        var fnType = (FunctionType) fn.params().getFirst().type();
+        immutableChildren(fnType.params().getFirst(), xs -> new FunctionType(span, xs, type, false).params());
+        var var = (VariableDeclaration) parse("let x = { value: 1 };").program().statements().getFirst();
+        var object = (ObjectLiteralExpr) var.initializer();
+        immutableChildren(object.properties().getFirst(), xs -> new ObjectLiteralExpr(span, xs).properties());
+    }
+
     // =========================================================================
     // Main
     // =========================================================================
@@ -532,6 +564,7 @@ public class ParserTest {
     public static void main(String[] args) {
         System.out.println("=== Running Parser Tests ===");
 
+        testImmutableSyntax();
         testEmptyInput();
         testVariableDeclaration();
         testFunctionDeclaration();
