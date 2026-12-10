@@ -1133,6 +1133,7 @@ public final class SemanticLowerer {
         }
         SemanticIdAllocator allocator = SemanticIdAllocator.over(closureOrder);
 
+        var headAdmission = new SemanticIrValidator.ProjectHeadAdmission(comparisonFacts);
         Map<ModuleId, LoweredModuleUnit> units = new LinkedHashMap<>();
         Map<ModuleId, StructuredBodyTable> tables = new LinkedHashMap<>();
         Map<ModuleId, deal.semantic.ir.ClassFactoryRegistry> registries =
@@ -1193,7 +1194,7 @@ public final class SemanticLowerer {
             LoweredProjectModule lowered = lowerProjectModule(module, manifest,
                 invocation.semanticProfile(), interfaceHash, capabilityRegistryHash, allocator,
                 calleeExternalEntries, callbackExports, seeds.seeds(),
-                ownInterface, comparisonFacts,
+                ownInterface, comparisonFacts, headAdmission,
                 inProjectFactoryFacts, inProjectProviderFacts,
                 providerConstructionEntries, declaredParameterAnnotations,
                 projectAmbiguousClassIds, jsonPlanFacts, dependencyLayouts);
@@ -1217,7 +1218,7 @@ public final class SemanticLowerer {
         }
 
         // (5) The project-form gate over the complete closure: the
-        // common-admission head of every module plus the project class
+        // closure-dependent part of every module head plus the project class
         // facts, without re-running the per-module owners whose declared
         // slots (address chain, control flow, bindings, class
         // construction) the module walk already composed in order. The
@@ -1226,8 +1227,7 @@ public final class SemanticLowerer {
         ExecutableLoweredProject project = new ExecutableLoweredProject(
             invocation.semanticProfile(), interfaceIndex, units,
             checkedProject.entryModule(), seeds.seeds());
-        Optional<CompilerDiagnostic> projectGate = SemanticIrValidator.validateProjectHead(
-            project, comparisonFacts);
+        Optional<CompilerDiagnostic> projectGate = headAdmission.finish(project);
         if (projectGate.isPresent()) {
             return projectFailureResult(List.of(projectGate.get()));
         }
@@ -1376,6 +1376,7 @@ public final class SemanticLowerer {
             ClassRegistrationSeeds seeds,
             deal.semantic.ir.ExternalModuleInterface ownInterface,
             SemanticIrValidator.ComparisonFacts comparisonFacts,
+            SemanticIrValidator.ProjectHeadAdmission headAdmission,
             Map<ClassId, SharedFactoryFacts> sharedFactories,
             Map<deal.semantic.ir.ClassFactoryId, SharedFactoryFacts>
                 providerFactoryFacts,
@@ -1421,7 +1422,7 @@ public final class SemanticLowerer {
             unit.classFactories(), ownInterface,
             Map.copyOf(sharedFactories), seeds.registrations(),
             Map.copyOf(providerFactoryFacts),
-            jsonPlanFacts.ambiguous(), dependencyLayouts);
+            jsonPlanFacts.ambiguous(), dependencyLayouts, headAdmission);
         if (unitChain.isPresent()) {
             return LoweredProjectModule.failure(List.of(unitChain.get()));
         }
@@ -1592,6 +1593,22 @@ public final class SemanticLowerer {
             Map<deal.semantic.ir.ClassFactoryId, SharedFactoryFacts> providerFactoryFacts,
             java.util.Set<ClassId> ambiguousJsonPlanClassIds,
             ClassConstructionValidator.JsonSchemaContext dependencyLayouts) {
+        return validateProjectUnit(unit, table, facts, bindingFacts, factories, ownInterface,
+            sharedFactories, declarationClasses, providerFactoryFacts, ambiguousJsonPlanClassIds,
+            dependencyLayouts, null);
+    }
+
+    private static Optional<CompilerDiagnostic> validateProjectUnit(
+            LoweredModuleUnit unit, StructuredBodyTable table,
+            SemanticIrValidator.ComparisonFacts facts, ClassBindingFacts bindingFacts,
+            deal.semantic.ir.ClassFactoryRegistry factories,
+            deal.semantic.ir.ExternalModuleInterface ownInterface,
+            Map<ClassId, SharedFactoryFacts> sharedFactories,
+            Map<ClassId, ClassRegistrationSeeds.ClassRegistration> declarationClasses,
+            Map<deal.semantic.ir.ClassFactoryId, SharedFactoryFacts> providerFactoryFacts,
+            java.util.Set<ClassId> ambiguousJsonPlanClassIds,
+            ClassConstructionValidator.JsonSchemaContext dependencyLayouts,
+            SemanticIrValidator.ProjectHeadAdmission headAdmission) {
         Objects.requireNonNull(unit, "unit must not be null");
         Objects.requireNonNull(table, "table must not be null");
         Objects.requireNonNull(facts, "facts must not be null");
@@ -1613,8 +1630,8 @@ public final class SemanticLowerer {
         StructuredBodyTable ownedTable = unit.bodyTable();
         ClassBindingFacts ownedBindingFacts = unit.classBindingFacts();
         deal.semantic.ir.ClassFactoryRegistry ownedFactories = unit.classFactories();
-        Optional<CompilerDiagnostic> validation =
-            SemanticIrValidator.validateUnitHead(unit, facts);
+        Optional<CompilerDiagnostic> validation = headAdmission == null
+            ? SemanticIrValidator.validateUnitHead(unit, facts) : headAdmission.checkUnit(unit);
         if (validation.isPresent()) {
             return validation;
         }

@@ -674,6 +674,10 @@ public class SemanticIrValidatorTest {
                 }}, MOD, ClassRegistrationSeeds.builtinErrorOnly());
             assertE6005(SemanticIrValidator.validate(project, FACTS),
                 "R-EXTERNAL-ENTRY", "SHARED_BODY", "\"f\"");
+            var staged = new SemanticIrValidator.ProjectHeadAdmission(FACTS);
+            assertPass(staged.checkUnit(caller), "foreign entry deferred until closure");
+            assertPass(staged.checkUnit(callee), "callee unit head");
+            assertE6005(staged.finish(project), "R-EXTERNAL-ENTRY", "SHARED_BODY", "\"f\"");
         }
 
         // R-ALIAS-CYCLE: an alias referent chain revisiting a token identity.
@@ -2282,6 +2286,10 @@ public class SemanticIrValidatorTest {
             ClassRegistrationSeeds.builtinErrorOnly());
         assertPass(SemanticIrValidator.validate(project, projectFacts(index)),
             "the project transport fixture");
+        var staged = new SemanticIrValidator.ProjectHeadAdmission(projectFacts(index));
+        for (var unit : modules.values()) assertPass(staged.checkUnit(unit), "unit head before closure");
+        assertPass(staged.finish(project), "staged project head");
+        assertPass(staged.finish(project), "standalone project head after stage cleared");
 
         String text = SemanticIrValidator.toProjectText(project);
         check(text.contains("\"formatVersion\":\"deal.semantic-ir/2\""),

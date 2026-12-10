@@ -9,6 +9,7 @@ import deal.semantic.ControlFlowValidator;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -259,13 +260,48 @@ public final class SemanticIrValidator {
      */
     public static Optional<CompilerDiagnostic> validateProjectHead(
             ExecutableLoweredProject project, ComparisonFacts facts) {
+        return validateProjectHead(project, facts, null);
+    }
+
+    /** One production lowering's two admission stages over the same immutable units. */
+    public static final class ProjectHeadAdmission {
+        private final ComparisonFacts facts;
+        private final Map<LoweredModuleUnit, RawUnit> checkedUnits = new IdentityHashMap<>();
+
+        public ProjectHeadAdmission(ComparisonFacts facts) {
+            this.facts = Objects.requireNonNull(facts);
+        }
+
+        /** Preserve the standalone head's position before the other unit owners. */
+        public Optional<CompilerDiagnostic> checkUnit(LoweredModuleUnit unit) {
+            RawUnit raw = RawUnit.fromTyped(unit);
+            var failure = validateRawUnitHead(raw, facts, Map.of(), null);
+            if (failure.isEmpty()) checkedUnits.put(unit, raw);
+            return failure;
+        }
+
+        /** Finish closure-dependent checks; the proof cannot escape this lowering. */
+        public Optional<CompilerDiagnostic> finish(ExecutableLoweredProject project) {
+            try {
+                return validateProjectHead(project, facts, checkedUnits);
+            } finally {
+                checkedUnits.clear();
+            }
+        }
+    }
+
+    private static Optional<CompilerDiagnostic> validateProjectHead(ExecutableLoweredProject project,
+            ComparisonFacts facts, Map<LoweredModuleUnit, RawUnit> checkedUnits) {
         Objects.requireNonNull(project, "project must not be null");
         Objects.requireNonNull(facts, "facts must not be null");
         Optional<CompilerDiagnostic> moduleKeys = checkProjectModuleKeys(project, facts);
-        if (moduleKeys.isPresent()) {
-            return moduleKeys;
+        if (moduleKeys.isPresent()) return moduleKeys;
+        Map<String, RawUnit> closure = new LinkedHashMap<>();
+        for (LoweredModuleUnit unit : project.modules().values()) {
+            RawUnit raw = checkedUnits == null ? null : checkedUnits.get(unit);
+            if (raw == null) raw = RawUnit.fromTyped(unit);
+            closure.put(raw.modulePath(), raw);
         }
-        Map<String, RawUnit> closure = projectClosure(project);
         List<RawUnit> units = List.copyOf(closure.values());
         Optional<CompilerDiagnostic> structure = checkProjectStructure(units,
             project.interfaceIndex(), project.entryModule().path(),
@@ -275,8 +311,10 @@ public final class SemanticIrValidator {
         }
         for (LoweredModuleUnit unit : project.modules().values()) {
             RawUnit raw = closure.get(unit.moduleId().path());
-            Optional<CompilerDiagnostic> failure = validateRawUnitHead(raw, facts, closure,
-                project.interfaceIndex().modules().get(unit.moduleId()));
+            ExternalModuleInterface ownInterface = project.interfaceIndex().modules().get(unit.moduleId());
+            Optional<CompilerDiagnostic> failure = checkedUnits != null && checkedUnits.containsKey(unit)
+                ? validateClosureHead(raw, facts, closure, ownInterface)
+                : validateRawUnitHead(raw, facts, closure, ownInterface);
             if (failure.isPresent()) {
                 return failure;
             }
@@ -971,6 +1009,16 @@ public final class SemanticIrValidator {
         return checkPlans(unit, facts, ownInterface);
     }
 
+    /** Only rules whose inputs differ from the successful unit head, in their original order. */
+    private static Optional<CompilerDiagnostic> validateClosureHead(RawUnit unit, ComparisonFacts facts,
+            Map<String, RawUnit> closure, ExternalModuleInterface ownInterface) {
+        var failure = checkBoundaryTriple(unit, facts, closure);
+        if (failure.isPresent()) return failure;
+        failure = checkExternalEntry(unit, facts, closure);
+        if (failure.isPresent()) return failure;
+        return checkPlanInterface(unit, facts, ownInterface);
+    }
+
     /** Closed algorithm signatures and operand wiring, shared by every admission surface. */
     private static Optional<CompilerDiagnostic> checkStdlibSignatures(RawUnit unit, ComparisonFacts facts) {
         for (RawOp op : unit.ops()) {
@@ -1490,20 +1538,8 @@ public final class SemanticIrValidator {
                         + "\" while its publication declares \"" + descriptor + "\""));
             }
         }
-        if (ownInterface != null) {
-            Set<String> declared = new LinkedHashSet<>();
-            for (ExportInterface export : ownInterface.exports()) {
-                declared.add(export.name());
-            }
-            for (RawUnit.RawExportEntry entry : unit.exportPlan()) {
-                if (!declared.contains(entry.name())) {
-                    return fail(unit, facts, R_IDENTITY_LINK,
-                        SemanticCapability.FOUNDATION_VALUES,
-                        origin(R_IDENTITY_LINK, "the export plan entry \"" + entry.name()
-                            + "\" is not a declared export of the carried module interface"));
-                }
-            }
-        }
+        var interfaceFailure = checkPlanInterface(unit, facts, ownInterface);
+        if (interfaceFailure.isPresent()) return interfaceFailure;
         for (RawOp op : unit.ops()) {
             if (enumByName(SemanticOpKind.class, op.kind()) != SemanticOpKind.MODULE_INIT) {
                 continue;
@@ -1543,6 +1579,21 @@ public final class SemanticIrValidator {
                     origin(R_IDENTITY_LINK, "the module-init plan's ordered resolved imports "
                         + planImports + " differ from the MODULE_INIT op " + op.opId()
                         + "'s ordered imports " + opImports));
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static Optional<CompilerDiagnostic> checkPlanInterface(RawUnit unit, ComparisonFacts facts,
+            ExternalModuleInterface ownInterface) {
+        if (ownInterface == null || unit.exportPlan().isEmpty()) return Optional.empty();
+        Set<String> declared = new LinkedHashSet<>();
+        for (ExportInterface export : ownInterface.exports()) declared.add(export.name());
+        for (RawUnit.RawExportEntry entry : unit.exportPlan()) {
+            if (!declared.contains(entry.name())) {
+                return fail(unit, facts, R_IDENTITY_LINK, SemanticCapability.FOUNDATION_VALUES,
+                    origin(R_IDENTITY_LINK, "the export plan entry \"" + entry.name()
+                        + "\" is not a declared export of the carried module interface"));
             }
         }
         return Optional.empty();
