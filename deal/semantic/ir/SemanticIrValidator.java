@@ -1392,12 +1392,8 @@ public final class SemanticIrValidator {
 
     /** The binding registered under the allocation identity, or {@code null}. */
     private static RawBinding bindingForAllocation(RawUnit unit, long allocationId) {
-        for (RawBinding binding : unit.bindings()) {
-            if (binding.allocationId() == allocationId) {
-                return binding;
-            }
-        }
-        return null;
+        var matches = unit.registrations(allocationId);
+        return matches.isEmpty() ? null : matches.getFirst();
     }
 
     private static FunctionId parseFunctionIdQuiet(CanonicalJson.Obj payload, String key) {
@@ -4239,12 +4235,8 @@ public final class SemanticIrValidator {
         } catch (RuntimeException e) {
             return null;
         }
-        for (RawBinding binding : unit.bindings()) {
-            if (binding.allocationId() == calleeId.id()) {
-                return BindingInfo.fromBinding(binding);
-            }
-        }
-        return null;
+        RawBinding binding = bindingForAllocation(unit, calleeId.id());
+        return binding == null ? null : BindingInfo.fromBinding(binding);
     }
 
     /**
@@ -4326,12 +4318,8 @@ public final class SemanticIrValidator {
                 return null;
             }
             ValueId calleeId = parseValueId(calleeObj);
-            for (RawBinding binding : unit.bindings()) {
-                if (binding.allocationId() == calleeId.id()) {
-                    return BindingInfo.fromBinding(binding);
-                }
-            }
-            return null;
+            RawBinding binding = bindingForAllocation(unit, calleeId.id());
+            return binding == null ? null : BindingInfo.fromBinding(binding);
         }
         return null;
     }
@@ -4460,13 +4448,7 @@ public final class SemanticIrValidator {
                 continue;
             }
             long id = op.resultValue().id();
-            long matches = 0;
-            for (RawBinding binding : unit.bindings()) {
-                if (binding.allocationId() == id) {
-                    matches++;
-                }
-            }
-            if (matches != 1) {
+            if (unit.registrations(id).size() != 1) {
                 return fail(op, unit, facts, R_FUNCTION_BINDING,
                     SemanticCapability.FOUNDATION_VALUES,
                     origin(R_FUNCTION_BINDING, "function-typed result ValueId " + id
@@ -4485,13 +4467,7 @@ public final class SemanticIrValidator {
                         + binding.allocationId() + " carries no materializingBoundaryOpId "
                         + "(the correlation id naming its producing host crossing)"));
             }
-            RawOp crossing = null;
-            for (RawOp op : unit.ops()) {
-                if (op.opId().equals(binding.materializingBoundaryOpId())) {
-                    crossing = op;
-                    break;
-                }
-            }
+            RawOp crossing = unit.operation(binding.materializingBoundaryOpId());
             if (crossing == null
                     || enumByName(SemanticOpKind.class, crossing.kind()) != SemanticOpKind.BOUNDARY
                     || enumByName(BoundaryKind.class, optionalString(crossing.payload(), "kind"))
@@ -4570,9 +4546,8 @@ public final class SemanticIrValidator {
                         + op.opId() + " carries no input allocation identity"));
             }
             long matches = 0;
-            for (RawBinding binding : unit.bindings()) {
-                if (binding.allocationId() == input.id()
-                        && "hostFunctionValue".equals(binding.shape())
+            for (RawBinding binding : unit.registrations(input.id())) {
+                if ("hostFunctionValue".equals(binding.shape())
                         && op.opId().equals(binding.materializingBoundaryOpId())
                         && descriptor.canonicalSpecText().equals(binding.descriptor())) {
                     matches++;
@@ -4607,13 +4582,7 @@ public final class SemanticIrValidator {
                         + binding.allocationId() + " carries no materializingBoundaryOpId "
                         + "(the correlation id naming its producing op)"));
             }
-            RawOp producing = null;
-            for (RawOp op : unit.ops()) {
-                if (op.opId().equals(binding.materializingBoundaryOpId())) {
-                    producing = op;
-                    break;
-                }
-            }
+            RawOp producing = unit.operation(binding.materializingBoundaryOpId());
             if (producing == null) {
                 return fail((RawOp) null, unit, facts, R_FUNCTION_BINDING,
                     SemanticCapability.FOUNDATION_VALUES,

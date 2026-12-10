@@ -82,7 +82,7 @@ public record RawUnit(
         functions = List.copyOf(Objects.requireNonNull(functions, "functions must not be null"));
         Objects.requireNonNull(moduleInit, "moduleInit must not be null");
         exportPlan = List.copyOf(Objects.requireNonNull(exportPlan, "exportPlan must not be null"));
-        bindings = List.copyOf(Objects.requireNonNull(bindings, "bindings must not be null"));
+        bindings = new IndexedBindings(Objects.requireNonNull(bindings, "bindings must not be null"));
         ops = new IndexedOperations(Objects.requireNonNull(ops, "ops must not be null"));
         Objects.requireNonNull(bodyTable, "bodyTable must not be null");
         Objects.requireNonNull(classFactories, "classFactories must not be null");
@@ -92,6 +92,31 @@ public record RawUnit(
     /** Lookup preserves the first occurrence; duplicate admission still walks the ordered list. */
     RawOp operation(OpId id) {
         return ((IndexedOperations) ops).byId.get(id);
+    }
+
+    /** All registrations for an allocation, in raw order; duplicate rows remain visible. */
+    List<RawBinding> registrations(long allocationId) {
+        return ((IndexedBindings) bindings).byAllocation.getOrDefault(allocationId, List.of());
+    }
+
+    private static final class IndexedBindings extends java.util.AbstractList<RawBinding>
+            implements java.util.RandomAccess {
+        private final List<RawBinding> ordered;
+        private final Map<Long,List<RawBinding>> byAllocation;
+
+        IndexedBindings(List<RawBinding> bindings) {
+            ordered = List.copyOf(bindings);
+            var index = new java.util.HashMap<Long,List<RawBinding>>();
+            for (RawBinding binding : ordered)
+                index.computeIfAbsent(binding.allocationId(), ignored -> new ArrayList<>()).add(binding);
+            index.replaceAll((id, rows) -> List.copyOf(rows));
+            byAllocation = java.util.Collections.unmodifiableMap(index);
+        }
+
+        @Override public RawBinding get(int index) { return ordered.get(index); }
+        @Override public int size() { return ordered.size(); }
+        @Override public java.util.Iterator<RawBinding> iterator() { return ordered.iterator(); }
+        @Override public java.util.Spliterator<RawBinding> spliterator() { return ordered.spliterator(); }
     }
 
     /** Immutable ordered transport facts plus an invocation-local lookup accelerator. */
