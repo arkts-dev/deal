@@ -44,13 +44,17 @@ public final class EffectAnalysis {
     }
     private static final class State {
         EffectStateMap<BindingRef,Set<AccessPath>> variables=new EffectStateMap<>();
-        EffectStateMap<AccessPath,Set<AccessPath>> heap=new EffectStateMap<>();
+        private static final EffectStateMap<AccessPath,Set<AccessPath>> EMPTY_SLOTS=new EffectStateMap<>();
+        EffectStateMap<HeapRoot,EffectStateMap<AccessPath,Set<AccessPath>>> heap=new EffectStateMap<>();
         EffectStateMap<AccessPath,Boolean> escaped=new EffectStateMap<>();
         EffectStateMap<BindingRef,Boolean> escapedCells=new EffectStateMap<>();
         // Computed keys and repeated allocations can share a slot; union immutable origins.
         void addHeap(AccessPath slot,Set<AccessPath> values,Set<AccessPath> absent){
-            heap=heap.put(slot,joinOrigins(heap.getOrDefault(slot,absent),values));
+            var slots=slots(slot.root());
+            heap=heap.put(slot.root(),slots.put(slot,joinOrigins(slots.getOrDefault(slot,absent),values)));
         }
+        EffectStateMap<AccessPath,Set<AccessPath>> slots(HeapRoot root){return heap.getOrDefault(root,EMPTY_SLOTS);}
+        Set<AccessPath> value(AccessPath slot){return slots(slot.root()).get(slot);}
         private static Set<AccessPath> joinOrigins(Set<AccessPath> left,Set<AccessPath> right){
             if(left==right||left.containsAll(right))return left;
             var out=new LinkedHashSet<>(left);out.addAll(right);return Set.copyOf(out);
@@ -71,14 +75,31 @@ public final class EffectAnalysis {
                 var original=Set.of(new AccessPath(new HeapRoot.Binding(key),List.of()));
                 variables=variables.put(key,joinOrigins(left==null?original:left,right==null?original:right));
             });
-            heap.differences(other.heap,(key,left,right)->{
-                // An absent borrowed heap slot represents its own path, not an empty set.
-                Set<AccessPath> original=key.root() instanceof HeapRoot.Binding?Set.of(key):Set.of();
-                heap=heap.put(key,joinOrigins(left==null?original:left,right==null?original:right));
+            heap.differences(other.heap,(root,left,right)->{
+                var a=left==null?EMPTY_SLOTS:left;
+                var b=right==null?EMPTY_SLOTS:right;
+                var merged=new HeapJoin(a);
+                a.differences(b,(key,l,r)->{
+                    // An absent borrowed heap slot represents its own path, not an empty set.
+                    Set<AccessPath> original=root instanceof HeapRoot.Binding?Set.of(key):Set.of();
+                    merged.slots=merged.slots.put(key,joinOrigins(l==null?original:l,r==null?original:r));
+                });
+                heap=heap.put(root,merged.slots);
             });
         }
-        boolean sameFacts(State other){return reachable==other.reachable&&variables.sameFacts(other.variables)&&heap.sameFacts(other.heap)
-            &&escaped.sameFacts(other.escaped)&&escapedCells.sameFacts(other.escapedCells);}
+        private static final class HeapJoin {
+            EffectStateMap<AccessPath,Set<AccessPath>> slots;
+            HeapJoin(EffectStateMap<AccessPath,Set<AccessPath>> slots){this.slots=slots;}
+        }
+        boolean sameFacts(State other){
+            if(reachable!=other.reachable||!variables.sameFacts(other.variables)
+                ||!escaped.sameFacts(other.escaped)||!escapedCells.sameFacts(other.escapedCells))return false;
+            boolean[] same={true};
+            heap.differences(other.heap,(root,left,right)->{
+                if(left==null||right==null||!left.sameFacts(right))same[0]=false;
+            });
+            return same[0];
+        }
     }
     /** Abrupt states never execute the remainder of their lexical block. Loops consume only their own exits. */
     private static final class Exits {
@@ -141,8 +162,9 @@ public final class EffectAnalysis {
         Set<AccessPath> dereference(Set<AccessPath> paths,State state){
             var out=new LinkedHashSet<AccessPath>();
             for(AccessPath path:paths){
-                Set<AccessPath> values=state.heap.get(path);if(values==null)out.add(path);else out.addAll(values);
-                state.heap.forEach((slot,origins)->{if(overlaps(path,slot))out.addAll(origins);});
+                var slots=state.slots(path.root());
+                Set<AccessPath> values=slots.get(path);if(values==null)out.add(path);else out.addAll(values);
+                slots.forEach((slot,origins)->{if(overlaps(path,slot))out.addAll(origins);});
             }return out;
         }
         boolean overlaps(AccessPath left,AccessPath right){
@@ -293,7 +315,7 @@ public final class EffectAnalysis {
                     Set<AccessPath> slots=storage(n,state,context,active);reads.addAll(slots);
                     if(source.typeOf(n.object()) instanceof Type.Nullable
                         ||(source.typeOf(n.object()) instanceof Type.Table||source.typeOf(n.object()) instanceof Type.Class)
-                            &&slots.stream().anyMatch(slot->state.heap.get(slot)==null))mayThrow(state,Set.of());
+                            &&slots.stream().anyMatch(slot->state.value(slot)==null))mayThrow(state,Set.of());
                     yield dereference(slots,state);
                 }
                 case IndexExpr n -> {Set<AccessPath> slots=storage(n,state,context,active);reads.addAll(slots);mayThrow(state,Set.of());yield dereference(slots,state);}
@@ -437,13 +459,15 @@ public final class EffectAnalysis {
         }
         private Set<AccessPath> reachable(Set<AccessPath> roots,State state) {
             var result=new LinkedHashSet<>(roots);
-            int before;
-            do {
-                before=result.size();
-                state.heap.forEach((slot,origins)->{
-                    if(result.stream().anyMatch(p->p.root().equals(slot.root())))result.addAll(origins);
+            var pending=new ArrayDeque<>(roots);
+            var visited=new HashSet<HeapRoot>();
+            while(!pending.isEmpty()) {
+                var root=pending.removeFirst().root();
+                if(!visited.add(root))continue;
+                state.slots(root).forEach((slot,origins)->{
+                    for(var origin:origins)if(result.add(origin))pending.addLast(origin);
                 });
-            } while(before!=result.size());
+            }
             return result;
         }
         private boolean scalarDeclaration(BindingRef binding) {
@@ -474,7 +498,7 @@ public final class EffectAnalysis {
             if(array&&Set.of("push","pop","splice").contains(method)) {
                 writes.addAll(elements);writes.addAll(step(receiver,new PathStep.Key("length"),call));
                 if(method.equals("push")&&!arguments.isEmpty())for(AccessPath slot:elements){
-                    state.addHeap(slot,arguments.get(0),Set.of(slot));alias(call,slot,state.heap.get(slot));
+                    state.addHeap(slot,arguments.get(0),Set.of(slot));alias(call,slot,state.value(slot));
                     escapeStore(state,slot,arguments.get(0));
                 }
                 if(method.equals("splice")) {
@@ -569,7 +593,7 @@ public final class EffectAnalysis {
             var pending=new ArrayDeque<>(paths);
             while(!pending.isEmpty()) {
                 AccessPath path=pending.removeFirst();
-                state.heap.forEach((slot,origins)->{
+                state.slots(path.root()).forEach((slot,origins)->{
                     if(contains(path,slot))for(AccessPath value:origins)if(visited.add(value))pending.addLast(value);
                 });
                 if(path.steps().isEmpty()&&path.root() instanceof HeapRoot.Binding b)

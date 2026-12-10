@@ -50,6 +50,29 @@ public final class EffectHeapLifecycleTest {
             CompilerSourceApiTest.require(!summary.writes().isEmpty(),test.name()+": assignment observed");
         }
     }
+    static void unrelatedRoots(){
+        var noise=new StringBuilder();
+        for(int i=0;i<256;i++)noise.append("let unrelated").append(i).append(": number[][] = [[0]];\n");
+        var source=CompilerSourceApiTest.check("""
+            function probe(borrowed: number[], sibling: number[], key: string, branch: boolean): void {
+                let selected: Record<string, unknown> = {fixed: [0]};
+                let unrelated: Record<string, unknown> = {fixed: sibling};
+            """+noise+"""
+                if (branch) selected[key] = borrowed;
+                (selected.fixed as number[])[0] = 9;
+                JSON.stringify(selected);
+            }
+            """);
+        var root=CompilerSourceApiTest.binding(source,"probe");
+        var summary=EffectAnalysis.summarize(source,Set.of(root)).get(root);
+        var borrowed=new HeapRoot.Binding(CompilerSourceApiTest.binding(source,"borrowed"));
+        var sibling=new HeapRoot.Binding(CompilerSourceApiTest.binding(source,"sibling"));
+        CompilerSourceApiTest.require(summary.unknowns().isEmpty(),"unrelated heap roots do not exhaust the effect budget");
+        CompilerSourceApiTest.require(summary.writes().contains(new AccessPath(borrowed,List.of(new PathStep.Element())))
+            &&summary.writes().stream().noneMatch(p->p.root().equals(sibling)),"wildcard lookup after join stays in the selected root");
+        CompilerSourceApiTest.require(summary.reads().contains(new AccessPath(borrowed,List.of()))
+            &&summary.reads().stream().noneMatch(p->p.root().equals(sibling)&&!p.steps().isEmpty()),"graph traversal reaches wildcard origins");
+    }
     private static void invalidFactDependencies(){
         for(Map<String,String> sources:List.of(
             Map.of("host.d.deal","export function h(x: number,x: number): number;",
@@ -224,7 +247,7 @@ public final class EffectHeapLifecycleTest {
         expected.append("7:7\n8\n9\n11\n");
     }
     public static void main(String[] args) throws Exception {
-        run();neverHostCompletion();invalidFactDependencies();analysisLimits();
+        run();unrelatedRoots();neverHostCompletion();invalidFactDependencies();analysisLimits();
         var program=new StringBuilder("class Box { n: number; }\n");
         var main=new StringBuilder("export function main(): void {\n");
         var expected=new StringBuilder();
