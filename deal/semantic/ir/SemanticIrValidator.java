@@ -7,6 +7,7 @@ import deal.semantic.ClassRegistrationSeeds;
 import deal.semantic.ControlFlowValidator;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -271,7 +272,7 @@ public final class SemanticIrValidator {
      */
     public static final class ProjectHeadAdmission {
         private final ComparisonFacts facts;
-        private final Map<LoweredModuleUnit, RawUnit> checkedUnits = new IdentityHashMap<>();
+        private final Set<LoweredModuleUnit> headChecked = Collections.newSetFromMap(new IdentityHashMap<>());
         /** The closure projection of the same units: built once, on the first project stage. */
         private Map<String, RawUnit> closure;
 
@@ -284,7 +285,7 @@ public final class SemanticIrValidator {
             RawUnit raw = RawUnit.fromTyped(unit);
             var failure = validateRawUnitHead(raw, facts, Map.of(), null);
             if (failure.isEmpty()) {
-                checkedUnits.put(unit, raw);
+                headChecked.add(unit);
                 // The first admitted unit composes the closure projection of the
                 // whole lowering: every projection it holds stays reachable for
                 // the length of that lowering.
@@ -296,16 +297,16 @@ public final class SemanticIrValidator {
         /** Finish closure-dependent checks; the proof cannot escape this lowering. */
         public Optional<CompilerDiagnostic> finish(ExecutableLoweredProject project) {
             try {
-                return validateProjectHead(project, facts, checkedUnits, closure);
+                return validateProjectHead(project, facts, headChecked, closure);
             } finally {
-                checkedUnits.clear();
+                headChecked.clear();
                 closure = null;
             }
         }
     }
 
     private static Optional<CompilerDiagnostic> validateProjectHead(ExecutableLoweredProject project,
-            ComparisonFacts facts, Map<LoweredModuleUnit, RawUnit> checkedUnits,
+            ComparisonFacts facts, Set<LoweredModuleUnit> headChecked,
             Map<String, RawUnit> retainedClosure) {
         Objects.requireNonNull(project, "project must not be null");
         Objects.requireNonNull(facts, "facts must not be null");
@@ -313,10 +314,7 @@ public final class SemanticIrValidator {
         if (moduleKeys.isPresent()) return moduleKeys;
         Map<String, RawUnit> closure = new LinkedHashMap<>();
         for (LoweredModuleUnit unit : project.modules().values()) {
-            RawUnit raw = checkedUnits == null ? null : checkedUnits.get(unit);
-            if (raw == null && retainedClosure != null) {
-                raw = retainedClosure.get(unit.moduleId().path());
-            }
+            RawUnit raw = retainedClosure == null ? null : retainedClosure.get(unit.moduleId().path());
             if (raw == null) raw = RawUnit.fromTyped(unit);
             closure.put(raw.modulePath(), raw);
         }
@@ -327,10 +325,15 @@ public final class SemanticIrValidator {
         if (structure.isPresent()) {
             return structure;
         }
+        // A unit whose head this lowering already ran is admitted over the
+        // closure-dependent rules only: the head is position-pinned to the
+        // unit's production, and running it again would traverse every op a
+        // second time for facts it has already established.
         for (LoweredModuleUnit unit : project.modules().values()) {
             RawUnit raw = closure.get(unit.moduleId().path());
+            boolean headEstablished = headChecked != null && headChecked.contains(unit);
             ExternalModuleInterface ownInterface = project.interfaceIndex().modules().get(unit.moduleId());
-            Optional<CompilerDiagnostic> failure = checkedUnits != null && checkedUnits.containsKey(unit)
+            Optional<CompilerDiagnostic> failure = headEstablished
                 ? validateClosureHead(raw, facts, closure, ownInterface)
                 : validateRawUnitHead(raw, facts, closure, ownInterface);
             if (failure.isPresent()) {
