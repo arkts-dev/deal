@@ -96,12 +96,26 @@ public final class ContractSnapshotCanonicalizer {
      */
     public static CanonicalJson.Value toJson(OperationContractSnapshot snapshot) {
         Objects.requireNonNull(snapshot, "snapshot must not be null");
+        return toJson(snapshot, null);
+    }
+
+    /**
+     * The same mapping over an already rendered payload projection: a
+     * producer that holds the payload value it just rendered hands it in
+     * instead of having the snapshot render it a second time. Passing
+     * {@code null} renders it here, so both entries emit identical bytes.
+     */
+    static CanonicalJson.Value toJson(OperationContractSnapshot snapshot,
+                                      CanonicalJson.Value payloadValue) {
+        Objects.requireNonNull(snapshot, "snapshot must not be null");
+        CanonicalJson.Value rendered = payloadValue != null
+            ? payloadValue : payloadJson(snapshot.payload());
         return CanonicalJson.obj(
             CanonicalJson.e(FIELD_FAILURE_POLICY, CanonicalJson.str(snapshot.failurePolicy().name())),
             CanonicalJson.e(FIELD_OP_KIND, CanonicalJson.str(snapshot.opKind().name())),
             CanonicalJson.e(FIELD_OPERAND_TYPES, CanonicalJson.arr(
                 snapshot.operandTypes().stream().map(d -> (CanonicalJson.Value) descriptorText(d)).toList())),
-            CanonicalJson.e(FIELD_PAYLOAD, payloadJson(snapshot.payload())),
+            CanonicalJson.e(FIELD_PAYLOAD, rendered),
             CanonicalJson.e(FIELD_REFERENCED_SEMANTIC_IDS, CanonicalJson.arr(
                 snapshot.referencedSemanticIds().stream().map(ContractSnapshotCanonicalizer::semanticIdJson).toList())),
             CanonicalJson.e(FIELD_RESULT_TYPE, resultTypeJson(snapshot.resultType())),
