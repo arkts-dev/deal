@@ -260,13 +260,20 @@ public final class SemanticIrValidator {
      */
     public static Optional<CompilerDiagnostic> validateProjectHead(
             ExecutableLoweredProject project, ComparisonFacts facts) {
-        return validateProjectHead(project, facts, null);
+        return validateProjectHead(project, facts, null, null);
     }
 
-    /** One production lowering's two admission stages over the same immutable units. */
+    /**
+     * One production lowering's two admission stages over the same immutable
+     * units. The unit head's projection is carried into the project stage: the
+     * closure pass consumes the exact projection the standalone head admitted,
+     * so a module's facts are projected once instead of once per stage.
+     */
     public static final class ProjectHeadAdmission {
         private final ComparisonFacts facts;
         private final Map<LoweredModuleUnit, RawUnit> checkedUnits = new IdentityHashMap<>();
+        /** The closure projection of the same units: built once, on the first project stage. */
+        private Map<String, RawUnit> closure;
 
         public ProjectHeadAdmission(ComparisonFacts facts) {
             this.facts = Objects.requireNonNull(facts);
@@ -276,22 +283,30 @@ public final class SemanticIrValidator {
         public Optional<CompilerDiagnostic> checkUnit(LoweredModuleUnit unit) {
             RawUnit raw = RawUnit.fromTyped(unit);
             var failure = validateRawUnitHead(raw, facts, Map.of(), null);
-            if (failure.isEmpty()) checkedUnits.put(unit, raw);
+            if (failure.isEmpty()) {
+                checkedUnits.put(unit, raw);
+                // The first admitted unit composes the closure projection of the
+                // whole lowering: every projection it holds stays reachable for
+                // the length of that lowering.
+                if (closure == null) closure = RawUnit.closureProjections();
+            }
             return failure;
         }
 
         /** Finish closure-dependent checks; the proof cannot escape this lowering. */
         public Optional<CompilerDiagnostic> finish(ExecutableLoweredProject project) {
             try {
-                return validateProjectHead(project, facts, checkedUnits);
+                return validateProjectHead(project, facts, checkedUnits, closure);
             } finally {
                 checkedUnits.clear();
+                closure = null;
             }
         }
     }
 
     private static Optional<CompilerDiagnostic> validateProjectHead(ExecutableLoweredProject project,
-            ComparisonFacts facts, Map<LoweredModuleUnit, RawUnit> checkedUnits) {
+            ComparisonFacts facts, Map<LoweredModuleUnit, RawUnit> checkedUnits,
+            Map<String, RawUnit> retainedClosure) {
         Objects.requireNonNull(project, "project must not be null");
         Objects.requireNonNull(facts, "facts must not be null");
         Optional<CompilerDiagnostic> moduleKeys = checkProjectModuleKeys(project, facts);
@@ -299,6 +314,9 @@ public final class SemanticIrValidator {
         Map<String, RawUnit> closure = new LinkedHashMap<>();
         for (LoweredModuleUnit unit : project.modules().values()) {
             RawUnit raw = checkedUnits == null ? null : checkedUnits.get(unit);
+            if (raw == null && retainedClosure != null) {
+                raw = retainedClosure.get(unit.moduleId().path());
+            }
             if (raw == null) raw = RawUnit.fromTyped(unit);
             closure.put(raw.modulePath(), raw);
         }

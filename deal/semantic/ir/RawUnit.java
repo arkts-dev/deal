@@ -1,6 +1,7 @@
 package deal.semantic.ir;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -185,6 +186,24 @@ public record RawUnit(
         var conversions = CONVERSIONS.get();
         if (conversions == null) return convertTyped(unit);
         return reuse(conversions.units, unit, RawUnit::convertTyped, 4);
+    }
+
+    /**
+     * The projections built so far in this thread's conversion scope, keyed by
+     * module path: the closure view of the units a lowering holds. An
+     * admission stage consumes the projections its preceding stage already
+     * built instead of converting the same units again; each stage still
+     * reads its own copy of the map, so one stage cannot observe another's
+     * mutation of it.
+     */
+    public static Map<String, RawUnit> closureProjections() {
+        var conversions = CONVERSIONS.get();
+        if (conversions == null) return Map.of();
+        Map<String, RawUnit> closure = new LinkedHashMap<>();
+        for (RawUnit unit : conversions.units.values()) {
+            closure.putIfAbsent(unit.modulePath(), unit);
+        }
+        return Map.copyOf(closure);
     }
 
     private static <K, V> V reuse(java.util.IdentityHashMap<K, V> cache, K key,
