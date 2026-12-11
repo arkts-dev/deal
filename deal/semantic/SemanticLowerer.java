@@ -1133,43 +1133,66 @@ public final class SemanticLowerer {
         }
         SemanticIdAllocator allocator = SemanticIdAllocator.over(closureOrder);
 
+        // The accumulator views of the walk: the provider-keyed view of the
+        // same accumulated facts selects the exact declaring provider of a
+        // construction (never an identity-keyed first match), the annotation
+        // index is built once from the checked declarations, and a duplicate
+        // canonical identity has no selectable JSON owner.
+        Map<ClassId, SharedFactoryFacts> inProjectFactoryFacts = new LinkedHashMap<>();
+        Map<deal.semantic.ir.ClassFactoryId, SharedFactoryFacts>
+            inProjectProviderFacts = new LinkedHashMap<>();
+        Map<ModuleId, Map<ClassId, deal.semantic.ir.ClassFactoryId>>
+            providerConstructionEntries = constructionEntriesOf(interfaceIndex);
+        Map<ModuleId, DeclaredParameterAnnotations> declaredParameterAnnotations =
+            declaredParameterAnnotationIndex(checkedProject);
+        java.util.Set<ClassId> projectAmbiguousClassIds =
+            ambiguousProjectClassIds(checkedProject);
+        JsonPlanFacts jsonPlanFacts = jsonPlanFacts(checkedProject);
+        ClassConstructionValidator.JsonSchemaContext dependencyLayouts =
+            ClassConstructionValidator.JsonSchemaContext.forProject(interfaceIndex, seeds.seeds());
+
         var headAdmission = new SemanticIrValidator.ProjectHeadAdmission(comparisonFacts);
+        try (var ahead = new UnitHeadAhead()) {
+            return walkProject(invocation, checkedProject, interfaceIndex, requirementManifests,
+                declarationSurface, declarationModuleIdentities, builtinError, callbackExports,
+                interfaceHash, capabilityRegistryHash, comparisonFacts, allocator, seeds,
+                inProjectFactoryFacts, inProjectProviderFacts, providerConstructionEntries,
+                declaredParameterAnnotations, projectAmbiguousClassIds, jsonPlanFacts,
+                dependencyLayouts, namespaceRecorder, headAdmission, ahead);
+        }
+    }
+
+    /** The dependency-ordered project walk with the unit-head checks scheduled ahead. */
+    private static ProjectLoweringResult walkProject(
+            CompilerInvocation invocation, CheckedProjectInput checkedProject,
+            deal.semantic.ir.ProjectInterfaceIndex interfaceIndex,
+            List<SemanticRequirementManifest> requirementManifests,
+            HostDeclarationSurface declarationSurface,
+            Map<ModuleId, CanonicalModuleIdentity> declarationModuleIdentities,
+            BuiltinErrorDeclaration builtinError, Set<String> callbackExports,
+            String interfaceHash, String capabilityRegistryHash,
+            SemanticIrValidator.ComparisonFacts comparisonFacts, SemanticIdAllocator allocator,
+            ClassRegistrationSeeds.Production seeds,
+            Map<ClassId, SharedFactoryFacts> inProjectFactoryFacts,
+            Map<deal.semantic.ir.ClassFactoryId, SharedFactoryFacts> inProjectProviderFacts,
+            Map<ModuleId, Map<ClassId, deal.semantic.ir.ClassFactoryId>> providerConstructionEntries,
+            Map<ModuleId, DeclaredParameterAnnotations> declaredParameterAnnotations,
+            java.util.Set<ClassId> projectAmbiguousClassIds, JsonPlanFacts jsonPlanFacts,
+            ClassConstructionValidator.JsonSchemaContext dependencyLayouts,
+            NamespaceRegistrations.Recorder namespaceRecorder,
+            SemanticIrValidator.ProjectHeadAdmission headAdmission, UnitHeadAhead ahead) {
         Map<ModuleId, LoweredModuleUnit> units = new LinkedHashMap<>();
         Map<ModuleId, StructuredBodyTable> tables = new LinkedHashMap<>();
         Map<ModuleId, deal.semantic.ir.ClassFactoryRegistry> registries =
             new LinkedHashMap<>();
         Map<ModuleId, Map<String, OpId>> calleeExternalEntries = new LinkedHashMap<>();
 
-        Map<ClassId, SharedFactoryFacts> inProjectFactoryFacts =
-            new LinkedHashMap<>();
-        // The provider-keyed view of the same accumulated facts (the
-        // declared class occurrence's construction entry to its facts): a
-        // canonical ClassId can carry two declarations only in a
-        // harness-synthesized carrier, so the recorded construction entry
-        // — never the identity-keyed first match — selects the exact
-        // declaring provider of a construction.
-        Map<deal.semantic.ir.ClassFactoryId, SharedFactoryFacts>
-            inProjectProviderFacts = new LinkedHashMap<>();
-        Map<ModuleId, Map<ClassId, deal.semantic.ir.ClassFactoryId>>
-            providerConstructionEntries = constructionEntriesOf(interfaceIndex);
 
         // (4b) The declared-parameter-annotation index of the one lowering
         // (canonical failure-projection authority P3): built once from the
         // checked project's declarations before the module walk, so every
         // declaration-owned parameter boundary carries the callee's declared
         // annotation span rather than the call site.
-        Map<ModuleId, DeclaredParameterAnnotations> declaredParameterAnnotations =
-            declaredParameterAnnotationIndex(checkedProject);
-        // The project-wide same-identity sibling declarations: a field or
-        // JSON link of such an identity needs its recorded exact declaring
-        // provider and fails closed without one (never a first alias).
-        java.util.Set<ClassId> projectAmbiguousClassIds =
-            ambiguousProjectClassIds(checkedProject);
-        // Every class declaration contributes a contextual schema. A duplicate
-        // canonical identity has no selectable JSON owner, regardless of comments.
-        JsonPlanFacts jsonPlanFacts = jsonPlanFacts(checkedProject);
-        ClassConstructionValidator.JsonSchemaContext dependencyLayouts =
-            ClassConstructionValidator.JsonSchemaContext.forProject(interfaceIndex, seeds.seeds());
 
         for (CheckedModuleInput module : checkedProject.modules()) {
             SemanticRequirementManifest manifest =
@@ -1194,7 +1217,7 @@ public final class SemanticLowerer {
             LoweredProjectModule lowered = lowerProjectModule(module, manifest,
                 invocation.semanticProfile(), interfaceHash, capabilityRegistryHash, allocator,
                 calleeExternalEntries, callbackExports, seeds.seeds(),
-                ownInterface, comparisonFacts, headAdmission,
+                ownInterface, comparisonFacts, headAdmission, ahead,
                 inProjectFactoryFacts, inProjectProviderFacts,
                 providerConstructionEntries, declaredParameterAnnotations,
                 projectAmbiguousClassIds, jsonPlanFacts, dependencyLayouts);
@@ -1377,6 +1400,7 @@ public final class SemanticLowerer {
             deal.semantic.ir.ExternalModuleInterface ownInterface,
             SemanticIrValidator.ComparisonFacts comparisonFacts,
             SemanticIrValidator.ProjectHeadAdmission headAdmission,
+            UnitHeadAhead ahead,
             Map<ClassId, SharedFactoryFacts> sharedFactories,
             Map<deal.semantic.ir.ClassFactoryId, SharedFactoryFacts>
                 providerFactoryFacts,
@@ -1417,16 +1441,49 @@ public final class SemanticLowerer {
             module.imports().stream().map(ResolvedImport::resolvedModuleId).toList(),
             profile, interfaceHash, capabilityRegistryHash,
             ContainerClaimingSeam.E9_GATE_ACTIVATION);
+        // The head check of the unit just produced runs on the ahead worker
+        // while this module's remaining admission work proceeds; the composed
+        // chain consumes it at the head's own pinned position.
+        java.util.concurrent.Future<Optional<CompilerDiagnostic>> headAhead =
+            headAdmission == null ? null
+                : headAdmission.checkUnitAhead(unit, ahead == null ? null : ahead.workers());
         Optional<CompilerDiagnostic> unitChain = validateProjectUnit(unit,
             unit.bodyTable(), comparisonFacts, unit.classBindingFacts(),
             unit.classFactories(), ownInterface,
             Map.copyOf(sharedFactories), seeds.registrations(),
             Map.copyOf(providerFactoryFacts),
-            jsonPlanFacts.ambiguous(), dependencyLayouts, headAdmission);
+            jsonPlanFacts.ambiguous(), dependencyLayouts, headAdmission, headAhead);
         if (unitChain.isPresent()) {
             return LoweredProjectModule.failure(List.of(unitChain.get()));
         }
         return new LoweredProjectModule(unit, lowerer.recordedEntries(), List.of());
+    }
+
+    /**
+     * The worker pool that runs a unit's head check ahead of that module's own
+     * lowering. The head over a module's produced unit reads only that unit's
+     * facts; the lowering still consumes every outcome at the module's own
+     * position, so no diagnostic is observed out of order. A host with no
+     * spare core gets no pool and every head runs on demand.
+     */
+    private static final class UnitHeadAhead implements AutoCloseable {
+        private final java.util.concurrent.ExecutorService workers;
+
+        UnitHeadAhead() {
+            int threads = Math.min(4, Math.max(0, Runtime.getRuntime().availableProcessors() - 1));
+            this.workers = threads == 0 ? null
+                : java.util.concurrent.Executors.newFixedThreadPool(threads, runnable -> {
+                    Thread thread = new Thread(runnable, "deal-unit-head");
+                    thread.setDaemon(true);
+                    return thread;
+                });
+        }
+
+        java.util.concurrent.ExecutorService workers() { return workers; }
+
+        @Override public void close() {
+            if (workers != null) workers.shutdownNow();
+        }
     }
 
     private static void accumulateInProjectFactoryFacts(
@@ -1595,7 +1652,7 @@ public final class SemanticLowerer {
             ClassConstructionValidator.JsonSchemaContext dependencyLayouts) {
         return validateProjectUnit(unit, table, facts, bindingFacts, factories, ownInterface,
             sharedFactories, declarationClasses, providerFactoryFacts, ambiguousJsonPlanClassIds,
-            dependencyLayouts, null);
+            dependencyLayouts, null, null);
     }
 
     private static Optional<CompilerDiagnostic> validateProjectUnit(
@@ -1608,7 +1665,8 @@ public final class SemanticLowerer {
             Map<deal.semantic.ir.ClassFactoryId, SharedFactoryFacts> providerFactoryFacts,
             java.util.Set<ClassId> ambiguousJsonPlanClassIds,
             ClassConstructionValidator.JsonSchemaContext dependencyLayouts,
-            SemanticIrValidator.ProjectHeadAdmission headAdmission) {
+            SemanticIrValidator.ProjectHeadAdmission headAdmission,
+            java.util.concurrent.Future<Optional<CompilerDiagnostic>> headAhead) {
         Objects.requireNonNull(unit, "unit must not be null");
         Objects.requireNonNull(table, "table must not be null");
         Objects.requireNonNull(facts, "facts must not be null");
@@ -1631,7 +1689,8 @@ public final class SemanticLowerer {
         ClassBindingFacts ownedBindingFacts = unit.classBindingFacts();
         deal.semantic.ir.ClassFactoryRegistry ownedFactories = unit.classFactories();
         Optional<CompilerDiagnostic> validation = headAdmission == null
-            ? SemanticIrValidator.validateUnitHead(unit, facts) : headAdmission.checkUnit(unit);
+            ? SemanticIrValidator.validateUnitHead(unit, facts)
+            : headAdmission.checkUnit(unit, headAhead);
         if (validation.isPresent()) {
             return validation;
         }

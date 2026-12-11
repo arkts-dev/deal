@@ -280,6 +280,25 @@ public final class SemanticIrValidator {
             this.facts = Objects.requireNonNull(facts);
         }
 
+        /**
+         * Submit one head check for a unit the caller is about to lower: the
+         * projection and the rule pass run on the caller's worker, and the
+         * outcome is consumed through {@link #checkUnit} at the caller's own
+         * position. Scheduling only — the same check, the same first failure
+         * and the same head position.
+         */
+        public java.util.concurrent.Future<Optional<CompilerDiagnostic>> checkUnitAhead(
+                LoweredModuleUnit unit, java.util.concurrent.ExecutorService workers) {
+            Objects.requireNonNull(unit, "unit must not be null");
+            if (workers == null) {
+                return java.util.concurrent.CompletableFuture.completedFuture(checkUnit(unit));
+            }
+            return workers.submit(() -> {
+                RawUnit raw = RawUnit.fromTyped(unit);
+                return validateRawUnitHead(raw, facts, Map.of(), null);
+            });
+        }
+
         /** Preserve the standalone head's position before the other unit owners. */
         public Optional<CompilerDiagnostic> checkUnit(LoweredModuleUnit unit) {
             RawUnit raw = RawUnit.fromTyped(unit);
@@ -289,6 +308,31 @@ public final class SemanticIrValidator {
                 // The first admitted unit composes the closure projection of the
                 // whole lowering: every projection it holds stays reachable for
                 // the length of that lowering.
+                if (closure == null) closure = RawUnit.closureProjections();
+            }
+            return failure;
+        }
+
+        /** The outcome of a head check a caller's worker already ran. */
+        public Optional<CompilerDiagnostic> checkUnit(LoweredModuleUnit unit,
+                java.util.concurrent.Future<Optional<CompilerDiagnostic>> ahead) {
+            if (ahead == null) {
+                return checkUnit(unit);
+            }
+            Optional<CompilerDiagnostic> failure;
+            try {
+                failure = ahead.get();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return checkUnit(unit);
+            } catch (java.util.concurrent.ExecutionException failed) {
+                Throwable cause = failed.getCause();
+                if (cause instanceof RuntimeException runtime) throw runtime;
+                if (cause instanceof Error error) throw error;
+                throw new IllegalStateException(cause);
+            }
+            if (failure.isEmpty()) {
+                headChecked.add(unit);
                 if (closure == null) closure = RawUnit.closureProjections();
             }
             return failure;
