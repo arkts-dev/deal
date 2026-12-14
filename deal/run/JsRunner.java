@@ -36,7 +36,7 @@ final class JsRunner {
         try {
             Files.writeString(script, HOST_NODE_SHIM, StandardCharsets.UTF_8);
             ProcessBuilder builder = new ProcessBuilder("node", script.toString(),
-                dir.toString(), export == null ? "" : export, json ? "1" : "0");
+                dir.toString(), export == null ? "" : export);
             builder.command().addAll(jsHosts);
             builder.command().add("--");
             builder.command().addAll(RunArgs.wireAll(typedArgs));
@@ -65,7 +65,7 @@ final class JsRunner {
             else System.err.println(line);
             return status;
         }
-        RunResult.SourceLine source = null;
+        SourceLookup.SourceLine source = null;
         if (export != null) {
             int dot = export.lastIndexOf('.');
             source = SourceLookup.forExport(dir, export.substring(0, dot), export.substring(dot + 1),
@@ -112,11 +112,10 @@ final class JsRunner {
         // The run shim: one invocation of a compiled DEAL module.
         // Usage: node shim.js <dir> <module.export|> <json:0|1> [hostFile.js ...] [--run-args <json>] -- [args...]
         const fs = require('fs'), path = require('path');
-        const [dir, exportId, jsonFlag, ...rest] = process.argv.slice(2);
+        const [dir, exportId, ...rest] = process.argv.slice(2);
         const sep = rest.indexOf('--');
         const before = sep < 0 ? rest : rest.slice(0, sep);
         const wireArgs = sep < 0 ? rest : rest.slice(sep + 1);
-        const json = jsonFlag === '1';
         const hostFiles = before;
         function fail(code, message) {
           process.stderr.write(message + '\\n');
@@ -226,42 +225,6 @@ final class JsRunner {
         const rendered = renderValue(value);
         process.stdout.write('value=' + rendered + '\\n');
         process.exit(0);
-        // The source line of the named export: the emitter writes a
-        // `// <file>:<line>:<col>` provenance comment above every op, so the
-        // last one above the export's publish line names the export.
-        function sourceLine(exportId) {
-          if (!exportId) return null;
-          const dot = exportId.lastIndexOf('.');
-          const moduleFile = exportId.slice(0, dot).replace(/\\./g, '/');
-          const name = exportId.slice(dot + 1);
-          const artPath = path.join(dir, moduleFile + '.js');
-          try {
-            if (!fs.existsSync(artPath)) return null;
-            const lines = fs.readFileSync(artPath, 'utf8').split('\\n');
-            const at = lines.findIndex(l => l.includes('$rt.publishModule(') && l.includes('"' + name + '"'));
-            if (at < 0) return null;
-            // The publish line names the function constant; its definition line
-            // carries the export's own provenance comment.
-            const pub = /publishModule\\([^,]+,\\s*"[^"]+",\\s*(\\$[A-Za-z0-9_]+)\\)/.exec(lines[at]);
-            let anchor = at;
-            if (pub) {
-              const defAt = lines.findIndex(l => l.includes(' = $rt.function(') && l.includes('function ' + name + '$f('));
-              if (defAt >= 0) anchor = defAt;
-            }
-            for (let i = anchor; i >= 0; i--) {
-              const m = /^\\s*\\/\\/ (.+):(\\d+):(\\d+)\\s*$/.exec(lines[i]);
-              if (m) {
-                const file = m[1], line = Number(m[2]);
-                let text = '';
-                for (const cand of [path.resolve(dir, '..', '..', file), path.join(dir, file), file]) {
-                  if (fs.existsSync(cand)) { text = (fs.readFileSync(cand, 'utf8').split('\\n')[line - 1] || '').trim(); break; }
-                }
-                return {file, line, text};
-              }
-            }
-            return null;
-          } catch (e) { return null; }
-        }
         function renderValue(v) {
           if (v === null || v === undefined) return String(v);
           if (typeof v === 'number' || typeof v === 'boolean' || typeof v === 'string') return String(v);

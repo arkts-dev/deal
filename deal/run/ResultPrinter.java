@@ -10,7 +10,7 @@ final class ResultPrinter {
     private ResultPrinter() {}
 
     static String render(String rawValue, String failureCode, String failureMessage,
-            RunResult.SourceLine source, boolean json) {
+            SourceLookup.SourceLine source, boolean json) {
         if (failureCode != null) {
             if (json) {
                 return "{\"failure\":{\"code\":" + SourceLookup.quote(failureCode)
@@ -29,21 +29,6 @@ final class ResultPrinter {
         String line = source == null ? ""
             : " line=" + source.file() + ":" + source.line() + ": " + source.text();
         return "value=" + (rawValue == null ? "" : rawValue) + line;
-    }
-
-    /** The failure code/message of a raw shim line ({@code failure=CODE message}), or null. */
-    static String failureCode(String rawline) {
-        if (!rawline.startsWith("failure=")) return null;
-        String rest = rawline.substring("failure=".length());
-        int sp = rest.indexOf(' ');
-        return sp < 0 ? rest : rest.substring(0, sp);
-    }
-
-    static String failureMessage(String rawline) {
-        if (!rawline.startsWith("failure=")) return null;
-        String rest = rawline.substring("failure=".length());
-        int sp = rest.indexOf(' ');
-        return sp < 0 ? "" : rest.substring(sp + 1);
     }
 
     static String valueText(String rawline) {

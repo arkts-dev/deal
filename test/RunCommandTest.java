@@ -118,6 +118,11 @@ public final class RunCommandTest {
         check(wrongBackend.exitCode() == 2, "a --backend disagreeing with the output is an operational error");
         check(wrongBackend.err().contains("disagrees"), "the disagreement is named: " + wrongBackend.err());
 
+        // compile-only flags are refused on a compiled directory
+        Captured dirCompileFlag = capture("run", out.toString(), "--dump-ir", "main.twice");
+        check(dirCompileFlag.exitCode() == 2 && dirCompileFlag.err().contains("source entry"),
+            "a compile-only flag on a compiled directory is refused by name: " + dirCompileFlag.err());
+
         // --json carries exit 0 and the source line
         check(jsonCall.out().contains("\"exit\":0"), "the json result carries exit 0: " + jsonCall.out());
 
@@ -163,6 +168,8 @@ public final class RunCommandTest {
             Path productDir = root.resolve("proj/build/native/native");
             Captured llvmRun = capture("run", productDir.toString());
             check(llvmRun.exitCode() == 0, "deal run on the linked product returns its status: " + llvmRun.err());
+            Captured llvmJson = capture("run", productDir.toString(), "--json");
+            check(llvmJson.out().contains("\"exit\":0"), "the llvm json result carries exit: " + llvmJson.out());
         } else {
             check(llvmCompile.err().contains("clang") || llvmCompile.err().contains("native"),
                 "without the pinned clang the llvm compile fails closed by name: " + llvmCompile.err());

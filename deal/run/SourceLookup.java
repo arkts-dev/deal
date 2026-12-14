@@ -13,10 +13,13 @@ import java.util.List;
  */
 final class SourceLookup {
 
+    /** One source position, when the map sidecar names it. */
+    record SourceLine(String file, int line, String text) {}
+
     private SourceLookup() {}
 
     /** The source line of {@code module.export} in the compiled directory, or null. */
-    static RunResult.SourceLine forExport(Path dir, String module, String export,
+    static SourceLine forExport(Path dir, String module, String export,
             String artifactText) {
         if (module == null || export == null || artifactText == null) return null;
         List<String> lines = List.of(artifactText.split("\n", -1));
@@ -58,7 +61,7 @@ final class SourceLookup {
                     break;
                 }
             }
-            return new RunResult.SourceLine(file, sourceLine, text);
+            return new SourceLine(file, sourceLine, text);
         }
         return null;
     }

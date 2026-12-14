@@ -46,7 +46,7 @@ final class JvmRunner {
                 "-d", classes.toString()));
             compile.add(artifact.toString());
             Path launcher = classes.resolve("DealRunLauncher.java");
-            Files.writeString(launcher, launcherSource(className, module, name, json, !typedArgs.isEmpty(), null), StandardCharsets.UTF_8);
+            Files.writeString(launcher, launcherSource(className, module, name), StandardCharsets.UTF_8);
             compile.add(launcher.toString());
             Process javac = new ProcessBuilder(compile).redirectErrorStream(true).start();
             String javacOut = new String(javac.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
@@ -82,7 +82,7 @@ final class JvmRunner {
             else System.err.println(line);
             return status;
         }
-        RunResult.SourceLine source = SourceLookup.forExport(dir, module, name, SourceLookup.artifactText(dir, module));
+        SourceLookup.SourceLine source = SourceLookup.forExport(dir, module, name, SourceLookup.artifactText(dir, module));
         if (line.startsWith("failure=")) {
             String rest = line.substring("failure=".length());
             int tab = rest.indexOf('\t');
@@ -139,8 +139,7 @@ final class JvmRunner {
         }
     }
 
-    private static String launcherSource(String className, String module, String name,
-            boolean json, boolean runArgs, List<String> args) {
+    private static String launcherSource(String className, String module, String name) {
         StringBuilder sb = new StringBuilder();
         sb.append("import deal.codegen.jvm.JvmRuntime;\n");
         sb.append("public final class DealRunLauncher {\n");

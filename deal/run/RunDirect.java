@@ -65,7 +65,7 @@ final class RunDirect {
             return JsRunner.run(dir, export, typedArgs, json, jsHosts);
         }
         if (detected == Backend.LLVM) {
-            return LlvmRunner.run(dir, typedArgs);
+            return LlvmRunner.run(dir, typedArgs, json);
         }
         if (detected == Backend.LUAJIT) {
             return LuaJitRunner.run(dir, export, typedArgs, json);

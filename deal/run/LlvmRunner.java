@@ -10,7 +10,7 @@ final class LlvmRunner {
 
     private LlvmRunner() {}
 
-    static int run(Path dir, List<RunArgs.Arg> typedArgs) {
+    static int run(Path dir, List<RunArgs.Arg> typedArgs, boolean json) {
         List<String> trailing = new java.util.ArrayList<>();
         for (RunArgs.Arg arg : typedArgs) trailing.add(switch (arg) {
             case RunArgs.NumberArg n -> String.valueOf(n.value());
@@ -31,7 +31,9 @@ final class LlvmRunner {
             ProcessBuilder builder = new ProcessBuilder(product.toString());
             builder.command().addAll(trailing);
             builder.inheritIO();
-            return builder.start().waitFor();
+            int status = builder.start().waitFor();
+            if (json) System.out.println("{\"exit\":" + status + "}");
+            return status;
         } catch (IOException e) {
             throw new RunError("deal run: cannot execute product " + product + ": " + e.getMessage());
         } catch (InterruptedException interrupted) {

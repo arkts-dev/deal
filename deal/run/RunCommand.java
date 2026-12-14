@@ -30,6 +30,8 @@ public final class RunCommand {
         String backendName = null;
         // The shared compile flags: forwarded verbatim when the target is a source entry.
         List<String> compileFlags = new ArrayList<>();
+        // Flags whose meaning is a compile step (they need a source entry target).
+        List<String> compileOnlyFlags = new ArrayList<>();
         boolean verbose = false;
         boolean afterSeparator = false;
         for (int i = 0; i < args.length; i++) {
@@ -57,16 +59,19 @@ public final class RunCommand {
                 case "--output", "-o" -> {
                     if (i + 1 >= args.length) throw new RunError("--output requires a directory argument");
                     compileFlags.add(arg); compileFlags.add(args[++i]);
+                    compileOnlyFlags.add(arg);
                 }
                 case "--diagnostics-json" -> {
                     if (i + 1 >= args.length) throw new RunError("--diagnostics-json requires a path argument");
                     compileFlags.add(arg); compileFlags.add(args[++i]);
+                    compileOnlyFlags.add(arg);
                 }
                 case "--verbose", "-v" -> { verbose = true; compileFlags.add(arg); }
-                case "--dump-ir", "--source-map" -> compileFlags.add(arg);
+                case "--dump-ir", "--source-map" -> { compileFlags.add(arg); compileOnlyFlags.add(arg); }
                 case "--llvm-opt-level", "--llvm-product", "--llvm-host" -> {
                     if (i + 1 >= args.length) throw new RunError(arg + " requires an argument");
                     compileFlags.add(arg); compileFlags.add(args[++i]);
+                    compileOnlyFlags.add(arg);
                 }
                 default -> {
                     if (arg.startsWith("-")) {
@@ -93,6 +98,10 @@ public final class RunCommand {
                 throw new RunError("deal run: target does not exist: " + target);
             }
             if (Files.isDirectory(target)) {
+                if (!compileOnlyFlags.isEmpty()) {
+                    throw new RunError("deal run: " + compileOnlyFlags.get(0)
+                        + " applies to a source entry (compile step); a compiled directory takes no compile flags");
+                }
                 return RunDirect.runDirectory(target, backendName, positional, typedArgs,
                     json, jsHosts, verbose);
             }

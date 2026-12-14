@@ -41,7 +41,7 @@ final class LuaJitRunner {
             Files.writeString(script, LUA_SHIM, StandardCharsets.UTF_8);
             ProcessBuilder builder = new ProcessBuilder("luajit", script.toString(),
                 dir.toString(), module == null ? "" : module,
-                export == null ? "" : export, json ? "1" : "0");
+                export == null ? "" : export);
             builder.command().add("--");
             builder.command().addAll(args);
             if (module != null) {
@@ -78,7 +78,7 @@ final class LuaJitRunner {
             else System.err.println(line);
             return status;
         }
-        RunResult.SourceLine source = export == null ? null
+        SourceLookup.SourceLine source = export == null ? null
             : SourceLookup.forExport(dir, module, export, SourceLookup.artifactText(dir, module));
         if (line.startsWith("failure=")) {
             String rest = line.substring("failure=".length());
@@ -98,9 +98,8 @@ final class LuaJitRunner {
      * failure, 2 misuse.
      */
     private static final String LUA_SHIM = """
-        local dir, moduleName, exportName, jsonFlag = arg[1], arg[2], arg[3], arg[4]
-        local sep = 5
-        local json = jsonFlag == "1"
+        local dir, moduleName, exportName = arg[1], arg[2], arg[3]
+        local sep = 4
         package.path = dir .. "/?.lua;" .. dir .. "/?/init.lua;" .. package.path
         local function fail(code, message)
           io.stderr:write(message .. "\\n")
