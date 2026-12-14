@@ -20,7 +20,11 @@ facts into validated semantic IR; backends never fall back to ASTs.
 - Refined consumers use admitted results at the recorded read origin, not stale
   raw values. Typed boundaries retain their own projections.
 - Evaluate a lowered project's export through `SemanticOracle.invokeSyncEntry`/
-  `invokeAsyncEntry`; never fold the AST or write a second opcode interpreter.
+  `invokeAsyncEntry`; lower through `CompilationOrchestrator.compile()`/
+  `producedProject()`; parse DEAL source with `deal.lexer`/`deal.parser`; JVM
+  in-process invoke is `JvmRuntime.exportSurface(...).read(name).fn.invoke(args)`.
+  Never fold the AST, write a second opcode interpreter, or re-parse `.deal`
+  source; parsing an application string your module defines (a formula) is fine.
 - Descriptors enforce recursive data/result positions. Void/never are result-only;
   functions returning either are legal data. Never admits no normal completion. Null/undefined/absence stay distinct;
   missing reads become undefined. Required nullable fields still require presence.

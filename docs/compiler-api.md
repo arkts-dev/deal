@@ -98,9 +98,10 @@ record PrintedSource(String source, List<OriginLink> origins) {}
 
 Atomic; base-relative module/block/class insertion. Allocate before explicitly rebinding free bindings to surviving base or unique insertions. `bindings` maps surviving base and uniquely inserted donor bindings; `clones` maps independent locals per replacement in edit/list order. Reject ambiguous rebindings and stale/overlapping/capturing/colliding edits; return base. Rename uses/contextual fields. Reparse/recheck candidates. Deterministic printing preserves evaluation/operators/precedence/qualifiers/UTF-16. Token origins distinguish synthesis, authored inputs and emitted outputs.
 
-## In-process evaluation (SemanticOracle)
+## In-process reuse
 
 ```java
+// SemanticOracle: lowered project -> named export value; stateless per call.
 static SemanticRuntimeModel.ConsumerRun invokeSyncEntry(ExecutableLoweredProject project,
     Map<ModuleId, StructuredBodyTable> tables,
     Map<ModuleId, ClassFactoryRegistry> registries, HostResponder responder,
@@ -108,12 +109,21 @@ static SemanticRuntimeModel.ConsumerRun invokeSyncEntry(ExecutableLoweredProject
 static SemanticRuntimeModel.ConsumerRun invokeAsyncEntry(ExecutableLoweredProject project,
     Map<ModuleId, StructuredBodyTable> tables, HostResponder responder,
     ModuleId module, String exportName, List<Value> args);
+// CompilationOrchestrator: sources -> lowered project (ProjectLocator, then this constructor).
+CompilationOrchestrator(ProjectContext context, Path entryFile, boolean verbose,
+    boolean dumpIr, boolean sourceMap, boolean sourceMapExplicit,
+    Path diagnosticsJsonPath, CompilerInvocation invocation);
+boolean compile() throws IOException;
+ExecutableLoweredProject producedProject();
+// deal.lexer.Lexer / deal.parser.Parser: parse DEAL .deal source only.
+// JVM only: JvmRuntime.exportSurface(module).read(name) -> FunctionValue.fn.invoke(args).
 ```
 
 Lower once, then invoke an export repeatedly: closure inits run in dependency
 order before the export body; arguments are `SemanticOracle.Value`; a DEAL
-failure is the `DealFailure` terminal. Stateless per call — no retained module
-state. `deal run` is the CLI form; `deal/amend` is for edits.
+failure is the `DealFailure` terminal; async exports use the async variant.
+Stateless per call — no retained module state. `deal run` is the CLI form;
+`deal/amend` is for source edits.
 
 ## Effect facts
 
