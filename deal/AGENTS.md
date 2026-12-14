@@ -25,6 +25,9 @@ facts into validated semantic IR; backends never fall back to ASTs.
   in-process invoke is `JvmRuntime.exportSurface(...).read(name).fn.invoke(args)`.
   Never fold the AST, write a second opcode interpreter, or re-parse `.deal`
   source; parsing an application string your module defines (a formula) is fine.
+  Parse DEAL source through `deal.lexer`/`deal.parser`, whole modules through
+  `SourceAnalysis.check`, fragments through `SourceAnalysis.prepareFragments(…).check`;
+  never re-lex fragment or source text.
 - Descriptors enforce recursive data/result positions. Void/never are result-only;
   functions returning either are legal data. Never admits no normal completion. Null/undefined/absence stay distinct;
   missing reads become undefined. Required nullable fields still require presence.
