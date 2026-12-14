@@ -274,12 +274,8 @@ public final class Main {
         return 0;
     }
 
-    /**
-     * The product path of one {@code compile --backend llvm}: the
-     * {@code --llvm-product} directory or the manifest-relative default
-     * {@code <manifestDirectory>/build/native}.
-     */
-    private static Path llvmProductPath(ProjectContext context, Path entryFile,
+    /** The resolved product path of one {@code compile --backend llvm}, for the run verb. */
+    public static Path llvmProductPath(ProjectContext context, Path entryFile,
             String llvmProduct) {
         Path productRoot = llvmProduct == null
             ? Path.of(context.manifestDirectory()).toAbsolutePath()

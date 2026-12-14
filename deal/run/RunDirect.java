@@ -92,17 +92,40 @@ final class RunDirect {
         argv.add(entry.toString());
         argv.addAll(compileFlags);
         String output = null;
+        String llvmProduct = null;
+        String backendFlag = null;
         for (int i = 0; i < compileFlags.size() - 1; i++) {
             if (compileFlags.get(i).equals("--output") || compileFlags.get(i).equals("-o")) {
                 output = compileFlags.get(i + 1);
             }
+            if (compileFlags.get(i).equals("--llvm-product")) llvmProduct = compileFlags.get(i + 1);
+            if (compileFlags.get(i).equals("--backend")) backendFlag = compileFlags.get(i + 1);
         }
+        // The effective backend and manifest directory resolve from the entry,
+        // exactly as the compile verb resolves them.
+        deal.project.ProjectLocator.LocateResult located = deal.project.ProjectLocator.locate(
+            entry.toString(), new deal.project.CliOverrides(backendFlag, output));
+        if (located.context() == null) {
+            int status = deal.Main.compileOnly(argv.toArray(String[]::new));
+            return status != 0 ? status : 2;
+        }
+        String effectiveBackend = located.context().backend();
         int status = deal.Main.compileOnly(argv.toArray(String[]::new));
         if (status != 0) return status;
-        if (output == null) {
-            throw new RunError("deal run: a source entry needs --output to locate the compiled output");
+        Path dir;
+        if ("llvm".equals(effectiveBackend)) {
+            // The linked product lives on the product path, not in the publication root.
+            Path product = deal.Main.llvmProductPath(located.context(), entry, llvmProduct);
+            if (!Files.isExecutable(product)) {
+                throw new RunError("deal run: the linked llvm product is absent: " + product);
+            }
+            dir = product.getParent();
+        } else {
+            if (output == null) {
+                output = located.context().outputPath().absoluteNormalizedPath();
+            }
+            dir = Path.of(output).toAbsolutePath().normalize();
         }
-        Path dir = Path.of(output).toAbsolutePath().normalize();
         // The export call form carries the export after the target, before `--`.
         List<String> call = positional.size() > 1
             ? List.of(dir.toString(), positional.get(1)) : List.of(dir.toString());

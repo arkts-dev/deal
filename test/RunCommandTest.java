@@ -178,6 +178,18 @@ public final class RunCommandTest {
             Captured jvmText = capture("run", jvmOut.toString(), "main.twice", "--", "2.5");
             check(jvmText.out().contains("line="), "the jvm result carries the source line: " + jvmText.out());
         }
+        // source-entry form for the other backends
+        Path luaSrc = root.resolve("lua-src-out");
+        Captured luaFromSrc = capture("run", entry, "--backend", "luajit", "--output", luaSrc.toString(),
+            "main.twice", "--", "2.5");
+        check(luaFromSrc.exitCode() == 0 && luaFromSrc.out().contains("value=5"),
+            "deal run on a luajit source entry compiles and runs: " + luaFromSrc.out() + luaFromSrc.err());
+        Path jvmSrc = root.resolve("jvm-src-out");
+        Captured jvmFromSrc = capture("run", entry, "--backend", "jvm", "--output", jvmSrc.toString(),
+            "main.twice", "--", "2.5");
+        check(jvmFromSrc.exitCode() == 0 && jvmFromSrc.out().contains("value=5"),
+            "deal run on a jvm source entry compiles and runs: " + jvmFromSrc.out() + jvmFromSrc.err());
+
         // LLVM product exit status is the program's own (skipped when the pinned toolchain is absent).
         Path llvmOut = root.resolve("llvm-out");
         Captured llvmCompile = capture("compile", entry, "--backend", "llvm", "--output", llvmOut.toString());
@@ -190,6 +202,10 @@ public final class RunCommandTest {
             Captured llvmMisuse = capture("run", productDir.toString(), "main.twice");
             check(llvmMisuse.exitCode() == 2 && llvmMisuse.err().contains("linked llvm product"),
                 "an export name on an llvm product is named misuse: " + llvmMisuse.err());
+            Path llvmSrcOut = root.resolve("llvm-src-out");
+            Captured llvmFromSrc = capture("run", entry, "--backend", "llvm", "--output", llvmSrcOut.toString());
+            check(llvmFromSrc.exitCode() == 0,
+                "deal run on an llvm source entry links and runs the product: " + llvmFromSrc.out() + llvmFromSrc.err());
         } else {
             check(llvmCompile.err().contains("clang") || llvmCompile.err().contains("native"),
                 "without the pinned clang the llvm compile fails closed by name: " + llvmCompile.err());
