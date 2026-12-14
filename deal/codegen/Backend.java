@@ -33,15 +33,14 @@ public enum Backend {
     }
 
     /**
-     * Parses a CLI/manifest backend name. Accepts {@code "lua"} and
-     * {@code "luajit"} for {@link #LUAJIT}, {@code "jvm"} for {@link #JVM},
-     * {@code "js"} for {@link #JS}, and {@code "llvm"} for {@link #LLVM};
-     * any other value (including {@code null}) yields empty.
+     * Parses a CLI/manifest backend name: the four backend spellings
+     * {@code "luajit"}, {@code "jvm"}, {@code "js"} and {@code "llvm"};
+     * any other value (including {@code "lua"} and {@code null}) yields empty.
      */
     public static Optional<Backend> fromCliName(String name) {
         if (name == null) return Optional.empty();
         return switch (name.trim().toLowerCase(Locale.ROOT)) {
-            case "lua", "luajit" -> Optional.of(LUAJIT);
+            case "luajit" -> Optional.of(LUAJIT);
             case "jvm" -> Optional.of(JVM);
             case "js" -> Optional.of(JS);
             case "llvm" -> Optional.of(LLVM);

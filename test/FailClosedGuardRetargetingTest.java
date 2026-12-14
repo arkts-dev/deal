@@ -545,7 +545,7 @@ public class FailClosedGuardRetargetingTest {
             Path decoyClasses = compileDecoyMain(name, root);
 
             ProjectOutcome luaCompile = runProductionCli("compile", entry,
-                "--backend", "lua", "--output",
+                "--backend", "luajit", "--output",
                 root.resolve("out-lua").toAbsolutePath().toString());
             checkEq(0, luaCompile.exitCode(), name + ": the Lua CLI compile succeeds: "
                 + luaCompile.stderr());

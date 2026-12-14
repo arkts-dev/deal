@@ -1076,9 +1076,9 @@ public final class NativeToolchainTest {
             """), Map.of("backend", "luajit"));
         Path entry = root.resolve("src/main.deal");
 
-        // The verb selects the native backend and both defaults.
+        // compile --backend llvm links the product with the backend's defaults.
         Captured defaults = capture(() -> Main.run(new String[] {
-            "native", "build", entry.toString()}));
+            "compile", entry.toString(), "--backend", "llvm"}));
         checkEq(0, defaults.exitCode(),
             "deal native build succeeds with defaults: " + defaults.stderr());
         Path output = root.resolve("build/llvm");
@@ -1098,17 +1098,17 @@ public final class NativeToolchainTest {
         checkEq(0, runDefault.exitCode(),
             "the default product runs: " + runDefault.describe());
 
-        // The options: --output, --product and --opt-level, with --verbose
-        // printing the exact clang argument vector.
+        // The backend-qualified options: --llvm-product and --llvm-opt-level,
+        // with --verbose printing the exact clang argument vector.
         Path customOutput = root.resolve("artifacts");
         Path customProduct = scratch.resolve("cli-product-root");
         Captured options = capture(() -> Main.run(new String[] {
-            "native", "build", entry.toString(),
+            "compile", entry.toString(), "--backend", "llvm",
             "--output", customOutput.toString(),
-            "--product", customProduct.toString(),
-            "--opt-level", "0", "--verbose"}));
+            "--llvm-product", customProduct.toString(),
+            "--llvm-opt-level", "0", "--verbose"}));
         checkEq(0, options.exitCode(),
-            "deal native build accepts its options: " + options.stderr());
+            "deal compile --backend llvm accepts its options: " + options.stderr());
         check(Files.isRegularFile(customOutput.resolve("main.ll")),
             "--output selects the publication root");
         Path customPath = customProduct.resolve("native/main");
@@ -1140,41 +1140,45 @@ public final class NativeToolchainTest {
 
         // The default optimization level is 2.
         Captured verboseDefault = capture(() -> Main.run(new String[] {
-            "native", "build", entry.toString(),
-            "--product", scratch.resolve("cli-default-level").toString(),
+            "compile", entry.toString(), "--backend", "llvm",
+            "--llvm-product", scratch.resolve("cli-default-level").toString(),
             "--verbose"}));
         checkEq(0, verboseDefault.exitCode(),
             "the default-level build succeeds: " + verboseDefault.stderr());
         check(clangLine(verboseDefault.stdout()).contains("-O2"),
             "the default optimization level is 2");
 
-        // deal native run builds and executes the product.
+        // deal run on a compiled directory executes the linked product.
         Path runRoot = scratch.resolve("cli-run-project");
         writeProject(runRoot, Map.of("src/main.deal", """
             export function main(): void {
               return ;
             }
             """), Map.of());
-        Captured run = capture(() -> Main.run(new String[] {
-            "native", "run", runRoot.resolve("src/main.deal").toString()}));
-        checkEq(0, run.exitCode(),
-            "deal native run returns the product's status: " + run.stderr());
+        Captured buildRun = capture(() -> Main.run(new String[] {
+            "compile", runRoot.resolve("src/main.deal").toString(), "--backend", "llvm"}));
+        checkEq(0, buildRun.exitCode(),
+            "the llvm product compiles: " + buildRun.stderr());
         Path runProduct = runRoot.resolve("build/native/native/main");
         check(Files.isExecutable(runProduct),
-            "deal native run leaves the built product in place");
+            "compile --backend llvm links the product");
+        Captured run = capture(() -> Main.run(new String[] {
+            "run", runProduct.getParent().toString()}));
+        checkEq(0, run.exitCode(),
+            "deal run executes the product and returns its status: " + run.stderr());
         NativeCompiler.Result direct = NativeCompiler.execute(runProduct,
             runRoot, Map.of());
         checkEq(direct.exitCode(), run.exitCode(),
-            "deal native run returns exactly the product's exit status");
+            "deal run returns exactly the product's exit status");
 
-        // A plain compile still executes no tool and creates no product.
+        // compile --backend llvm links; no other backend runs a tool.
         Captured compile = capture(() -> Main.run(new String[] {
             "compile", runRoot.resolve("src/main.deal").toString(),
             "--backend", "llvm"}));
         checkEq(0, compile.exitCode(),
-            "deal compile --backend llvm still succeeds: " + compile.stderr());
-        check(Files.notExists(runRoot.resolve("build/lua")),
-            "the plain compile selects the llvm arm");
+            "deal compile --backend llvm succeeds: " + compile.stderr());
+        check(Files.exists(runProduct),
+            "deal compile --backend llvm links the product");
     }
 
     // =========================================================================
@@ -1192,38 +1196,35 @@ public final class NativeToolchainTest {
         Path entry = root.resolve("src/main.deal");
 
         Captured noOperation = capture(() -> Main.run(
-            new String[] {"native"}));
+            new String[] {"native", "build", entry.toString()}));
         checkEq(1, noOperation.exitCode(),
-            "deal native without an operation fails");
+            "the removed deal native verb is rejected");
         check(noOperation.stderr().contains(
-                "deal: native requires an operation (build|run)"),
-            "the missing operation is named: " + noOperation.stderr());
-        check(noOperation.stderr().contains(
-                "deal native build <entry.deal>"),
-            "the native usage names the build spelling");
+                "deal: unknown command 'native'"),
+            "the removed verb is named: " + noOperation.stderr());
 
         Captured unknownOperation = capture(() -> Main.run(
-            new String[] {"native", "link", entry.toString()}));
+            new String[] {"compile", entry.toString(), "--llvm-opt-level", "0"}));
         checkEq(1, unknownOperation.exitCode(),
-            "an unknown native operation fails");
+            "an --llvm-* option without --backend llvm fails");
         check(unknownOperation.stderr().contains(
-                "deal: unknown native operation 'link'"),
-            "the unknown operation is named: " + unknownOperation.stderr());
+                "deal: --llvm-* options require --backend llvm"),
+            "the requirement is named: " + unknownOperation.stderr());
 
         for (String level : List.of("1", "3", "-O2", "fast")) {
             Captured badLevel = capture(() -> Main.run(new String[] {
-                "native", "build", entry.toString(), "--opt-level", level}));
+                "compile", entry.toString(), "--backend", "llvm", "--llvm-opt-level", level}));
             checkEq(1, badLevel.exitCode(),
-                "--opt-level " + level + " is rejected");
+                "--llvm-opt-level " + level + " is rejected");
             check(badLevel.stderr().contains(
-                    "deal: --opt-level accepts only 0 or 2"),
+                    "deal: --llvm-opt-level accepts only 0 or 2"),
                 "the rejected level is named: " + badLevel.stderr());
         }
         check(!Files.exists(root.resolve("build/llvm")),
             "a rejected option publishes nothing");
 
         Captured missingEntry = capture(() -> Main.run(
-            new String[] {"native", "build"}));
+            new String[] {"compile", "--backend", "llvm"}));
         checkEq(1, missingEntry.exitCode(), "a missing entry file fails");
         check(missingEntry.stderr().contains("deal: missing entry file"),
             "the missing entry is named: " + missingEntry.stderr());
@@ -1233,9 +1234,9 @@ public final class NativeToolchainTest {
         Path unit = scratch.resolve("cli-hosts/nowhere.c");
         writeFile(unit, "int nowhere(void) { return 0; }\n");
         Captured unmatchedHost = capture(() -> Main.run(new String[] {
-            "native", "build", entry.toString(), "--host", unit.toString()}));
+            "compile", entry.toString(), "--backend", "llvm", "--llvm-host", unit.toString()}));
         checkEq(1, unmatchedHost.exitCode(),
-            "an unmatched --host unit fails the build");
+            "an unmatched --llvm-host unit fails the build");
         check(unmatchedHost.stderr().contains(
                 "deal: native host unit unmatched: "),
             "the CLI reports the seam's named diagnostic: "
@@ -1254,8 +1255,8 @@ public final class NativeToolchainTest {
             }
             """), Map.of());
         Captured insideProduct = capture(() -> Main.run(new String[] {
-            "native", "build", insideRoot.resolve("src/main.deal").toString(),
-            "--product", insideRoot.resolve("build/llvm").toString()}));
+            "compile", insideRoot.resolve("src/main.deal").toString(), "--backend", "llvm",
+            "--llvm-product", insideRoot.resolve("build/llvm").toString()}));
         checkEq(1, insideProduct.exitCode(),
             "a product root inside the publication root fails the build");
         check(insideProduct.stderr().contains(
@@ -1271,7 +1272,7 @@ public final class NativeToolchainTest {
         writeProject(broken, Map.of("src/main.deal",
             "export function main(): number {\n  return 1;\n}\n"), Map.of());
         Captured frontend = capture(() -> Main.run(new String[] {
-            "native", "build", broken.resolve("src/main.deal").toString()}));
+            "compile", broken.resolve("src/main.deal").toString(), "--backend", "llvm"}));
         checkEq(1, frontend.exitCode(),
             "a frontend error fails the native build");
         check(frontend.stderr().contains("E2011"),
@@ -1294,8 +1295,8 @@ public final class NativeToolchainTest {
         Path report = scratch.resolve("native-report.json");
         Path unmatched = scratch.resolve("structured-host/absent.c");
         writeFile(unmatched, "int absent(void){return 0;}");
-        var rejected = capture(() -> Main.run(new String[] {"native", "build", entry.toString(),
-                "--host", unmatched.toString(), "--diagnostics-json", report.toString()}));
+        var rejected = capture(() -> Main.run(new String[] {"compile", entry.toString(), "--backend", "llvm",
+                "--llvm-host", unmatched.toString(), "--diagnostics-json", report.toString()}));
         checkEq(1, rejected.exitCode(), "structured native failure retains exit");
         String json = Files.readString(report);
         var document = deal.amend.CompilerProtocolJson.requireObject(deal.amend.CompilerProtocolJson.decode(json), "report");
@@ -1306,19 +1307,19 @@ public final class NativeToolchainTest {
         check(!json.contains("published") && !json.contains("phase"), "publication trace excluded from v3");
         check(!json.contains(".partial") && rejected.stderr().contains("deal: native host unit unmatched:"),
                 "structured export leaves terminal failure unchanged and hides staging");
-        var repaired = capture(() -> Main.run(new String[] {"native", "build", entry.toString(),
+        var repaired = capture(() -> Main.run(new String[] {"compile", entry.toString(), "--backend", "llvm",
                 "--diagnostics-json", report.toString()}));
         checkEq(0, repaired.exitCode(), "selected repair removes unmatched host and rebuilds");
         check(Files.isExecutable(root.resolve("build/native/native/main")), "successful recheck publishes real executable");
         check(!Files.readString(report).contains("\"failures\""), "successful recheck clears prior operational failures");
         writeFile(entry, "export function main():number{return 1;}");
-        var frontend = capture(() -> Main.run(new String[] {"native", "build", entry.toString(),
+        var frontend = capture(() -> Main.run(new String[] {"compile", entry.toString(), "--backend", "llvm",
                 "--diagnostics-json", report.toString()}));
         checkEq(1, frontend.exitCode(), "frontend still blocks native workflow");
         check(Files.readString(report).contains("E2011") && !Files.readString(report).contains("\"failures\""),
                 "blocked native phase is not an invented tool failure");
         writeFile(root.resolve("deal.json"), "{\"languageVersion\":\"invalid\"}");
-        var manifest = capture(() -> Main.run(new String[] {"native", "build", entry.toString(),
+        var manifest = capture(() -> Main.run(new String[] {"compile", entry.toString(), "--backend", "llvm",
                 "--diagnostics-json", report.toString()}));
         checkEq(1, manifest.exitCode(), "manifest failure preserves exit");
         check(Files.readString(report).contains("E2010"), "native manifest failure exports existing structured config facts");
@@ -1338,8 +1339,7 @@ public final class NativeToolchainTest {
             Path.of(System.getProperty("java.home"), "bin", "java").toString(),
             "-cp", absoluteClasspath(),
             Main.class.getName(),
-            "native", "build",
-            root.resolve("src/main.deal").toString());
+            "compile", root.resolve("src/main.deal").toString(), "--backend", "llvm");
         NativeCompiler.Result probe = NativeCompiler.run(command, REPO,
             Map.of("PATH", emptyPath.toString()));
         checkEq(1, probe.exitCode(),
@@ -1370,8 +1370,8 @@ public final class NativeToolchainTest {
             Path.of(System.getProperty("java.home"), "bin", "java").toString(),
             "-cp", absoluteClasspath(),
             Main.class.getName(),
-            "native", "build",
-            root.resolve("src/main.deal").toString(), "--diagnostics-json", report.toString());
+            "compile", root.resolve("src/main.deal").toString(), "--backend", "llvm",
+            "--diagnostics-json", report.toString());
         NativeCompiler.Result probe = NativeCompiler.run(command, REPO,
             Map.of("PATH", directory.toString()));
         checkEq(1, probe.exitCode(),
@@ -1394,17 +1394,18 @@ public final class NativeToolchainTest {
     // =========================================================================
 
     private static void testUsageText() throws Exception {
-        System.out.println("-- the usage text names the native verb --");
+        System.out.println("-- the usage text names both verbs and the llvm options --");
         Captured usage = capture(() -> Main.run(new String[0]));
         checkEq(1, usage.exitCode(), "an empty command line fails");
-        check(usage.stderr().contains(
-                "deal native <build|run> <entry.deal>"),
-            "the usage enumerates the native verb: " + usage.stderr());
-        check(usage.stderr().contains("[--opt-level 0|2]")
-                && usage.stderr().contains("[--host <file.c>]..."),
-            "the usage names the native options: " + usage.stderr());
-        check(usage.stderr().contains(
-                "through the pinned clang window (LLVM 14-16)"),
+        check(usage.stderr().contains("deal compile <entry.deal>")
+                && usage.stderr().contains("deal run"),
+            "the usage enumerates the two verbs: " + usage.stderr());
+        check(usage.stderr().contains("--llvm-opt-level 0|2")
+                && usage.stderr().contains("--llvm-product <dir>")
+                && usage.stderr().contains("--llvm-host <file.c>"),
+            "the usage names the backend-qualified options: " + usage.stderr());
+        check(usage.stderr().contains("pinned clang")
+                && usage.stderr().contains("window (LLVM 14-16)"),
             "the usage documents the pinned toolchain window");
     }
 

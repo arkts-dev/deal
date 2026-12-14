@@ -46,9 +46,9 @@ public final class ProjectLocator {
 
 
     /** The valid CLI backend aliases of D1 step 3 (trim + lowercase):
-     * {@code lua}/{@code luajit} (LuaJIT), {@code jvm}, and {@code js}. */
+     * {@code luajit} (LuaJIT), {@code jvm}, {@code js}, and {@code llvm}. */
     public static final Set<String> CLI_BACKEND_ALIASES = Set.of(
-        "lua", "luajit", "jvm", "js", "llvm");
+        "luajit", "jvm", "js", "llvm");
 
     // =========================================================================
     // The result channel
@@ -186,7 +186,7 @@ public final class ProjectLocator {
             if (!CLI_BACKEND_ALIASES.contains(alias)) {
                 return cliFailure("deal: unknown backend alias '"
                     + overrides.backend()
-                    + "'; supported aliases: lua, luajit, jvm, js, llvm", entryFile);
+                    + "'; supported aliases: luajit, jvm, js, llvm", entryFile);
             }
             cliBackendAlias = alias;
         }

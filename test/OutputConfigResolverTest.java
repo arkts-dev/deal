@@ -115,6 +115,16 @@ public final class OutputConfigResolverTest {
             Path.of("/nonexistent/project"), Path.of("/nonexistent/cwd"));
     }
 
+    /** True iff the resolver refuses an alias outside the four backend names. */
+    private static boolean rejectedAlias(String cliAlias) {
+        try {
+            resolveBackend(null, cliAlias);
+            return false;
+        } catch (IllegalArgumentException expected) {
+            return true;
+        }
+    }
+
     /** True iff the platform supports symbolic-link creation here. */
     private static boolean symlinksSupported() {
         Path target = tmpDir.resolve("symlink-probe-target");
@@ -168,8 +178,8 @@ public final class OutputConfigResolverTest {
 
         check(resolveBackend(null, null).effectiveBackend().equals("luajit"),
             "absence everywhere -> default 'luajit'");
-        check(resolveBackend(null, "lua").effectiveBackend().equals("luajit"),
-            "CLI alias 'lua' alone -> 'luajit'");
+        check(rejectedAlias("lua"),
+            "the removed 'lua' spelling is refused as an unknown backend");
         check(resolveBackend(null, "luajit").effectiveBackend().equals("luajit"),
             "CLI alias 'luajit' alone -> 'luajit'");
         check(resolveBackend(null, "jvm").effectiveBackend().equals("jvm"),
@@ -186,22 +196,20 @@ public final class OutputConfigResolverTest {
             "backend-only resolution always converts the default output (never fails)");
 
         // Every CLI-alias-over-valid-manifest combination:
-        check(resolveBackend("jvm", "lua").effectiveBackend().equals("luajit"),
-            "CLI 'lua' over manifest 'jvm' -> 'luajit'");
+        check(rejectedAlias("lua"),
+            "CLI 'lua' over manifest 'jvm' is refused");
         check(resolveBackend("jvm", "luajit").effectiveBackend().equals("luajit"),
             "CLI 'luajit' over manifest 'jvm' -> 'luajit'");
         check(resolveBackend("jvm", "jvm").effectiveBackend().equals("jvm"),
             "CLI 'jvm' over manifest 'jvm' -> 'jvm'");
-        check(resolveBackend("luajit", "lua").effectiveBackend().equals("luajit"),
-            "CLI 'lua' over manifest 'luajit' -> 'luajit'");
         check(resolveBackend("luajit", "luajit").effectiveBackend().equals("luajit"),
             "CLI 'luajit' over manifest 'luajit' -> 'luajit'");
         check(resolveBackend("luajit", "jvm").effectiveBackend().equals("jvm"),
             "CLI 'jvm' over manifest 'luajit' -> 'jvm'");
         check(resolveBackend("luajit", "js").effectiveBackend().equals("js"),
             "CLI 'js' over manifest 'luajit' -> 'js'");
-        check(resolveBackend("js", "lua").effectiveBackend().equals("luajit"),
-            "CLI 'lua' over manifest 'js' -> 'luajit'");
+        check(resolveBackend("js", "luajit").effectiveBackend().equals("luajit"),
+            "CLI 'luajit' over manifest 'js' -> 'luajit'");
     }
 
     // =========================================================================
@@ -250,7 +258,7 @@ public final class OutputConfigResolverTest {
             "no output anywhere -> default 'build/js' for the js backend");
 
         OutputConfigResolver.Resolution aliasDrivesDefault = OutputConfigResolver.resolve(
-            "jvm", null, "lua", null, projectDir, cwdDir);
+            "jvm", null, "luajit", null, projectDir, cwdDir);
         check(aliasDrivesDefault.effectiveBackend().equals("luajit")
                 && aliasDrivesDefault.output().decodedText().equals("build/lua"),
             "the default follows the effective backend after a CLI alias override");
@@ -380,7 +388,7 @@ public final class OutputConfigResolverTest {
 
         // A CLI backend override moves the default with it (still manifest-based).
         OutputConfigResolver.OutputRef aliasedDefault = outputOrFail(
-            OutputConfigResolver.resolve("jvm", null, "lua", null, projectDir, cwdDir),
+            OutputConfigResolver.resolve("jvm", null, "luajit", null, projectDir, cwdDir),
             "alias-driven default");
         check(aliasedDefault.absoluteNormalizedPath().equals(
                 realTmp.resolve("project").resolve("build").resolve("lua").toString()),
@@ -510,7 +518,7 @@ public final class OutputConfigResolverTest {
 
             OutputConfigResolver.resolve("luajit", null, null, null, proj, cwdDir);
             OutputConfigResolver.resolve("luajit", ms("x/y"), null, null, proj, cwdDir);
-            OutputConfigResolver.resolve("jvm", null, "lua", "z/w", proj, cwdDir);
+            OutputConfigResolver.resolve("jvm", null, "luajit", "z/w", proj, cwdDir);
             OutputConfigResolver.resolve("luajit", ms("/tmp/definitely/absent"), null, null,
                 proj, cwdDir);
             OutputConfigResolver.resolve("luajit", ms("bad\u0000dir"), null, null, proj,
@@ -613,9 +621,9 @@ public final class OutputConfigResolverTest {
         check(fa.equals(fb), "identical failing inputs produce equal failures");
 
         OutputConfigResolver.Resolution ca = OutputConfigResolver.resolve(
-            "jvm", null, "lua", "cli/x", projectDir, cwdDir);
+            "jvm", null, "luajit", "cli/x", projectDir, cwdDir);
         OutputConfigResolver.Resolution cb = OutputConfigResolver.resolve(
-            "jvm", null, "lua", "cli/x", projectDir, cwdDir);
+            "jvm", null, "luajit", "cli/x", projectDir, cwdDir);
         check(ca.equals(cb), "identical mixed inputs produce equal resolutions");
     }
 
@@ -697,7 +705,7 @@ public final class OutputConfigResolverTest {
             // Validated CLI alias + CLI output over the parsed manifest values.
             Files.createDirectories(cwdDir.resolve("cli"));
             OutputConfigResolver.Resolution r2 = OutputConfigResolver.resolve(
-                manifest.backend(), manifest.output(), "lua", "cli/out", proj, cwdDir);
+                manifest.backend(), manifest.output(), "luajit", "cli/out", proj, cwdDir);
             check(r2.effectiveBackend().equals("luajit"),
                 "validated CLI alias 'lua' overrides the parsed manifest backend");
             check(r2.output().source() == OutputConfigResolver.Source.CLI

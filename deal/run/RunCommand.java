@@ -1,0 +1,96 @@
+package deal.run;
+
+import deal.codegen.Backend;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The one {@code deal run} verb, for every backend.
+ *
+ * <p>Targets: a compiled directory (the backend is detected from its
+ * contents); an evaluation call over a compiled directory
+ * ({@code <dir> <module>.<export> [-- <args>…]}); or a source entry, which is
+ * compiled with the shared compile flags and then run. No backend-specific
+ * verb exists; backend options carry the backend's name ({@code --llvm-*},
+ * {@code --js-host}).</p>
+ */
+public final class RunCommand {
+
+    private RunCommand() {}
+
+    public static int execute(String[] args) throws IOException {
+        List<String> positional = new ArrayList<>();
+        List<String> trailing = new ArrayList<>();
+        boolean json = false;
+        String runArgs = null;
+        List<String> jsHosts = new ArrayList<>();
+        String backendName = null;
+        // The shared compile flags: forwarded verbatim when the target is a source entry.
+        List<String> compileFlags = new ArrayList<>();
+        boolean afterSeparator = false;
+        for (int i = 0; i < args.length; i++) {
+            String arg = args[i];
+            if (afterSeparator) {
+                trailing.add(arg);
+                continue;
+            }
+            switch (arg) {
+                case "--" -> afterSeparator = true;
+                case "--json" -> json = true;
+                case "--run-args" -> {
+                    if (i + 1 >= args.length) throw new RunError("--run-args requires a JSON array");
+                    runArgs = args[++i];
+                }
+                case "--js-host" -> {
+                    if (i + 1 >= args.length) throw new RunError("--js-host requires a file argument");
+                    jsHosts.add(args[++i]);
+                }
+                case "--backend" -> {
+                    if (i + 1 >= args.length) throw new RunError("--backend requires a backend name");
+                    backendName = args[++i];
+                    compileFlags.add("--backend"); compileFlags.add(backendName);
+                }
+                case "--output", "-o" -> {
+                    if (i + 1 >= args.length) throw new RunError("--output requires a directory argument");
+                    compileFlags.add(arg); compileFlags.add(args[++i]);
+                }
+                case "--diagnostics-json" -> {
+                    if (i + 1 >= args.length) throw new RunError("--diagnostics-json requires a path argument");
+                    compileFlags.add(arg); compileFlags.add(args[++i]);
+                }
+                case "--verbose", "-v", "--dump-ir", "--source-map" -> compileFlags.add(arg);
+                case "--llvm-opt-level", "--llvm-product", "--llvm-host" -> {
+                    if (i + 1 >= args.length) throw new RunError(arg + " requires an argument");
+                    compileFlags.add(arg); compileFlags.add(args[++i]);
+                }
+                default -> {
+                    if (arg.startsWith("-")) {
+                        throw new RunError("unknown option '" + arg + "'");
+                    }
+                    positional.add(arg);
+                }
+            }
+        }
+        if (positional.isEmpty()) throw new RunError("deal run: missing target");
+
+        try {
+            Path target = Path.of(positional.get(0)).toAbsolutePath().normalize();
+            if (!Files.exists(target)) {
+                throw new RunError("deal run: target does not exist: " + target);
+            }
+            if (Files.isDirectory(target)) {
+                return RunDirect.runDirectory(target, backendName, positional, trailing,
+                    runArgs, json, jsHosts);
+            }
+            // A source entry: compile with the shared compile flags, then run the output.
+            return RunDirect.runSource(target, compileFlags, positional, trailing,
+                runArgs, json, jsHosts);
+        } catch (RunError error) {
+            System.err.println(error.getMessage());
+            return 2;
+        }
+    }
+}

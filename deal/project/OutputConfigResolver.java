@@ -283,7 +283,7 @@ public final class OutputConfigResolver {
     private static String selectBackend(String manifestBackend, String cliBackendAlias) {
         if (cliBackendAlias != null) {
             return switch (cliBackendAlias) {
-                case "lua", "luajit" -> BACKEND_LUAJIT;
+                case "luajit" -> BACKEND_LUAJIT;
                 case "jvm" -> BACKEND_JVM;
                 case "js" -> BACKEND_JS;
                 case "llvm" -> BACKEND_LLVM;

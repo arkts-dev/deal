@@ -658,10 +658,14 @@ public final class ProjectLocatorTest {
 
         ProjectLocator.LocateResult lua = ProjectLocator.locate(entry.toString(),
             new CliOverrides("lua", null));
-        check(lua.context() != null && lua.context().backend().equals("luajit"),
-            "CLI alias 'lua' overrides the manifest backend to luajit");
-        check(lua.context() != null
-                && lua.context().outputPath().decodedText().equals("manifest-out"),
+        check(lua.context() == null,
+            "the removed 'lua' spelling no longer selects a backend");
+        ProjectLocator.LocateResult luajit = ProjectLocator.locate(entry.toString(),
+            new CliOverrides("luajit", null));
+        check(luajit.context() != null && luajit.context().backend().equals("luajit"),
+            "CLI alias 'luajit' overrides the manifest backend to luajit");
+        check(luajit.context() != null
+                && luajit.context().outputPath().decodedText().equals("manifest-out"),
             "manifest output still wins when only the backend is overridden");
 
         ProjectLocator.LocateResult mixedCase = ProjectLocator.locate(entry.toString(),
@@ -751,7 +755,7 @@ public final class ProjectLocatorTest {
             "{\n  \"languageVersion\": \"1.1\"\n}\n");
         ProjectLocator.LocateResult malformedValidOverride =
             ProjectLocator.locate(malformedEntry.toString(),
-                new CliOverrides("lua", "cli-out"));
+                new CliOverrides("luajit", "cli-out"));
         check(malformedValidOverride.e2010() != null && malformedValidOverride.context() == null
                 && malformedValidOverride.cliDiagnostic() == null,
             "a malformed manifest fails E2010 even with valid overrides");

@@ -99,9 +99,9 @@ public final class LlvmBackendSelectionTest {
         System.out.println("-- the CLI alias set and its rejection text --");
         check(ProjectLocator.CLI_BACKEND_ALIASES.contains("llvm"),
             "llvm joins the single CLI alias set");
-        checkEq(Set.of("lua", "luajit", "jvm", "js", "llvm"),
+        checkEq(Set.of("luajit", "jvm", "js", "llvm"),
             ProjectLocator.CLI_BACKEND_ALIASES,
-            "the alias set is exactly the four legacy aliases plus llvm");
+            "the alias set is exactly the four backend names");
         Path root = tempProject();
         try {
             ProjectLocator.LocateResult rejected = ProjectLocator.locate(
@@ -110,7 +110,7 @@ public final class LlvmBackendSelectionTest {
             check(rejected.cliDiagnostic() != null,
                 "an unknown alias is a CLI diagnostic");
             check(rejected.cliDiagnostic().message().contains(
-                    "supported aliases: lua, luajit, jvm, js, llvm"),
+                    "supported aliases: luajit, jvm, js, llvm"),
                 "the rejection text enumerates llvm: "
                     + rejected.cliDiagnostic().message());
             ProjectLocator.LocateResult accepted = ProjectLocator.locate(
@@ -204,7 +204,7 @@ public final class LlvmBackendSelectionTest {
         System.out.println("-- the usage text enumerates llvm --");
         Captured captured = capture(() -> Main.run(new String[0]));
         checkEq(1, captured.exitCode(), "an empty command line fails");
-        check(captured.stderr().contains("[--backend <lua|luajit|jvm|js|llvm>]"),
+        check(captured.stderr().contains("[--backend <luajit|jvm|js|llvm>]"),
             "the usage line enumerates llvm: " + captured.stderr());
         check(captured.stderr().contains("or build/llvm"),
             "the usage line names the llvm default output");
@@ -213,7 +213,7 @@ public final class LlvmBackendSelectionTest {
         Captured missingArgument = capture(() -> Main.run(
             new String[] {"compile", "main.deal", "--backend"}));
         check(missingArgument.stderr().contains(
-                "(lua|luajit|jvm|js|llvm)"),
+                "(luajit|jvm|js|llvm)"),
             "the missing-backend-argument text enumerates llvm: "
                 + missingArgument.stderr());
     }
@@ -326,7 +326,7 @@ public final class LlvmBackendSelectionTest {
                 "--backend", "wasm"}));
             checkEq(1, unknown.exitCode(), "an unknown backend fails");
             check(unknown.stderr().contains(
-                    "supported aliases: lua, luajit, jvm, js, llvm"),
+                    "supported aliases: luajit, jvm, js, llvm"),
                 "the CLI rejection text enumerates llvm: " + unknown.stderr());
         } finally {
             deleteRecursively(root);

@@ -5087,7 +5087,7 @@ public class CheckerTest {
                     + "  try { throw {}; } catch (" + catchVar + ") {}\n"
                     + "  return null;\n"
                     + "}\n");
-                for (String backend : List.of("lua", "luajit", "jvm", "js")) {
+                for (String backend : List.of("luajit", "jvm", "js")) {
                     Path out = root.resolve("out-" + catchVar.replace("$", "s")
                         + "-" + backend);
                     CliResult result = cliCompile(entry, backend, out);

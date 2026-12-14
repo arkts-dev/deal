@@ -361,6 +361,12 @@ public final class ProductionProjectEmission {
             }
         }
 
+        // The host specifiers the emitted modules require, recorded beside the
+        // output so a runner resolves exactly what the compiler resolved
+        // instead of guessing from the emitted text.
+        stager.stage(JS_HOSTS_SIDECAR, jsHostsSidecar(project)
+            .getBytes(StandardCharsets.UTF_8));
+
         // The JavaScript runtime is required deployment content; an unresolved
         // copy is E6000 with nothing published.
         Optional<CompilerDiagnostic> deployment =
@@ -371,6 +377,57 @@ public final class ProductionProjectEmission {
         }
         return new Result(Outcome.EMITTED, List.of(), project,
             emission.entryArtifactRelativePath());
+    }
+
+    /** The sidecar name, beside the runtime under the output's {@code deal/} root. */
+    public static final String JS_HOSTS_SIDECAR = "deal/hosts.json";
+
+    /**
+     * The host imports of the emitted modules, in the exact require strings the
+     * modules carry: one row per (emitted module, require text, host module).
+     * The loader of a compiled project resolves the host side from this list
+     * instead of re-deriving each module's relative spelling. Rows are sorted,
+     * so the bytes are deterministic.
+     */
+    private static String jsHostsSidecar(ExecutableLoweredProject project) {
+        java.util.TreeSet<String> rows = new java.util.TreeSet<>();
+        for (LoweredModuleUnit unit : project.modules().values()) {
+            String modulePath = unit.moduleId().path();
+            for (deal.semantic.ir.SemanticOp op : unit.ops()) {
+                if (op.payload()
+                        instanceof deal.semantic.ir.KindPayload.ModuleImportPayload importPayload
+                        && importPayload.kind()
+                            == deal.semantic.ir.ModuleImportKind.HOST) {
+                    // The emitted require spelling: a relative host specifier
+                    // keeps its own text, any other is spelled relative to the
+                    // importing module's artifact directory.
+                    String requireText = hostRequireText(modulePath,
+                        importPayload.rawSpecifier());
+                    rows.add(modulePath + '\t' + requireText + '\t'
+                        + importPayload.resolvedModule().path());
+                }
+            }
+        }
+        StringBuilder text = new StringBuilder();
+        for (String row : rows) {
+            text.append(row).append('\n');
+        }
+        return text.toString();
+    }
+
+    /** The emitted require text of one host import of {@code modulePath}. */
+    private static String hostRequireText(String modulePath, String rawSpecifier) {
+        if (rawSpecifier.startsWith("./") || rawSpecifier.startsWith("../")) {
+            return rawSpecifier;
+        }
+        String moduleArtifact = modulePath == null ? "" : modulePath.replace('.', '/');
+        int last = moduleArtifact.lastIndexOf('/');
+        String dir = last < 0 ? "" : moduleArtifact.substring(0, last);
+        int depth = dir.isEmpty() ? 0 : dir.split("/", -1).length;
+        if (depth == 0) {
+            return "./" + rawSpecifier.replace('.', '/');
+        }
+        return "../".repeat(depth) + rawSpecifier.replace('.', '/');
     }
 
     /**

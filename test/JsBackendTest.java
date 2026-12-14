@@ -1590,8 +1590,8 @@ public class JsBackendTest {
         check(Backend.fromCliName(" JS ").orElse(null) == Backend.JS,
             "' JS ' selects the JS backend (trim + lowercase)");
         check(Backend.JS.cliName().equals("js"), "JS cli name is 'js'");
-        check(Backend.fromCliName("lua").orElse(null) == Backend.LUAJIT,
-            "'lua' still selects LuaJIT");
+        check(Backend.fromCliName("lua").isEmpty(),
+            "the removed 'lua' spelling no longer selects LuaJIT");
         check(Backend.fromCliName("luajit").orElse(null) == Backend.LUAJIT,
             "'luajit' still selects LuaJIT");
         check(Backend.fromCliName("jvm").orElse(null) == Backend.JVM,
