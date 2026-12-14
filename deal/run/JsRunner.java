@@ -21,8 +21,8 @@ final class JsRunner {
 
     private JsRunner() {}
 
-    static int run(Path dir, String export, List<String> positionalArgs,
-            String runArgs, boolean json, List<String> jsHosts) throws IOException {
+    static int run(Path dir, String export, List<RunArgs.Arg> typedArgs,
+            boolean json, List<String> jsHosts) throws IOException {
         if (jsHosts.isEmpty() && hasHosts(dir)) {
             throw new RunError("deal run: " + dir + " requires host modules "
                 + String.join(", ", hostNames(dir))
@@ -39,18 +39,13 @@ final class JsRunner {
                 dir.toString(), export == null ? "" : export, json ? "1" : "0");
             builder.command().addAll(jsHosts);
             builder.command().add("--");
-            if (runArgs != null) {
-                builder.command().add("--run-args");
-                builder.command().add(runArgs);
-            }
-            builder.command().addAll(positionalArgs);
+            builder.command().addAll(RunArgs.wireAll(typedArgs));
             builder.redirectErrorStream(true);
             Process process = builder.start();
             String output = new String(process.getInputStream().readAllBytes(),
                 StandardCharsets.UTF_8);
             int status = process.waitFor();
-            System.out.print(output);
-            return status;
+            return emit(dir, export, output, status, json);
         } catch (IOException e) {
             throw new RunError("deal run: cannot start node: " + e.getMessage());
         } catch (InterruptedException interrupted) {
@@ -59,6 +54,33 @@ final class JsRunner {
         } finally {
             Files.deleteIfExists(script);
         }
+    }
+
+    /** Render the machine line of the shim into the one output form, with the source line. */
+    private static int emit(Path dir, String export, String output, int status, boolean json) {
+        String line = output.trim();
+        if (status == 2 || line.startsWith("error=") || !(line.startsWith("value=") || line.startsWith("failure="))) {
+            if (status == 0) status = 2;
+            if (json) System.out.println("{\"error\":{\"code\":\"RUN_ERROR\",\"message\":" + SourceLookup.quote(line) + "},\"exit\":" + status + "}");
+            else System.err.println(line);
+            return status;
+        }
+        RunResult.SourceLine source = null;
+        if (export != null) {
+            int dot = export.lastIndexOf('.');
+            source = SourceLookup.forExport(dir, export.substring(0, dot), export.substring(dot + 1),
+                SourceLookup.artifactText(dir, export.substring(0, dot)));
+        }
+        if (line.startsWith("failure=")) {
+            String rest = line.substring("failure=".length());
+            int tab = rest.indexOf('\t');
+            String code = tab < 0 ? rest : rest.substring(0, tab);
+            String message = tab < 0 ? "" : rest.substring(tab + 1);
+            System.out.println(ResultPrinter.render(null, code, message, source, json));
+            return 1;
+        }
+        System.out.println(ResultPrinter.render(ResultPrinter.valueText(line), null, null, source, json));
+        return 0;
     }
 
     private static boolean hasHosts(Path dir) {
@@ -93,17 +115,11 @@ final class JsRunner {
         const [dir, exportId, jsonFlag, ...rest] = process.argv.slice(2);
         const sep = rest.indexOf('--');
         const before = sep < 0 ? rest : rest.slice(0, sep);
-        const args = sep < 0 ? rest : rest.slice(sep + 1);
+        const wireArgs = sep < 0 ? rest : rest.slice(sep + 1);
         const json = jsonFlag === '1';
-        const hostFiles = [];
-        let runArgs = null;
-        for (let i = 0; i < before.length; i++) {
-          if (before[i] === '--run-args') { runArgs = before[++i]; continue; }
-          hostFiles.push(before[i]);
-        }
+        const hostFiles = before;
         function fail(code, message) {
-          if (json) process.stdout.write(JSON.stringify({error: {code, message}, exit: 2}) + '\\n');
-          else process.stderr.write(message + '\\n');
+          process.stderr.write(message + '\\n');
           process.exit(2);
         }
         // ---- host table from the compile-time sidecar and the caller's --js-host files
@@ -192,28 +208,23 @@ final class JsRunner {
           const surface = mod;
           const fn = surface[exportName];
           if (fn == null) fail('RUN_EXPORT', 'unknown export: ' + exportId);
-          let argv = args;
-          if (runArgs !== null) {
-            try { argv = JSON.parse(runArgs).map(a => a && typeof a === 'object' && a.unit && a.unit === 'undefined' ? undefined : a); }
-            catch (e) { fail('RUN_ARGS', '--run-args is not a JSON array'); }
-          } else {
-            argv = args.map(coerce);
-          }
+          const argv = wireArgs.map(w => {
+            if (w.startsWith('n:')) return Number(w.slice(2));
+            if (w.startsWith('b:')) return w.slice(2) === 'true';
+            if (w.startsWith('z:')) return null;
+            return w.slice(2);
+          });
           try {
             value = fn.$f ? fn.$f(...argv) : (typeof fn === 'function' ? fn(...argv) : fn);
           } catch (e) {
             const code = (e && e.$code) || 'RUN_FAILURE';
             const message = (e && e.$message) || (e && e.message) || String(e);
-            if (json) process.stdout.write(JSON.stringify({failure: {code, message}, exit: 1}) + '\\n');
-            else process.stdout.write('failure=' + code + ' ' + message + '\\n');
+            process.stdout.write('failure=' + code + '\\t' + String(message).replace(/\\t/g, ' ') + '\\n');
             process.exit(1);
           }
         }
         const rendered = renderValue(value);
-        const source = sourceLine(exportId);
-        if (json) process.stdout.write(JSON.stringify({value: rendered, source, exit: 0}) + '\\n');
-        else if (source) process.stdout.write('value=' + rendered + ' line=' + source.file + ':' + source.line + ': ' + source.text + '\\n');
-        else process.stdout.write('value=' + rendered + '\\n');
+        process.stdout.write('value=' + rendered + '\\n');
         process.exit(0);
         // The source line of the named export: the emitter writes a
         // `// <file>:<line>:<col>` provenance comment above every op, so the
@@ -250,13 +261,6 @@ final class JsRunner {
             }
             return null;
           } catch (e) { return null; }
-        }
-        function coerce(text) {
-          if (text === 'true') return true;
-          if (text === 'false') return false;
-          if (text === 'null') return null;
-          if (/^-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][-+]?[0-9]+)?$/.test(text)) return Number(text);
-          return text;
         }
         function renderValue(v) {
           if (v === null || v === undefined) return String(v);

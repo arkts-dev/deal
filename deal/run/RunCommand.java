@@ -77,6 +77,15 @@ public final class RunCommand {
             }
         }
         if (positional.isEmpty()) throw new RunError("deal run: missing target");
+        // The typed argument list, shared by every backend: exact JSON types from
+        // --run-args, literal-form otherwise.
+        java.util.List<RunArgs.Arg> typedArgs;
+        try {
+            typedArgs = runArgs != null ? RunArgs.fromJson(runArgs)
+                : RunArgs.fromLiterals(trailing);
+        } catch (RuntimeException badArgs) {
+            throw new RunError("deal run: " + badArgs.getMessage());
+        }
 
         try {
             Path target = Path.of(positional.get(0)).toAbsolutePath().normalize();
@@ -84,12 +93,12 @@ public final class RunCommand {
                 throw new RunError("deal run: target does not exist: " + target);
             }
             if (Files.isDirectory(target)) {
-                return RunDirect.runDirectory(target, backendName, positional, trailing,
-                    runArgs, json, jsHosts, verbose);
+                return RunDirect.runDirectory(target, backendName, positional, typedArgs,
+                    json, jsHosts, verbose);
             }
             // A source entry: compile with the shared compile flags, then run the output.
-            return RunDirect.runSource(target, compileFlags, positional, trailing,
-                runArgs, json, jsHosts, verbose);
+            return RunDirect.runSource(target, compileFlags, positional, typedArgs,
+                json, jsHosts, verbose);
         } catch (RunError error) {
             System.err.println(error.getMessage());
             return 2;

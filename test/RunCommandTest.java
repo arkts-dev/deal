@@ -99,7 +99,8 @@ public final class RunCommandTest {
         // unknown export -> operational error, exit 2
         Captured unknown = capture("run", out.toString(), "main.absent");
         check(unknown.exitCode() == 2, "an unknown export is an operational error: " + unknown.exitCode());
-        check(unknown.out().contains("unknown export"), "the unknown export is named: " + unknown.out());
+        check(unknown.out().contains("unknown export") || unknown.err().contains("unknown export"),
+            "the unknown export is named: " + unknown.out() + unknown.err());
 
         // no host imports in this tiny project: the call works without a host table
         Captured noHost = capture("run", out.toString(), "main.twice", "--", "1");

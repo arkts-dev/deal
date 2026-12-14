@@ -20,11 +20,10 @@ final class LuaJitRunner {
 
     private LuaJitRunner() {}
 
-    static int run(Path dir, String export, List<String> args, List<String> trailing,
-            String runArgs, boolean json) throws IOException {
+    static int run(Path dir, String export, List<RunArgs.Arg> typedArgs, boolean json) throws IOException {
         if (export == null) {
             // Plain compiled directory: run the entry chunk's own main.
-            return runChunk(dir, null, null, trailing, json);
+            return runChunk(dir, null, null, List.of(), json);
         }
         if (!export.contains(".")) {
             throw new RunError("deal run: expected <module>.<export>, got '" + export + "'");
@@ -32,10 +31,7 @@ final class LuaJitRunner {
         int dot = export.lastIndexOf('.');
         String module = export.substring(0, dot);
         String name = export.substring(dot + 1);
-        java.util.List<String> argv = new java.util.ArrayList<>(args);
-        argv.addAll(trailing);
-        if (runArgs != null && argv.isEmpty()) argv = List.of(runArgs);
-        return runChunk(dir, module, name, argv, json);
+        return runChunk(dir, module, name, RunArgs.wireAll(typedArgs), json);
     }
 
     private static int runChunk(Path dir, String module, String export,
@@ -58,8 +54,7 @@ final class LuaJitRunner {
             String output = new String(process.getInputStream().readAllBytes(),
                 StandardCharsets.UTF_8);
             int status = process.waitFor();
-            System.out.print(output);
-            return status;
+            return emit(dir, module, export, output, status, json);
         } catch (IOException e) {
             throw new RunError("deal run: cannot start luajit: " + e.getMessage());
         } catch (InterruptedException interrupted) {
@@ -68,6 +63,32 @@ final class LuaJitRunner {
         } finally {
             Files.deleteIfExists(script);
         }
+    }
+
+    /** Render the machine line of the shim into the one output form, with the source line. */
+    private static int emit(Path dir, String module, String export, String output, int status, boolean json) {
+        String line = output.trim();
+        if (status == 0 && line.isEmpty() && export == null) {
+            System.out.println(ResultPrinter.render("undefined", null, null, null, json));
+            return 0;
+        }
+        if (status == 2 || !(line.startsWith("value=") || line.startsWith("failure="))) {
+            if (status == 0) status = 2;
+            if (json) System.out.println("{\"error\":{\"code\":\"RUN_ERROR\",\"message\":" + SourceLookup.quote(line) + "},\"exit\":" + status + "}");
+            else System.err.println(line);
+            return status;
+        }
+        RunResult.SourceLine source = export == null ? null
+            : SourceLookup.forExport(dir, module, export, SourceLookup.artifactText(dir, module));
+        if (line.startsWith("failure=")) {
+            String rest = line.substring("failure=".length());
+            int tab = rest.indexOf('\t');
+            String code = tab < 0 ? rest : rest.substring(0, tab);
+            System.out.println(ResultPrinter.render(null, code, tab < 0 ? "" : rest.substring(tab + 1), source, json));
+            return 1;
+        }
+        System.out.println(ResultPrinter.render(ResultPrinter.valueText(line), null, null, source, json));
+        return 0;
     }
 
     /**
@@ -82,8 +103,7 @@ final class LuaJitRunner {
         local json = jsonFlag == "1"
         package.path = dir .. "/?.lua;" .. dir .. "/?/init.lua;" .. package.path
         local function fail(code, message)
-          if json then io.write('{"error":{"code":"' .. code .. '","message":' .. string.format("%q", message) .. '},"exit":2}\\n')
-          else io.stderr:write(message .. "\\n") end
+          io.stderr:write(message .. "\\n")
           os.exit(2)
         end
         local function render(v)
@@ -92,14 +112,12 @@ final class LuaJitRunner {
           if t == "number" or t == "boolean" or t == "string" then return tostring(v) end
           return "<" .. t .. ">"
         end
-        local function literal(text, allowUndefined)
-          if text == "true" then return true end
-          if text == "false" then return false end
-          if text == "null" then return nil end
-          if text == "undefined" then return nil end
-          local n = tonumber(text)
-          if n ~= nil and text:match("^-?%d+%.?%d*$") then return n end
-          return text
+        local function decode(text)
+          local tag = text:sub(1, 2)
+          if tag == "n:" then return tonumber(text:sub(3)) end
+          if tag == "b:" then return text:sub(3) == "true" end
+          if tag == "z:" then return nil end
+          return text:sub(3)
         end
         if moduleName == "" then
           -- Plain compiled directory: run the chunk's own main, exactly as emitted.
@@ -121,25 +139,18 @@ final class LuaJitRunner {
         if fn == nil then fail("RUN_EXPORT", "unknown export: " .. moduleName .. "." .. exportName) end
         local argv = {}
         for i = sep + 1, #arg do
-          if arg[i] == "--run-args" and i + 1 <= #arg then
-            -- The JSON array path is handled by the caller; here literals only.
-            i = i + 1
-          else
-            argv[#argv + 1] = literal(arg[i])
-          end
+          argv[#argv + 1] = decode(arg[i])
         end
         local called, value = pcall(function() return fn.f(unpack(argv)) end)
         if not called then
           local e = value
           if type(e) == "table" and e.code ~= nil then
-            if json then io.write('{"failure":{"code":"' .. e.code .. '","message":' .. string.format("%q", tostring(e.message or "")) .. '},"exit":1}\\n')
-            else io.write("failure=" .. tostring(e.code) .. " " .. tostring(e.message or "") .. "\\n") end
+            io.write("failure=" .. tostring(e.code) .. "\\t" .. tostring(e.message or ""):gsub("\\t", " ") .. "\\n")
             os.exit(1)
           end
           fail("RUN_FAILURE", tostring(e))
         end
-        if json then io.write('{"value":"' .. render(value):gsub('"', '\\\\"') .. '","exit":0}\\n')
-        else io.write("value=" .. render(value) .. "\\n") end
+        io.write("value=" .. render(value) .. "\\n")
         os.exit(0)
         """;
 }

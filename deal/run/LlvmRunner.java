@@ -10,7 +10,14 @@ final class LlvmRunner {
 
     private LlvmRunner() {}
 
-    static int run(Path dir, List<String> trailing) {
+    static int run(Path dir, List<RunArgs.Arg> typedArgs) {
+        List<String> trailing = new java.util.ArrayList<>();
+        for (RunArgs.Arg arg : typedArgs) trailing.add(switch (arg) {
+            case RunArgs.NumberArg n -> String.valueOf(n.value());
+            case RunArgs.TextArg t -> t.value();
+            case RunArgs.BoolArg b -> String.valueOf(b.value());
+            case RunArgs.NullArg ignored -> "null";
+        });
         Path product = dir.resolve("native");
         try (var s = Files.list(dir)) {
             product = s.filter(Files::isExecutable).findFirst().orElse(product);

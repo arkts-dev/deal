@@ -22,10 +22,9 @@ final class JvmRunner {
 
     private JvmRunner() {}
 
-    static int run(Path dir, String export, List<String> args, List<String> trailing,
-            String runArgs, boolean json) throws IOException {
+    static int run(Path dir, String export, List<RunArgs.Arg> typedArgs, boolean json) throws IOException {
         if (export == null) {
-            return runMain(dir, trailing, json);
+            return runMain(dir, List.of(), json);
         }
         if (!export.contains(".")) {
             throw new RunError("deal run: expected <module>.<export>, got '" + export + "'");
@@ -47,7 +46,7 @@ final class JvmRunner {
                 "-d", classes.toString()));
             compile.add(artifact.toString());
             Path launcher = classes.resolve("DealRunLauncher.java");
-            Files.writeString(launcher, launcherSource(className, module, name, json, runArgs != null, trailing), StandardCharsets.UTF_8);
+            Files.writeString(launcher, launcherSource(className, module, name, json, !typedArgs.isEmpty(), null), StandardCharsets.UTF_8);
             compile.add(launcher.toString());
             Process javac = new ProcessBuilder(compile).redirectErrorStream(true).start();
             String javacOut = new String(javac.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
@@ -57,12 +56,11 @@ final class JvmRunner {
             List<String> run = new ArrayList<>(List.of("java", "-cp",
                 classes + java.io.File.pathSeparator + System.getProperty("java.class.path", "."),
                 "DealRunLauncher"));
-            run.addAll(trailing);
+            run.addAll(RunArgs.wireAll(typedArgs));
             Process process = new ProcessBuilder(run).redirectErrorStream(true).start();
             String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
             int status = process.waitFor();
-            System.out.print(output);
-            return status;
+            return emit(dir, module, name, output, status, json);
         } catch (IOException e) {
             throw new RunError("deal run: cannot run the JVM artifact: " + e.getMessage());
         } catch (InterruptedException interrupted) {
@@ -73,6 +71,27 @@ final class JvmRunner {
                 for (Path p : s.sorted(java.util.Comparator.reverseOrder()).toList()) Files.deleteIfExists(p);
             }
         }
+    }
+
+    /** Render the machine line of the launcher into the one output form, with the source line. */
+    private static int emit(Path dir, String module, String name, String output, int status, boolean json) {
+        String line = output.trim();
+        if (status == 2 || !(line.startsWith("value=") || line.startsWith("failure="))) {
+            if (status == 0) status = 2;
+            if (json) System.out.println("{\"error\":{\"code\":\"RUN_ERROR\",\"message\":" + SourceLookup.quote(line) + "},\"exit\":" + status + "}");
+            else System.err.println(line);
+            return status;
+        }
+        RunResult.SourceLine source = SourceLookup.forExport(dir, module, name, SourceLookup.artifactText(dir, module));
+        if (line.startsWith("failure=")) {
+            String rest = line.substring("failure=".length());
+            int tab = rest.indexOf('\t');
+            String code = tab < 0 ? rest : rest.substring(0, tab);
+            System.out.println(ResultPrinter.render(null, code, tab < 0 ? "" : rest.substring(tab + 1), source, json));
+            return 1;
+        }
+        System.out.println(ResultPrinter.render(ResultPrinter.valueText(line), null, null, source, json));
+        return 0;
     }
 
     private static int runMain(Path dir, List<String> trailing, boolean json) throws IOException {
@@ -133,34 +152,22 @@ final class JvmRunner {
         sb.append("      for (int i = 0; i < a.length; i++) argv[i] = literal(a[i]);\n");
         sb.append("      try {\n");
         sb.append("        Object r = f.fn.invoke(argv);\n");
-        if (json) {
-            sb.append("        System.out.println(\"{\\\"value\\\":\\\"\" + esc(String.valueOf(r)) + \"\\\",\\\"exit\\\":0}\");\n");
-        } else {
-            sb.append("        System.out.println(\"value=\" + String.valueOf(r));\n");
-        }
+        sb.append("        System.out.println(\"value=\" + String.valueOf(r));\n");
         sb.append("        return;\n");
         sb.append("      } catch (JvmRuntime.DealError e) {\n");
-        if (json) {
-            sb.append("        System.out.println(\"{\\\"failure\\\":{\\\"code\\\":\\\"\" + esc(e.code) + \"\\\",\\\"message\\\":\\\"\" + esc(String.valueOf(e.getMessage())) + \"\\\"},\\\"exit\\\":1}\");\n");
-        } else {
-            sb.append("        System.out.println(\"failure=\" + e.code + \" \" + e.getMessage());\n");
-        }
+        sb.append("        System.out.println(\"failure=\" + e.code + \"\\t\" + (e.getMessage() == null ? \"\" : e.getMessage()));\n");
         sb.append("        System.exit(1);\n");
         sb.append("      }\n");
         sb.append("    }\n");
-        if (json) {
-            sb.append("    System.out.println(\"{\\\"value\\\":\\\"\" + esc(String.valueOf(v)) + \"\\\",\\\"exit\\\":0}\");\n");
-        } else {
-            sb.append("    System.out.println(\"value=\" + String.valueOf(v));\n");
-        }
+        sb.append("    System.out.println(\"value=\" + String.valueOf(v));\n");
         sb.append("  }\n");
         // Generated helper: escape backslash then quote for a JSON string.
         sb.append("  static String esc(String s) { return s.replace(String.valueOf((char) 92), String.valueOf((char) 92) + String.valueOf((char) 92)).replace(String.valueOf((char) 34), String.valueOf((char) 92) + String.valueOf((char) 34)); }\n");
         sb.append("  static Object literal(String text) {\n");
-        sb.append("    if (text.equals(\"true\")) return Boolean.TRUE;\n");
-        sb.append("    if (text.equals(\"false\")) return Boolean.FALSE;\n");
-        sb.append("    if (text.equals(\"null\")) return null;\n");
-        sb.append("    try { return Double.valueOf(text); } catch (NumberFormatException e) { return text; }\n");
+        sb.append("    if (text.startsWith(\"n:\")) return Double.valueOf(text.substring(2));\n");
+        sb.append("    if (text.startsWith(\"b:\")) return Boolean.valueOf(text.substring(2));\n");
+        sb.append("    if (text.startsWith(\"z:\")) return null;\n");
+        sb.append("    return text.substring(2);\n");
         sb.append("  }\n");
         sb.append("}\n");
         return sb.toString();
