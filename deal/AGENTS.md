@@ -19,6 +19,8 @@ facts into validated semantic IR; backends never fall back to ASTs.
   retain available rejecting-scanner byte positions without revisiting rejected bytes.
 - Refined consumers use admitted results at the recorded read origin, not stale
   raw values. Typed boundaries retain their own projections.
+- Evaluate a lowered project's export through `SemanticOracle.invokeSyncEntry`/
+  `invokeAsyncEntry`; never fold the AST or write a second opcode interpreter.
 - Descriptors enforce recursive data/result positions. Void/never are result-only;
   functions returning either are legal data. Never admits no normal completion. Null/undefined/absence stay distinct;
   missing reads become undefined. Required nullable fields still require presence.

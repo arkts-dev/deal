@@ -98,6 +98,24 @@ record PrintedSource(String source, List<OriginLink> origins) {}
 
 Atomic; base-relative module/block/class insertion. Allocate before explicitly rebinding free bindings to surviving base or unique insertions. `bindings` maps surviving base and uniquely inserted donor bindings; `clones` maps independent locals per replacement in edit/list order. Reject ambiguous rebindings and stale/overlapping/capturing/colliding edits; return base. Rename uses/contextual fields. Reparse/recheck candidates. Deterministic printing preserves evaluation/operators/precedence/qualifiers/UTF-16. Token origins distinguish synthesis, authored inputs and emitted outputs.
 
+## In-process evaluation
+
+```java
+// SemanticOracle: lowered project -> named export value; stateless per call.
+static SemanticRuntimeModel.ConsumerRun invokeSyncEntry(ExecutableLoweredProject project,
+    Map<ModuleId, StructuredBodyTable> tables,
+    Map<ModuleId, ClassFactoryRegistry> registries, HostResponder responder,
+    ModuleId module, String exportName, List<Value> args);
+static SemanticRuntimeModel.ConsumerRun invokeAsyncEntry(ExecutableLoweredProject project,
+    Map<ModuleId, StructuredBodyTable> tables, HostResponder responder,
+    ModuleId module, String exportName, List<Value> args);
+```
+
+Lower once, then invoke an export as often as needed: closure inits run in
+dependency order before the export body; arguments are `SemanticOracle.Value`;
+a DEAL failure is the `DealFailure` terminal. Stateless per call — no retained
+module state. `deal run` is the CLI form; `deal/amend` is for edits.
+
 ## Effect facts
 
 ```java
