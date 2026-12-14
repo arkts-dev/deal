@@ -30,6 +30,7 @@ public final class RunCommand {
         String backendName = null;
         // The shared compile flags: forwarded verbatim when the target is a source entry.
         List<String> compileFlags = new ArrayList<>();
+        boolean verbose = false;
         boolean afterSeparator = false;
         for (int i = 0; i < args.length; i++) {
             String arg = args[i];
@@ -61,7 +62,8 @@ public final class RunCommand {
                     if (i + 1 >= args.length) throw new RunError("--diagnostics-json requires a path argument");
                     compileFlags.add(arg); compileFlags.add(args[++i]);
                 }
-                case "--verbose", "-v", "--dump-ir", "--source-map" -> compileFlags.add(arg);
+                case "--verbose", "-v" -> { verbose = true; compileFlags.add(arg); }
+                case "--dump-ir", "--source-map" -> compileFlags.add(arg);
                 case "--llvm-opt-level", "--llvm-product", "--llvm-host" -> {
                     if (i + 1 >= args.length) throw new RunError(arg + " requires an argument");
                     compileFlags.add(arg); compileFlags.add(args[++i]);
@@ -83,11 +85,11 @@ public final class RunCommand {
             }
             if (Files.isDirectory(target)) {
                 return RunDirect.runDirectory(target, backendName, positional, trailing,
-                    runArgs, json, jsHosts);
+                    runArgs, json, jsHosts, verbose);
             }
             // A source entry: compile with the shared compile flags, then run the output.
             return RunDirect.runSource(target, compileFlags, positional, trailing,
-                runArgs, json, jsHosts);
+                runArgs, json, jsHosts, verbose);
         } catch (RunError error) {
             System.err.println(error.getMessage());
             return 2;

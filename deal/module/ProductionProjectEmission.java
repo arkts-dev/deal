@@ -391,6 +391,7 @@ public final class ProductionProjectEmission {
      */
     private static String jsHostsSidecar(ExecutableLoweredProject project) {
         java.util.TreeSet<String> rows = new java.util.TreeSet<>();
+        String entryModule = project.entryModule().path();
         for (LoweredModuleUnit unit : project.modules().values()) {
             String modulePath = unit.moduleId().path();
             for (deal.semantic.ir.SemanticOp op : unit.ops()) {
@@ -409,6 +410,7 @@ public final class ProductionProjectEmission {
             }
         }
         StringBuilder text = new StringBuilder();
+        text.append("#entry\t").append(entryModule).append('\n');
         for (String row : rows) {
             text.append(row).append('\n');
         }

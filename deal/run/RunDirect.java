@@ -22,6 +22,7 @@ final class RunDirect {
         if (Files.exists(dir.resolve("deal/runtime.lua"))
                 || !list(dir, ".lua").isEmpty()) return Backend.LUAJIT;
         if (Files.exists(dir.resolve("deal/runtime.jar"))
+                || Files.exists(dir.resolve("Main.java"))
                 || Files.isDirectory(dir.resolve("deal/codegen"))) return Backend.JVM;
         if (!list(dir, "").stream().filter(p -> Files.isExecutable(p)).toList().isEmpty()) {
             return Backend.LLVM;
@@ -40,7 +41,8 @@ final class RunDirect {
     }
 
     static int runDirectory(Path dir, String backendName, List<String> positional,
-            List<String> trailing, String runArgs, boolean json, List<String> jsHosts)
+            List<String> trailing, String runArgs, boolean json, List<String> jsHosts,
+            boolean verbose)
             throws IOException {
         Backend detected = detect(dir);
         if (detected == null) {
@@ -54,6 +56,10 @@ final class RunDirect {
                     + " disagrees with the compiled output of " + dir + " (" + detected.cliName() + ")");
             }
         }
+        if (verbose) {
+            System.out.println("Backend: " + detected.cliName());
+            System.out.println("Target: " + dir);
+        }
         if (detected == Backend.JS) {
             return JsRunner.run(dir, positional.size() > 1 ? positional.get(1) : null,
                 trailing, runArgs, json, jsHosts);
@@ -61,13 +67,23 @@ final class RunDirect {
         if (detected == Backend.LLVM) {
             return LlvmRunner.run(dir, trailing);
         }
-        throw new RunError("deal run: the " + detected.cliName()
-            + " backend has no run host yet");
+        if (detected == Backend.LUAJIT) {
+            return LuaJitRunner.run(dir, positional.size() > 1 ? positional.get(1) : null,
+                positional.size() > 2 ? positional.subList(2, positional.size()) : List.of(),
+                trailing, runArgs, json);
+        }
+        if (detected == Backend.JVM) {
+            return JvmRunner.run(dir, positional.size() > 1 ? positional.get(1) : null,
+                positional.size() > 2 ? positional.subList(2, positional.size()) : List.of(),
+                trailing, runArgs, json);
+        }
+        throw new RunError("deal run: unknown backend for " + dir);
     }
 
     /** A source entry: the shared compile verb compiles it, then the output is run. */
     static int runSource(Path entry, List<String> compileFlags, List<String> positional,
-            List<String> trailing, String runArgs, boolean json, List<String> jsHosts)
+            List<String> trailing, String runArgs, boolean json, List<String> jsHosts,
+            boolean verbose)
             throws IOException {
         java.util.List<String> argv = new java.util.ArrayList<>();
         argv.add(entry.toString());
@@ -87,6 +103,6 @@ final class RunDirect {
         // The export call form carries the export after the target, before `--`.
         List<String> call = positional.size() > 1
             ? List.of(dir.toString(), positional.get(1)) : List.of(dir.toString());
-        return runDirectory(dir, null, call, trailing, runArgs, json, jsHosts);
+        return runDirectory(dir, null, call, trailing, runArgs, json, jsHosts, verbose);
     }
 }

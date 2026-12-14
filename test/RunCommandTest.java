@@ -116,6 +116,56 @@ public final class RunCommandTest {
         Captured wrongBackend = capture("run", out.toString(), "--backend", "jvm", "main.twice");
         check(wrongBackend.exitCode() == 2, "a --backend disagreeing with the output is an operational error");
         check(wrongBackend.err().contains("disagrees"), "the disagreement is named: " + wrongBackend.err());
+
+        // --json carries exit 0 and the source line
+        check(jsonCall.out().contains("\"exit\":0"), "the json result carries exit 0: " + jsonCall.out());
+
+        // plain compiled directory (form 1): runs the entry module's main
+        Captured plainDir = capture("run", out.toString());
+        check(plainDir.exitCode() == 0, "deal run <dir> runs the compiled directory: " + plainDir.err() + plainDir.out());
+        Captured plainVerbose = capture("run", out.toString(), "--verbose");
+        check(plainVerbose.out().contains("Backend: js"), "--verbose reports the detected backend: " + plainVerbose.out());
+
+        // LuaJIT backend: compile, run export, run plain, json exit
+        Path luaOut = root.resolve("lua-out");
+        Captured luaCompile = capture("compile", entry, "--backend", "luajit", "--output", luaOut.toString());
+        check(luaCompile.exitCode() == 0, "luajit compile succeeds: " + luaCompile.err());
+        if (luaCompile.exitCode() == 0) {
+            Captured luaCall = capture("run", luaOut.toString(), "main.twice", "--", "2.5");
+            check(luaCall.exitCode() == 0 && luaCall.out().contains("value=5"),
+                "the luajit runner calls the export: " + luaCall.out() + luaCall.err());
+            Captured luaJson = capture("run", luaOut.toString(), "main.twice", "--json", "--", "2.5");
+            check(luaJson.out().contains("\"value\":\"5\"") && luaJson.out().contains("\"exit\":0"),
+                "the luajit json result carries value and exit: " + luaJson.out());
+            Captured luaPlain = capture("run", luaOut.toString());
+            check(luaPlain.exitCode() == 0, "deal run on a luajit directory runs main: " + luaPlain.err());
+        }
+
+        // JVM backend: compile, run export, run plain, json exit
+        Path jvmOut = root.resolve("jvm-out");
+        Captured jvmCompile = capture("compile", entry, "--backend", "jvm", "--output", jvmOut.toString());
+        check(jvmCompile.exitCode() == 0, "jvm compile succeeds: " + jvmCompile.err());
+        if (jvmCompile.exitCode() == 0) {
+            Captured jvmCall = capture("run", jvmOut.toString(), "main.twice", "--", "2.5");
+            check(jvmCall.exitCode() == 0 && jvmCall.out().contains("value=5"),
+                "the jvm runner calls the export: " + jvmCall.out() + jvmCall.err());
+            Captured jvmJson = capture("run", jvmOut.toString(), "main.twice", "--json", "--", "2.5");
+            check(jvmJson.out().contains("\"value\":") && jvmJson.out().contains("\"exit\":0"),
+                "the jvm json result carries value and exit: " + jvmJson.out());
+            Captured jvmPlain = capture("run", jvmOut.toString());
+            check(jvmPlain.exitCode() == 0, "deal run on a jvm directory runs main: " + jvmPlain.err());
+        }
+        // LLVM product exit status is the program's own (skipped when the pinned toolchain is absent).
+        Path llvmOut = root.resolve("llvm-out");
+        Captured llvmCompile = capture("compile", entry, "--backend", "llvm", "--output", llvmOut.toString());
+        if (llvmCompile.exitCode() == 0) {
+            Path productDir = root.resolve("proj/build/native/native");
+            Captured llvmRun = capture("run", productDir.toString());
+            check(llvmRun.exitCode() == 0, "deal run on the linked product returns its status: " + llvmRun.err());
+        } else {
+            check(llvmCompile.err().contains("clang") || llvmCompile.err().contains("native"),
+                "without the pinned clang the llvm compile fails closed by name: " + llvmCompile.err());
+        }
     }
 
     private static void check(boolean condition, String message) {

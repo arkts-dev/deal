@@ -102,7 +102,7 @@ final class JsRunner {
           hostFiles.push(before[i]);
         }
         function fail(code, message) {
-          if (json) process.stdout.write(JSON.stringify({error: {code, message}}) + '\\n');
+          if (json) process.stdout.write(JSON.stringify({error: {code, message}, exit: 2}) + '\\n');
           else process.stderr.write(message + '\\n');
           process.exit(2);
         }
@@ -171,7 +171,19 @@ final class JsRunner {
         // ---- call
         const entryFile = exportId ? exportId.slice(0, exportId.lastIndexOf('.')) : '';
         const exportName = exportId ? exportId.slice(exportId.lastIndexOf('.') + 1) : '';
-        const moduleId = exportId ? resolve('', './' + entryFile.replace(/\\./g, '/')) : '';
+        let moduleId = exportId ? resolve('', './' + entryFile.replace(/\\./g, '/')) : '';
+        if (!exportId) {
+          // Plain compiled directory: the sidecar names the entry module; loading it
+          // runs its initialization and its own main.
+          let entryPath = null;
+          if (fs.existsSync(sidecar)) {
+            for (const line of fs.readFileSync(sidecar, 'utf8').split('\\n')) {
+              if (line.startsWith('#entry\\t')) entryPath = line.slice(7).trim();
+            }
+          }
+          if (entryPath) moduleId = entryPath.replace(/\\./g, '/');
+          else moduleId = Object.keys(factories)[0] || '';
+        }
         let mod;
         try { mod = load(moduleId); }
         catch (e) { fail('RUN_LOAD', 'cannot load module ' + moduleId + ': ' + (e && e.message || e)); }
@@ -192,14 +204,14 @@ final class JsRunner {
           } catch (e) {
             const code = (e && e.$code) || 'RUN_FAILURE';
             const message = (e && e.$message) || (e && e.message) || String(e);
-            if (json) process.stdout.write(JSON.stringify({failure: {code, message}}) + '\\n');
+            if (json) process.stdout.write(JSON.stringify({failure: {code, message}, exit: 1}) + '\\n');
             else process.stdout.write('failure=' + code + ' ' + message + '\\n');
             process.exit(1);
           }
         }
         const rendered = renderValue(value);
         const source = sourceLine(exportId);
-        if (json) process.stdout.write(JSON.stringify({value: rendered, source}) + '\\n');
+        if (json) process.stdout.write(JSON.stringify({value: rendered, source, exit: 0}) + '\\n');
         else if (source) process.stdout.write('value=' + rendered + ' line=' + source.file + ':' + source.line + ': ' + source.text + '\\n');
         else process.stdout.write('value=' + rendered + '\\n');
         process.exit(0);
