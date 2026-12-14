@@ -39,21 +39,22 @@ checks, not its type checker.
 Production compiler sources also support `javac --release 21` for embedded
 packaging; test/release tooling uses Java 25.
 
-## Native backend
+## Compile and run
 
-LLVM output targets `x86_64-pc-linux-gnu` with typed-pointer IR. The toolchain
-pins LLVM 14 and accepts majors 14–16.
+Two verbs: `compile` builds one entry; `run` executes a compiled directory or
+compiles and runs a source entry. Backends: `luajit`, `jvm`, `js`, `llvm`.
+Backend flags carry the backend name (`--llvm-opt-level`, `--llvm-product`,
+`--llvm-host`, `--js-host`).
 
 ```bash
-deal compile --backend llvm --output build/llvm <entry>
-deal native build <entry> --opt-level 0|2 [--output <artifactsDir>] [--product <productDir>] [--host <file.c>...]
-deal native run <entry> --opt-level 0|2
+deal compile <entry.deal> --backend <backend> --output <dir>
+deal run <dir> [<module>.<export>] [-- <args>...]
+deal run <entry.deal> --backend <backend> --output <dir>
 ```
 
-`compile` publishes one deterministic LLVM module, the C11 runtime and imported
-host headers without invoking external tools. `native build` links them into
-`<productDir>/native/<entry-stem>` outside the publication root; a failed rebuild
-preserves the previous executable. `native run` builds and executes it.
+`compile --backend llvm` also links the product at
+`<productRoot>/native/<entry-stem>` (default `build/native`; `--llvm-product`).
+LLVM targets `x86_64-pc-linux-gnu`; the toolchain pins LLVM 14, accepts 14–16.
 
 Run the native corpus after building tests:
 
@@ -99,7 +100,7 @@ Minima: **90% lines**, **80% branches**. Reports: `build/coverage.csv`,
 
 ## Diagnostics
 
-`compile` and `native build|run` accept `--diagnostics-json <path>`.
+`compile` and `run` accept `--diagnostics-json <path>`.
 The compiler and amendment serializers follow
 [Compiler diagnostic protocol v3](docs/diagnostics-protocol-v3.md).
 Terminal output uses messages and concise producer notes. Embedded callers can use

@@ -3,18 +3,14 @@
 Use the project's verified compiler launcher, runtime and host setup:
 
 ```text
-deal compile <entry.deal> --backend <luajit|jvm|js> --output <fresh-directory>
+deal compile <entry.deal> --backend <luajit|jvm|js|llvm> --output <fresh-directory>
+deal run <fresh-directory> <module>.<export> -- <args>
+deal run <fresh-directory>
 ```
 
-Inspect fresh artifacts, execute every supported backend and check expected output/errors. Compilation alone is insufficient.
+Inspect fresh artifacts, execute every supported backend and check expected output/errors. Compilation alone is insufficient. `run` reports value or failure with its source line; `--json` gives structured output.
 
-| Backend | Execute |
-|---|---|
-| `luajit` | `luajit <entry>.lua` in the output directory |
-| `jvm` | `javac --release 25 -proc:none -cp <compiler-runtime> -d <classes> <entry>.java`, then `java -cp <classes>:<compiler-runtime> <Entry>` |
-| `js` | `node <entry>.js` in the output directory |
-
-`<compiler-runtime>` is the absolute installation or checkout build directory containing runtime classes.
+LLVM needs a host unit: `--llvm-host <file.c>` on compile.
 
 Entry exports synchronous main(): void. Host examples need matching implementations and an isolated manifest outside the parent project. Invoke async exports through the embedding ABI. Do not weaken source to conceal unsupported cases.
 
