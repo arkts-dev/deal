@@ -140,6 +140,46 @@ final class LuaJitRunner {
         for i = sep + 1, #arg do
           argv[#argv + 1] = decode(arg[i])
         end
+        -- Check each argument against the export's declared parameter
+        -- descriptors through the runtime's own checker, as the host-call
+        -- boundary does: a wrong type is the same DEAL failure on every backend.
+        local rt = require("deal.runtime")
+        local function paramDescriptors(sig)
+          if type(sig) ~= "string" then return nil end
+          local open = sig:find("(", 1, true)
+          if not open or sig:sub(1, open - 1) ~= "" then return nil end
+          local depth, start = 0, open + 1
+          local out = {}
+          for i = start, #sig do
+            local c = sig:sub(i, i)
+            if c == "(" or c == "[" or c == "?" or c == "!" or c == "-" then
+              if c == "(" or c == "[" then depth = depth + 1 end
+            elseif c == ")" or c == "]" then
+              if c == ")" and depth == 0 then
+                local part = sig:sub(start, i - 1)
+                if part ~= "" then out[#out + 1] = part end
+                return out
+              end
+              depth = depth - 1
+            elseif c == "," and depth == 0 then
+              out[#out + 1] = sig:sub(start, i - 1)
+              start = i + 1
+            end
+          end
+          return nil
+        end
+        local descriptors = paramDescriptors(fn.sig)
+        if descriptors ~= nil and #argv ~= #descriptors then
+          io.write("failure=E8010\\t" .. ("expected " .. #descriptors .. " arguments, got " .. #argv) .. "\\n")
+          os.exit(1)
+        end
+        for i = 1, #argv do
+          local okCheck, checked = pcall(rt.check_type, descriptors[i], argv[i], "host", 0, 0)
+          if not okCheck then
+            io.write("failure=" .. tostring(checked.code or "E8001") .. "\\t" .. tostring(checked.message or checked) .. "\\n")
+            os.exit(1)
+          end
+        end
         local called, value = pcall(function() return fn.f(unpack(argv)) end)
         if not called then
           local e = value

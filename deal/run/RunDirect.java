@@ -65,6 +65,13 @@ final class RunDirect {
             return JsRunner.run(dir, export, typedArgs, json, jsHosts);
         }
         if (detected == Backend.LLVM) {
+            // A linked product is a program, not a module surface: a positional
+            // export name is misuse, named as such instead of becoming argv.
+            if (positional.size() > 1) {
+                throw new RunError("deal run: " + dir + " is a linked llvm product;"
+                    + " pass program arguments after --, not an export name '"
+                    + positional.get(1) + "'");
+            }
             return LlvmRunner.run(dir, typedArgs, json);
         }
         if (detected == Backend.LUAJIT) {

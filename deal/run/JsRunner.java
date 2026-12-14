@@ -216,8 +216,8 @@ final class JsRunner {
           try {
             value = fn.$f ? fn.$f(...argv) : (typeof fn === 'function' ? fn(...argv) : fn);
           } catch (e) {
-            const code = (e && e.$code) || 'RUN_FAILURE';
-            const message = (e && e.$message) || (e && e.message) || String(e);
+            const code = (e && (e.$code || e.code)) || 'RUN_FAILURE';
+            const message = (e && (e.$message || e.message)) || String(e);
             process.stdout.write('failure=' + code + '\\t' + String(message).replace(/\\t/g, ' ') + '\\n');
             process.exit(1);
           }

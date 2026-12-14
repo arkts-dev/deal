@@ -118,6 +118,13 @@ public final class RunCommandTest {
         check(wrongBackend.exitCode() == 2, "a --backend disagreeing with the output is an operational error");
         check(wrongBackend.err().contains("disagrees"), "the disagreement is named: " + wrongBackend.err());
 
+        // a wrong-typed argument is the same DEAL failure on every backend
+        Captured jsBadArg = capture("run", out.toString(), "main.twice", "--run-args", "[\"abc\"]");
+        check(jsBadArg.exitCode() == 1 && jsBadArg.out().contains("failure=E8001"),
+            "js reports the typed failure for a wrong argument: " + jsBadArg.out());
+        Captured jsBadArgText = capture("run", out.toString(), "main.twice", "--", "abc");
+        check(jsBadArgText.out().contains("line="), "the failure text carries the source line: " + jsBadArgText.out());
+
         // compile-only flags are refused on a compiled directory
         Captured dirCompileFlag = capture("run", out.toString(), "--dump-ir", "main.twice");
         check(dirCompileFlag.exitCode() == 2 && dirCompileFlag.err().contains("source entry"),
@@ -145,6 +152,11 @@ public final class RunCommandTest {
                 "the luajit json result carries value and exit: " + luaJson.out());
             Captured luaPlain = capture("run", luaOut.toString());
             check(luaPlain.exitCode() == 0, "deal run on a luajit directory runs main: " + luaPlain.err());
+            Captured luaBad = capture("run", luaOut.toString(), "main.twice", "--run-args", "[\"abc\"]");
+            check(luaBad.exitCode() == 1 && luaBad.out().contains("failure=E8001"),
+                "luajit reports the same typed failure: " + luaBad.out());
+            Captured luaText = capture("run", luaOut.toString(), "main.twice", "--", "2.5");
+            check(luaText.out().contains("line="), "the luajit result carries the source line: " + luaText.out());
         }
 
         // JVM backend: compile, run export, run plain, json exit
@@ -160,6 +172,11 @@ public final class RunCommandTest {
                 "the jvm json result carries value and exit: " + jvmJson.out());
             Captured jvmPlain = capture("run", jvmOut.toString());
             check(jvmPlain.exitCode() == 0, "deal run on a jvm directory runs main: " + jvmPlain.err());
+            Captured jvmBad = capture("run", jvmOut.toString(), "main.twice", "--run-args", "[\"abc\"]");
+            check(jvmBad.exitCode() == 1 && jvmBad.out().contains("failure=E8001"),
+                "jvm reports the same typed failure: " + jvmBad.out());
+            Captured jvmText = capture("run", jvmOut.toString(), "main.twice", "--", "2.5");
+            check(jvmText.out().contains("line="), "the jvm result carries the source line: " + jvmText.out());
         }
         // LLVM product exit status is the program's own (skipped when the pinned toolchain is absent).
         Path llvmOut = root.resolve("llvm-out");
@@ -170,6 +187,9 @@ public final class RunCommandTest {
             check(llvmRun.exitCode() == 0, "deal run on the linked product returns its status: " + llvmRun.err());
             Captured llvmJson = capture("run", productDir.toString(), "--json");
             check(llvmJson.out().contains("\"exit\":0"), "the llvm json result carries exit: " + llvmJson.out());
+            Captured llvmMisuse = capture("run", productDir.toString(), "main.twice");
+            check(llvmMisuse.exitCode() == 2 && llvmMisuse.err().contains("linked llvm product"),
+                "an export name on an llvm product is named misuse: " + llvmMisuse.err());
         } else {
             check(llvmCompile.err().contains("clang") || llvmCompile.err().contains("native"),
                 "without the pinned clang the llvm compile fails closed by name: " + llvmCompile.err());

@@ -17,7 +17,9 @@ final class ResultPrinter {
                     + ",\"message\":" + SourceLookup.quote(failureMessage == null ? "" : failureMessage)
                     + "},\"exit\":1}";
             }
-            return "failure=" + failureCode + " " + (failureMessage == null ? "" : failureMessage);
+            String line = source == null ? ""
+                : " line=" + source.file() + ":" + source.line() + ": " + source.text();
+            return "failure=" + failureCode + " " + (failureMessage == null ? "" : failureMessage) + line;
         }
         if (json) {
             String src = source == null ? "null"
